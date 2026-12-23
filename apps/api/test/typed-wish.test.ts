@@ -164,10 +164,25 @@ describe('readWish (#890)', () => {
     ['software engineer or data engineer', ['software engineer', 'data engineer']],
     ['data analyst / business analyst jobs', ['data analyst', 'business analyst']],
     ['frontend or backend engineer', ['frontend engineer', 'backend engineer']],
-    ['software engineers or SREs', ['software engineers', 'SREs']],
+    ['software engineers or SREs', ['software engineer', 'SRE']],
+    ['backend or SRE', ['backend engineer', 'SRE']],
+    [
+      'data platform or site reliability engineer',
+      ['data platform engineer', 'site reliability engineer'],
+    ],
     ['web, ios or android developer', ['web developer', 'ios developer', 'android developer']],
   ])('reads "%s" as jobs, any of which may match (#907)', (typed, titles) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { titles } });
+  });
+
+  it.each([
+    'senior frontend or backend engineer',
+    'senior frontend engineer or Sr. backend engineer',
+  ])('reads "senior" in "%s" as the level of each (#907)', (typed) => {
+    expect(readWish(typed, ['US'])).toEqual({
+      call: { titles: ['frontend engineer', 'backend engineer'], level: 'senior' },
+      understood: { level: 'senior' },
+    });
   });
 
   it('reads the filters of two jobs in one line too (#907)', () => {
@@ -227,6 +242,9 @@ describe('readWish (#890)', () => {
     'software engineer and data engineer',
     'data analyst or',
     'data analyst or engineer',
+    'google software engineer or data engineer',
+    'staff software engineer or data engineer',
+    'data analyst or senior data engineer',
     'recent graduate data analyst',
     'urgent care data analyst',
     'jobs at USA Today',
