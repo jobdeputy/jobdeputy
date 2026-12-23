@@ -687,20 +687,18 @@ describe('adding résumés on the Résumés page', { timeout: 30_000 }, () => {
 });
 
 describe('the Résumés page in the app', () => {
-  it('is in the sidebar, at its own address, named in the tab', async () => {
+  it('is a tab of You, at its own address, named in the tab', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
-    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Jobs',
-      'Résumés',
-      'Profile',
-      'AI model',
-      'AI assistants',
-    ]);
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
+        name: 'You',
+      }),
+    );
+    const nav = within(await screen.findByRole('navigation', { name: 'You' }));
     fireEvent.click(nav.getByRole('link', { name: 'Résumés' }));
     const title = await screen.findByRole('heading', {
       level: 1,

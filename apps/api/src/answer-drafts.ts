@@ -139,7 +139,7 @@ async function request(
       const next = error.period === 'week' ? nextIsoWeekStart(now) : nextUtcMonthStart(now);
       return retryAfter(
         problem(429, 'No free AI runs left', {
-          detail: `Your free AI runs for this ${error.period} are used. Add your own AI key in Settings, or try again from ${next.toISOString()}.`,
+          detail: `Your free AI runs for this ${error.period} are used. Add your own AI key in Settings, then Your own AI key, or try again from ${next.toISOString()}.`,
           code: 'ai_runs',
           period: error.period,
           requestId,

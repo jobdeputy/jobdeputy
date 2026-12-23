@@ -1,6 +1,26 @@
-import { expect, test } from '@playwright/test';
-import { doubleText, expectNoHorizontalScroll } from './checks.ts';
-import { showScreen, toJobs } from './screens.ts';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import { openSettings, showScreen, toJobs } from './screens.ts';
+
+const menu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
+
+/** An address of the app, opened in the page (a reload would empty the test build's server). */
+async function goTo(page: Page, path: string, heading: string) {
+  await page.evaluate((to) => {
+    window.history.pushState(null, '', to);
+    window.dispatchEvent(new Event('jobdeputy:navigate'));
+  }, path);
+  await page.getByRole('heading', { level: 1, name: heading }).waitFor();
+}
+
+/** Browsers place boxes at fractions of a pixel, each rounding its own way: never compared exactly. */
+const PIXEL = 1;
+
+async function boxOf(part: Locator) {
+  const box = await part.boundingBox();
+  if (!box) throw new Error('It has no box.');
+  return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+}
 
 test('the page list’s mark of the current page stays green under the pointer', async ({ page }) => {
   // The walk is the set-up's six screens.
@@ -12,10 +32,15 @@ test('the page list’s mark of the current page stays green under the pointer',
     still: true,
     steps: toJobs,
   });
-  const current = page
-    .getByRole('navigation', { name: 'Primary' })
-    .locator('[aria-current="page"]');
-  const edge = () => current.evaluate((link) => getComputedStyle(link).borderInlineStartColor);
+  const current = menu(page).locator('[aria-current="page"]');
+  // Beside the page it is the start edge; in a phone's bar, the bottom one.
+  const edge = () =>
+    current.evaluate((link) => {
+      const style = getComputedStyle(link);
+      return Number.parseFloat(style.borderInlineStartWidth) === 3
+        ? style.borderInlineStartColor
+        : style.borderBottomColor;
+    });
   const green = await edge();
   await current.hover();
   await expect(current.and(page.locator(':hover'))).toHaveCount(1);
@@ -41,13 +66,19 @@ for (const premium of [false, true]) {
       steps: toJobs,
     });
     const header = page.getByRole('banner');
+    const width = page.viewportSize()?.width ?? 0;
+    const report = header.getByRole('button', { name: 'Report a problem' });
+    // #853: Settings is beside the page from 768px; Sign out is in it, not here.
+    const settings = header.getByRole('link', { name: 'Settings' });
+    const narrow = width < 768;
+    await expect(settings).toBeVisible({ visible: narrow });
+    await expect(header.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
     const parts = [
       header.getByText('Your job search partner'),
-      header.getByRole('button', { name: 'Report a problem' }),
-      header.getByRole('button', { name: 'Sign out' }),
+      report,
+      ...(narrow ? [settings] : []),
     ];
     if (premium) await header.getByText('Premium').waitFor();
-    const width = page.viewportSize()?.width ?? 0;
     const brand = await header.locator('img').boundingBox();
     if (!brand) throw new Error('The header has no logo.');
     // The lock-up is whole: the logo at its full size (Firefox says 61.999996).
@@ -64,12 +95,10 @@ for (const premium of [false, true]) {
       end = box.x + box.width;
     }
     expect(end).toBeLessThanOrEqual(width);
-    const [report, signOut] = await Promise.all(parts.slice(1).map((part) => part.boundingBox()));
-    if (!report || !signOut) throw new Error('A button of the header has no box.');
-    expect(
-      Math.abs(report.y + report.height / 2 - (signOut.y + signOut.height / 2)),
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(signOut.y + signOut.height / 2 - middle)).toBeLessThanOrEqual(1);
+    for (const button of parts.slice(1)) {
+      const box = await boxOf(button);
+      expect(Math.abs(box.y + box.height / 2 - middle)).toBeLessThanOrEqual(1);
+    }
     await expectNoHorizontalScroll(page);
     // With the text at 200% it may take more rows, never more than the screen's width.
     await doubleText(page);
@@ -80,3 +109,119 @@ for (const premium of [false, true]) {
     }
   });
 }
+
+// #853: a phone's menu was a row that scrolled sideways, its last items off the screen.
+test('the bar at the bottom of a phone holds every place, and hides nothing', async ({ page }) => {
+  test.setTimeout(180_000);
+  await showScreen(page, {
+    name: 'phone-bar',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobs,
+  });
+  const bar = menu(page);
+  for (const { width, large } of [
+    { width: 390, large: false },
+    { width: 320, large: false },
+    { width: 390, large: true },
+    { width: 320, large: true },
+  ]) {
+    await test.step(`${width}px${large ? ', text at 200%' : ''}`, async () => {
+      const height = 640;
+      await page.setViewportSize({ width, height });
+      if (large) await doubleText(page);
+      await goTo(page, '/matches', 'The best jobs at each company.');
+      const links = bar.getByRole('link');
+      await expect(links).toHaveText(['Jobs', 'Applications', 'You']);
+      const edge = await boxOf(bar);
+      expect(edge.bottom).toBeGreaterThan(height - PIXEL);
+      // One row, even with large text: the page keeps its room.
+      expect(edge.height).toBeLessThanOrEqual(height / 6);
+      let end = 0;
+      for (const link of await links.all()) {
+        const box = await boxOf(link);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(end - PIXEL);
+        expect(
+          await link.evaluate((each) => each.scrollWidth - each.clientWidth),
+        ).toBeLessThanOrEqual(PIXEL);
+        end = box.right;
+      }
+      expect(end).toBeLessThanOrEqual(width + PIXEL);
+
+      for (const [path, heading] of [
+        ['/matches', 'The best jobs at each company.'],
+        ['/search', 'Find jobs at a company.'],
+        ['/applications', 'Every job you’ve applied to.'],
+        ['/profile', 'What your deputy knows about you.'],
+        ['/resumes', 'The résumés your deputy tailors from.'],
+        ['/settings', 'Settings'],
+        ['/settings/ai', 'Your own AI key'],
+      ] as const) {
+        await goTo(page, path, heading);
+        await expectNoHorizontalScroll(page);
+      }
+
+      // A long page's end: its last control and the footer are above the bar, and take a click.
+      await goTo(page, '/profile', 'What your deputy knows about you.');
+      const last = page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' });
+      await expect(async () => {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        expect((await boxOf(last)).bottom).toBeLessThanOrEqual((await boxOf(bar)).y + PIXEL);
+      }).toPass({ timeout: 10_000 });
+      await last.click({ trial: true });
+      // Focused from the page's top, a control stops above the bar too, not under it.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const remove = page.getByRole('button', { name: 'Delete account' });
+      await remove.focus();
+      await expect
+        .poll(async () => (await boxOf(remove)).bottom - (await boxOf(bar)).y)
+        .toBeLessThanOrEqual(PIXEL);
+      await remove.click({ trial: true });
+    });
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await openSettings(page);
+  await expectNoAccessibilityViolations(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('heading', { level: 1, name: /Job hunting is a full-time job/ }).waitFor();
+});
+
+test('the menu is beside the page from 768px, Settings at its foot (#853)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await showScreen(page, {
+    name: 'side-menu',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobs,
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openSettings(page);
+  const settings = menu(page).getByRole('link', { name: 'Settings' });
+  await expect(settings).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Settings' })).toBeHidden();
+  const [places, foot, main] = await Promise.all([
+    boxOf(menu(page).getByRole('link', { name: 'You' })),
+    boxOf(settings),
+    boxOf(page.getByRole('main')),
+  ]);
+  expect(foot.y).toBeGreaterThan(places.bottom + 100);
+  // On the screen without scrolling.
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  expect(foot.right).toBeLessThanOrEqual(main.x + PIXEL);
+  await expect(menu(page)).toHaveCSS('position', 'sticky');
+  // No room kept for a bar that isn't there.
+  expect(
+    await page.evaluate(() => document.documentElement.style.getPropertyValue('--menu-bar-height')),
+  ).toBe('');
+  // Delete account is at the end of the long Profile page: its link lands on it, and stays there
+  // while the sections above are read.
+  await page.getByRole('link', { name: 'Delete your account' }).click();
+  const remove = page.getByRole('region', { name: 'Delete account' });
+  await expect(remove).toBeFocused();
+  await expect(page.getByText('Read from your résumé: check it').first()).toBeAttached();
+  await expect(remove.getByRole('button', { name: 'Delete account' })).toBeInViewport({ ratio: 1 });
+});

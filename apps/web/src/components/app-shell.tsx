@@ -1,146 +1,221 @@
-import { useEffect, useRef } from 'react';
-import {
-  BriefcaseIcon,
-  DocumentIcon,
-  LinkIcon,
-  PersonIcon,
-  ShieldIcon,
-  SparkIcon,
-} from '@/components/icons.tsx';
-import { HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
+import { type MouseEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
+import { BriefcaseIcon, ClipboardIcon, GearIcon, PersonIcon } from '@/components/icons.tsx';
+import { APPLICATIONS_TAB, HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
+import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
-/** #197: the AI model page, where a person brings their own key (also linked from refusals). */
+/** #197: Your own AI key, where a person brings their own key (also linked from refusals). */
 export const AI_MODEL_PATH = '/settings/ai';
 
-/**
- * The app's pages, in the sidebar's order. Only pages that exist are listed (#33). `paths` are
- * the addresses it shows at; its link goes to `path` (#52: Jobs is at each of its tabs, and its
- * link goes to Matches).
- */
-export const PAGES = [
-  {
-    path: HOME_TAB.path,
-    paths: JOBS_TABS.map((tab) => tab.path),
-    label: copy.nav.jobs,
-    icon: <BriefcaseIcon />,
-  },
-  { path: '/resumes', paths: ['/resumes'], label: copy.nav.resumes, icon: <DocumentIcon /> },
-  { path: '/profile', paths: ['/profile'], label: copy.nav.profile, icon: <PersonIcon /> },
-  // #197: Settings → AI model.
-  { path: AI_MODEL_PATH, paths: [AI_MODEL_PATH], label: copy.nav.ai, icon: <SparkIcon /> },
-  // #122: how to use JobDeputy from an AI assistant.
-  {
-    path: '/settings/connect',
-    paths: ['/settings/connect'],
-    label: copy.nav.connect,
-    icon: <LinkIcon />,
-  },
+/** The tabs of You (#853): what the deputy knows about the person, and their résumés. */
+export const YOU_TABS = [
+  { path: '/profile', label: copy.youTabs.profile },
+  { path: '/resumes', label: copy.youTabs.resumes },
 ] as const;
 
-/** #324: the Admin page: in the nav for admins only (the API refuses anyone else). */
-export const ADMIN_PAGE = {
-  path: '/admin',
-  paths: ['/admin'],
-  label: copy.nav.admin,
-  icon: <ShieldIcon />,
-} as const;
+/** #853: Settings, and the pages it opens. #324: Admin is linked there for admins only. */
+export const SETTINGS_PAGES = [
+  { path: '/settings', label: copy.nav.settings },
+  // #122: how to use JobDeputy from an AI assistant.
+  { path: '/settings/connect', label: copy.settingsPage.assistants.title },
+  { path: AI_MODEL_PATH, label: copy.settingsPage.aiKey.title },
+  { path: '/admin', label: copy.settingsPage.admin.title },
+] as const;
 
-type AppPage = (typeof PAGES)[number] | typeof ADMIN_PAGE;
+/** Every page of the app, at its own address; `label` names it in the browser's tab. */
+export const PAGES = [...JOBS_TABS, APPLICATIONS_TAB, ...YOU_TABS, ...SETTINGS_PAGES] as const;
 
-/** Where the app opens, and the page shown at an address that is no page: Jobs' Matches (#52). */
-export const HOME_PAGE = PAGES[0];
-
-/** Whether `path` is one of `page`'s addresses. */
-export function isPageAt(page: AppPage, path: string): boolean {
-  // A job open in a tab (#121) is at its tab's page.
-  return (page.paths as readonly string[]).includes(withoutJob(path));
+export type AppPagePath = (typeof PAGES)[number]['path'];
+export interface AppPage {
+  path: AppPagePath;
+  label: string;
 }
 
+/** A place in the menu: its link goes to `path`, and it is marked at each of its `pages`. */
+interface Place {
+  path: AppPagePath;
+  label: string;
+  icon: ReactNode;
+  pages: readonly AppPage[];
+  /** Its pages are tabs, in a row at the top of each. */
+  tabs?: true;
+}
+
+/** #853: the places in the menu, in its order. #855 adds Today at the front, once it exists. */
+export const PLACES: readonly Place[] = [
+  {
+    path: HOME_TAB.path,
+    label: copy.nav.jobs,
+    icon: <BriefcaseIcon />,
+    pages: JOBS_TABS,
+    tabs: true,
+  },
+  {
+    path: APPLICATIONS_TAB.path,
+    label: APPLICATIONS_TAB.label,
+    icon: <ClipboardIcon />,
+    pages: [APPLICATIONS_TAB],
+  },
+  { path: '/profile', label: copy.nav.you, icon: <PersonIcon />, pages: YOU_TABS, tabs: true },
+];
+
+/** #853: Settings: apart from the places, at the menu's end (on a phone, in the header). */
+export const SETTINGS: Place = {
+  path: '/settings',
+  label: copy.nav.settings,
+  icon: <GearIcon />,
+  pages: SETTINGS_PAGES,
+};
+
 /**
- * #238: the consent page (`/connect`): an app page with no place in the nav. An assistant's
+ * #238: the consent page (`/connect`): an app page with no place in the menu. An assistant's
  * refusal links there, so a sign-in lands back on it.
  */
 export const CONSENT_PAGE_PATH = '/connect';
 
-/** #180: whether `path` is one of the app's pages (not the landing's `/`): a sign-in may land there. */
-export function isAppPage(path: string): boolean {
-  return (
-    path === CONSENT_PAGE_PATH ||
-    isPageAt(ADMIN_PAGE, path) ||
-    PAGES.some((page) => isPageAt(page, path))
-  );
+/** The page at `path`, if it is one (a job open in it too, #121). */
+function findPage(path: string): AppPage | undefined {
+  const base = withoutJob(path);
+  return PAGES.find((page) => page.path === base);
 }
 
-/** The page at this path; Matches at an address that is no page. */
+/** #180: whether `path` is one of the app's pages (not the landing's `/`): a sign-in may land there. */
+export function isAppPage(path: string): boolean {
+  return path === CONSENT_PAGE_PATH || findPage(path) !== undefined;
+}
+
+/** The page at this path; Jobs for you, where the app opens (#52), at an address that is no page. */
 export function pageAt(path: string): AppPage {
-  if (isPageAt(ADMIN_PAGE, path)) return ADMIN_PAGE;
-  return PAGES.find((page) => isPageAt(page, path)) ?? HOME_PAGE;
+  return findPage(path) ?? HOME_TAB;
+}
+
+/** The place marked in the menu at this path (Settings is one); none on the consent page. */
+export function placeAt(path: string): Place | undefined {
+  if (path === CONSENT_PAGE_PATH) return undefined;
+  const page = pageAt(path);
+  return [...PLACES, SETTINGS].find((place) => place.pages.some((each) => each.path === page.path));
+}
+
+/** A click on the menu: the page opens from its top, wherever the last one was scrolled to. */
+function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
+  followLink(event, path);
+  // Left to the browser (a new tab): this page stays as it is.
+  if (event.defaultPrevented) document.documentElement.scrollTop = 0;
 }
 
 /**
- * The signed-in app's page list (#33, the round 7 prototype's app shell): the sidebar beside the
- * page from md up; across the top on phones (SignedInLayout places it, beside `main`). The current
- * page is marked (aria-current, and the prototype's 3px green edge, which survives forced colours).
+ * The signed-in app's menu (#33, the round 7 prototype's app shell; #853: a few places): from md
+ * up, the side menu beside the page, Settings at its foot; under md, a bar fixed at the bottom of
+ * the screen with the places (Settings is in the header there, `SettingsButton`). The current
+ * place is marked (aria-current, and the prototype's 3px green edge, which survives forced
+ * colours). `path` is the address shown.
  */
-export function AppNav({ path, admin = false }: { path: string; admin?: boolean }) {
-  const pages: readonly AppPage[] = admin ? [...PAGES, ADMIN_PAGE] : PAGES;
-  // On a phone row too narrow for every name, the row scrolls to show the current page. Only the
-  // row moves (its scrollLeft), never the page, wherever the page is scrolled to.
-  const current = useRef<HTMLAnchorElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the link marked changes with the path.
-  useEffect(() => {
-    const link = current.current;
-    const row = link?.closest('ul');
-    if (link && row) row.scrollLeft = scrollToShow(row, link);
-  }, [path]);
+export function AppNav({ path }: { path: string }) {
+  const current = placeAt(path);
+  const nav = useRef<HTMLElement>(null);
+  useMenuBarHeight(nav);
   return (
     <nav
+      ref={nav}
       aria-label={copy.nav.label}
-      className="border-b border-line-soft px-[17px] py-2 md:sticky md:top-0 md:self-start md:border-b-0 md:px-3 md:py-[21px]"
+      className={cn(
+        'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:border-t max-md:border-line-soft max-md:bg-background max-md:px-[8px] max-md:pt-[4px] max-md:pb-[max(4px,env(safe-area-inset-bottom))]',
+        // As tall as the window under the header, less the footer's line, so Settings sits at its
+        // foot without making a short page scroll.
+        'md:sticky md:top-0 md:flex md:min-h-[calc(100dvh-var(--header-height)-2.25rem)] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px]',
+      )}
     >
-      {/* Phones: one row; if the names don't fit (320px, large text), the row scrolls on its own,
-          never the page, and a name never breaks inside a word. Its 4px padding (taken back by
-          the margin) holds a link's focus ring, which a scrolling box would clip. */}
-      <ul className="relative -m-1 flex list-none gap-1 overflow-x-auto p-1 md:m-0 md:grid md:overflow-visible md:p-0">
-        {pages.map((page) => {
-          const isCurrent = page.path === path;
-          return (
-            <li key={page.path} className="shrink-0">
-              <a
-                ref={isCurrent ? current : undefined}
-                href={page.path}
-                aria-current={isCurrent ? 'page' : undefined}
-                onClick={(event) => followLink(event, page.path)}
-                className={cn(
-                  'flex min-h-12 items-center gap-2 rounded-[11px] border border-transparent px-[11px] text-sm/tight font-[650] whitespace-nowrap md:gap-[13px] md:px-[13px] text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
-                  // The green edge again on hover, or the row's own hover border paints over it.
-                  isCurrent &&
-                    'border-line border-s-[3px] border-s-green hover:border-s-green bg-surface ps-[9px] font-[700] text-ink md:ps-[11px]',
-                )}
-              >
-                {page.icon}
-                {page.label}
-              </a>
-            </li>
-          );
-        })}
+      {/* Phones: equal columns; with large text a longer word takes the room it needs, and only
+          then does the bar take a second row: never wider than the screen, no word broken. */}
+      <ul className="m-0 flex list-none flex-wrap gap-[4px] p-0 md:grid">
+        {PLACES.map((place) => (
+          <li key={place.path} className="max-md:min-w-max max-md:flex-1">
+            <PlaceLink place={place} current={place === current} />
+          </li>
+        ))}
       </ul>
+      <div className="max-md:hidden">
+        <PlaceLink place={SETTINGS} current={SETTINGS === current} quiet />
+      </div>
     </nav>
   );
 }
 
+function PlaceLink({
+  place,
+  current,
+  quiet = false,
+}: {
+  place: Place;
+  current: boolean;
+  /** Less to look at than the places: Settings. */
+  quiet?: boolean;
+}) {
+  return (
+    <a
+      href={place.path}
+      aria-current={current ? 'page' : undefined}
+      onClick={(event) => openPlace(event, place.path)}
+      className={cn(
+        'flex items-center rounded-[11px] border border-transparent font-[650] whitespace-nowrap text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
+        'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px]',
+        'md:min-h-12 md:gap-[13px] md:px-[13px] md:text-sm/tight md:focus-visible:outline-offset-2',
+        quiet && 'font-[550] text-muted-foreground',
+        // The green edge again on hover, or the link's own hover border paints over it.
+        current &&
+          'border-line bg-surface font-[700] text-ink max-md:border-b-green max-md:hover:border-b-green md:border-s-[3px] md:border-s-green md:ps-[11px] md:hover:border-s-green',
+      )}
+    >
+      {place.icon}
+      {place.label}
+    </a>
+  );
+}
+
+/** #853: Settings in the header, under md, where the menu is the bar at the bottom. */
+export function SettingsButton({ path }: { path: string }) {
+  const current = placeAt(path) === SETTINGS;
+  return (
+    <a
+      href={SETTINGS.path}
+      aria-label={SETTINGS.label}
+      aria-current={current ? 'page' : undefined}
+      onClick={(event) => openPlace(event, SETTINGS.path)}
+      className={cn(
+        buttonVariants({ variant: 'outline' }),
+        'size-11 p-0 max-[379px]:size-10 md:hidden',
+        current && 'border-2 border-green',
+      )}
+    >
+      {SETTINGS.icon}
+    </a>
+  );
+}
+
 /**
- * Where a scrolled row should be for `item` to show whole: as it is when the item already shows,
- * else just far enough. `item`'s offsets are within the row (the row is its offset parent).
+ * Publishes the height of the phone's menu bar as `--menu-bar-height` on the page root (nothing
+ * from md up, where the menu is beside the page). The page leaves that room at its end, focused
+ * and linked content stops above it (styles/base.css), and anything else pinned to the bottom of
+ * the window sits on it: `bottom-(--menu-bar-height)`.
  */
-export function scrollToShow(
-  row: Pick<HTMLElement, 'scrollLeft' | 'clientWidth'>,
-  item: Pick<HTMLElement, 'offsetLeft' | 'offsetWidth'>,
-): number {
-  if (item.offsetLeft < row.scrollLeft) return item.offsetLeft;
-  const end = item.offsetLeft + item.offsetWidth;
-  return end > row.scrollLeft + row.clientWidth ? end - row.clientWidth : row.scrollLeft;
+function useMenuBarHeight(nav: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = nav.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const publish = () => {
+      const fixed = getComputedStyle(element).position === 'fixed';
+      if (fixed) root.style.setProperty('--menu-bar-height', `${element.offsetHeight}px`);
+      else root.style.removeProperty('--menu-bar-height');
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(element, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--menu-bar-height');
+    };
+  }, [nav]);
 }

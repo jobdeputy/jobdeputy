@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 export const HeaderAsideSlot = createContext<HTMLElement | null>(null);
 
 /**
- * Puts its children in the signed-in layout's header, beside Sign out, for as long as the page
+ * Puts its children in the signed-in layout's header, for as long as the page
  * that renders it is on screen (the set-up's step bar), so the header always matches the page.
  */
 export function HeaderAside({ children }: { children: ReactNode }) {

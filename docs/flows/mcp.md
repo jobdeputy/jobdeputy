@@ -412,7 +412,7 @@ Read-only, through the app's own routes: `get_search` (a search's progress, what
 
 ## Bringing your own key (#122)
 
-A key is never typed into the assistant. `get_ai_key_link` answers with a link to the AI model page (`/settings/ai`) and the steps; the person adds the key there (saved encrypted, its consent given), for the AI work they start in the app; an assistant's tools never use it (#240). The server's instructions tell the assistant never to ask for a key. `get_overview`'s links include the page (`links.ai`).
+A key is never typed into the assistant. `get_ai_key_link` answers with a link to Your own AI key (`/settings/ai`, in Settings) and the steps; the person adds the key there (saved encrypted, its consent given), for the AI work they start in the app; an assistant's tools never use it (#240). The server's instructions tell the assistant never to ask for a key. `get_overview`'s links include the page (`links.ai`).
 
 ## Connecting (#122)
 

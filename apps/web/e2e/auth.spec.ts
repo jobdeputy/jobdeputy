@@ -6,6 +6,7 @@ import {
   openHome,
   tickTerms,
 } from './checks.ts';
+import { openPlace, openSettings } from './screens.ts';
 
 /**
  * The way in (#14, #111, #408) in real browsers. Sign in and Get started free go straight to
@@ -234,10 +235,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await page.keyboard.press('Escape');
   await expect(job).toBeHidden();
   await expectNoHorizontalScroll(page);
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Profile' })
-    .click();
+  await openPlace(page, 'You');
   await expect(
     page.getByRole('heading', { level: 1, name: 'What your deputy knows about you.' }),
   ).toBeFocused();
@@ -275,7 +273,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   );
   // The Résumés page (#33): the set-up's résumé, the default; Delete asks first.
   await page
-    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('navigation', { name: 'You', exact: true })
     .getByRole('link', { name: 'Résumés' })
     .click();
   await expect(
@@ -310,6 +308,10 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeFocused();
   await expect(page.getByText('No résumés yet')).toBeVisible();
 
+  // Sign out is in Settings (#853).
+  await openSettings(page);
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(
     page.getByRole('heading', {

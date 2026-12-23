@@ -1691,7 +1691,7 @@ function toolsFor(
       {
         title: 'Use your own AI key',
         description:
-          'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model, for the AI work they do in the app (an assistant’s tools never use it). Use it when they want their own model. It takes no key: never ask for one in the conversation.',
+          'A link to the person’s Your own AI key page in JobDeputy (Settings, then Your own AI key), where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model, for the AI work they do in the app (an assistant’s tools never use it). Use it when they want their own model. It takes no key: never ask for one in the conversation.',
         annotations: readOnly,
       },
       () =>
@@ -1701,7 +1701,7 @@ function toolsFor(
           async () =>
             json(200, {
               steps:
-                'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, at the top of the page.',
+                'Open the link (or Settings, then Your own AI key). Open Use your own key if it is closed. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, above the keys.',
             }),
           'ai',
         ),
@@ -2164,7 +2164,7 @@ function toolsFor(
       {
         title: 'Remember answers about missing skills',
         description:
-          'Remembers what the person answered about skills a job asks for that they don’t have, after they answer each one, so they aren’t asked again: `learning` (“I will learn it”: kept on their learning list; pass the jobId of the job that asked), `not_for_me` (left out of later missing-skills lists), or `clear` (undo an answer: it is asked again). Up to 10 at a time; a new answer replaces the old one. This never adds a skill to the profile: a skill they say they have goes to save_skills instead, and one already on the profile is left alone (`alreadyHave`). A learning skill is NOT one they have: never write it in a résumé, cover letter or application answer. The person sees and undoes these on their Profile page.',
+          'Remembers what the person answered about skills a job asks for that they don’t have, after they answer each one, so they aren’t asked again: `learning` (“I will learn it”: kept on their learning list; pass the jobId of the job that asked), `not_for_me` (left out of later missing-skills lists), or `clear` (undo an answer: it is asked again). Up to 10 at a time; a new answer replaces the old one. This never adds a skill to the profile: a skill they say they have goes to save_skills instead, and one already on the profile is left alone (`alreadyHave`). A learning skill is NOT one they have: never write it in a résumé, cover letter or application answer. The person sees and undoes these in JobDeputy under You, in Skills.',
         inputSchema: { answers: newSkillAnswersInput.shape.answers },
         annotations: {
           readOnlyHint: false,

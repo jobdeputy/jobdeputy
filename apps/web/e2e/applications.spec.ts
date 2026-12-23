@@ -65,3 +65,60 @@ test('Applications: cards in groups, a stage by keyboard, and Undo in view (#850
   const bar = await undo.boundingBox();
   expect((step?.y ?? 0) + (step?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
 });
+
+// #853: the menu's bar is at a phone's foot too, and would cover it.
+test('Applications: on a phone, Undo is above the menu’s bar (#853)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await showScreen(page, {
+    name: 'applications-undo-phone',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsGroups,
+  });
+  const title = 'Staff Software Engineer, Payments';
+  const button = (stage: string) =>
+    page.getByRole('button', { name: `${stage}: stage for ${title} at Acme` });
+  const undo = page.getByRole('button', { name: `Undo: ${title} at Acme` });
+  const menu = page.getByRole('navigation', { name: 'Primary' });
+  for (const width of [390, 320]) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 640 });
+      await button('Applied').click();
+      // The whole line, not only its button; at the page's top, then at its end.
+      const line = page.locator('div').filter({ has: undo }).last();
+      for (const end of [false, true]) {
+        await page.evaluate(
+          (to) => window.scrollTo(0, to ? document.documentElement.scrollHeight : 0),
+          end,
+        );
+        for (const part of [line, undo]) {
+          await expect(part).toBeInViewport({ ratio: 0.99 });
+          await expect
+            .poll(async () => {
+              const [box, bar] = [await part.boundingBox(), await menu.boundingBox()];
+              if (!box || !bar) throw new Error('It has no box.');
+              return box.y + box.height - bar.y;
+            })
+            .toBeLessThanOrEqual(1);
+        }
+        await undo.click({ trial: true });
+      }
+      await undo.click();
+      await expect(undo).toHaveCount(0);
+      await expect(button('Rejected')).toHaveAttribute('aria-current', 'step');
+    });
+  }
+
+  // A card's job opens over Applications, which stays the marked place, and closes back to it.
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+  expect(new URL(page.url()).pathname).toMatch(/^\/applications\/./);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/applications');
+  await expect(menu.getByRole('link', { name: 'Applications' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});

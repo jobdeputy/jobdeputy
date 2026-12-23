@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobAt, jobPath, tabAt, withoutJob } from '../src/components/jobs/tabs.ts';
+import { jobAt, jobPath, withoutJob } from '../src/components/jobs/tabs.ts';
 
 describe('a job’s own address (#121)', () => {
   it('opens a job in Matches at /matches/<jobId>, and reads it back', () => {
@@ -7,7 +7,6 @@ describe('a job’s own address (#121)', () => {
     expect(path).toBe('/matches/abc%201%2F2');
     expect(jobAt(path)).toBe('abc 1/2');
     expect(jobAt(`${path}/`)).toBe('abc 1/2');
-    expect(tabAt(path).path).toBe('/matches');
     expect(withoutJob(path)).toBe('/matches');
   });
 

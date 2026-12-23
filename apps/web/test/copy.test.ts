@@ -34,7 +34,15 @@ describe('copy', () => {
     'Keyword filtering',
     'Point your deputy at a company',
     'free runs left',
-  ])('never says the retired label “%s” (#847)', (retired) => {
+    // #848, #853: places the menu no longer has.
+    'AI model page',
+    'Go to AI model',
+    'on Résumés',
+    'later in Profile',
+    'from your Profile',
+    'later in your Profile',
+    'open AI assistants',
+  ])('never says the retired label “%s”', (retired) => {
     const back = leaves(copy).filter((leaf) =>
       leaf.slice(leaf.indexOf(': ')).toLowerCase().includes(retired.toLowerCase()),
     );

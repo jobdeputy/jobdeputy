@@ -186,7 +186,7 @@ export async function addSkillAnswers(
     const entries = [...byKey.values()];
     if (entries.length > MAX_SKILL_ANSWERS) {
       return problem(422, 'Skill answers full', {
-        detail: `At most ${MAX_SKILL_ANSWERS} skill answers are kept. The person can remove some on their Profile page in JobDeputy.`,
+        detail: `At most ${MAX_SKILL_ANSWERS} skill answers are kept. The person can remove some in JobDeputy under You, in Skills.`,
         code: 'skill-answers-full',
         requestId,
       });
