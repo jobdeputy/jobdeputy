@@ -61,7 +61,7 @@ const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
-const HURRY_END =
+export const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
 /** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
 const WHO =
@@ -215,6 +215,10 @@ function ofOneCountry(places: Named[], home: readonly string[]): Named[] {
   return kept.every(({ country }) => country === kept[0]?.country) ? kept : [];
 }
 
+/** A whole state, or a city of the same name as one: "New York". */
+const isStateName = ({ name, whole }: Named): boolean =>
+  whole === true || (PLACES.get(placeKey(name)) ?? []).some((place) => place.whole);
+
 /** The place some words name, with its state or country after it or not. */
 function placeNamed(said: string, home: readonly string[]): NamedAs | undefined {
   const words = said.split(' ');
@@ -232,7 +236,7 @@ function placeNamed(said: string, home: readonly string[]): NamedAs | undefined 
   if (first) {
     // "Bangalore" is "Bengaluru" in some jobs: either will do. But "Washington" is a state besides
     // "Washington DC", which the search reads as the city.
-    const isAlsoState = PLACES.get(placeKey(first.name))?.some((place) => place.whole);
+    const isAlsoState = isStateName(first);
     const asked = first.whole || isAlsoState ? [said] : [...new Set([said, first.name])];
     return { ...first, sure: false, asked };
   }
@@ -372,6 +376,54 @@ function endingPlace(
   return undefined;
 }
 
+/** The most places of one line: "in Boston, New York or Seattle". */
+const MOST_PLACES = 4;
+/**
+ * #940: the place a line ends in, or the places: "New York or New Jersey". Each is one we know, all
+ * of one country; a whole country is no part of a list.
+ */
+function endingPlaces(
+  text: string,
+  home: readonly string[],
+  most = MOST_PLACES,
+): { rest: string; place: NamedAs } | undefined {
+  const one = endingPlace(text, home);
+  if (one || most < 2) return one;
+  // At the last joining word: the "OR" of "Portland, OR or Seattle" is Oregon.
+  const splits = [/^(.*[^\s,])(?:,? (?:or|and|&) | ?\/ ?)((?:(?! (?:or|and|&) |\/).)+)$/i];
+  // "Boston, Denver, CO or Seattle": a comma alone joins only before the last. A state stays
+  // with its city.
+  if (most < MOST_PLACES) splits.push(/^(.*[^\s,]), ([^,]+, [^,]+)$/, /^(.*[^\s,]), ([^,]+)$/);
+  for (const split of splits) {
+    const [, left, right] = split.exec(text) ?? [];
+    if (!left || !right) continue;
+    const first = endingPlaces(left, home, most - 1);
+    if (first?.place.region === undefined) continue;
+    // "In NY or NJ", "near Boston or Seattle": said of the first, it is said of both.
+    const lead = IN.test(right.split(' ')[0] ?? '')
+      ? undefined
+      : left.split(' ').findLast((word) => IN.test(word));
+    const last = endingPlace(['x', lead, right].filter(Boolean).join(' '), home);
+    if (last?.rest !== 'x' || last.place.region === undefined) continue;
+    if (last.place.country !== first.place.country) continue;
+    // "Charleston, WV": a state after a comma is its city's, though we don't know the city there.
+    const isComma = split !== splits[0];
+    if (isComma && last.place.whole && !isStateName(first.place)) return undefined;
+    return {
+      rest: first.rest,
+      place: {
+        country: first.place.country,
+        sure: true,
+        name: `${first.place.name} or ${last.place.name}`,
+        region: '',
+        ...(isStateName(first.place) && isStateName(last.place) ? { whole: true as const } : {}),
+        asked: [...new Set([...first.place.asked, ...last.place.asked])],
+      },
+    };
+  }
+  return undefined;
+}
+
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -417,7 +469,7 @@ export function readWish(
     const after = rest.slice(found.index + found[0].length).trim();
     // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
     // But "Portland, OR" is a place.
-    const isOregon = / OR$/.test(before) && endingPlace(before, home) !== undefined;
+    const isOregon = / OR$/.test(before) && endingPlaces(before, home) !== undefined;
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
       /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
@@ -450,11 +502,11 @@ export function readWish(
   if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   // "Engineer in Austin TX sponsorship", but not "manager in charge of sponsorship".
   const placed = / sponsorship$/i.test(rest) ? rest.slice(0, -' sponsorship'.length) : '';
-  if (maySponsor && placed && endingPlace(placed, home)) {
+  if (maySponsor && placed && endingPlaces(placed, home)) {
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  const at = endingPlace(rest, home);
+  const at = endingPlaces(rest, home);
   if (at) {
     rest = at.rest;
     understood.place = at.place.name;

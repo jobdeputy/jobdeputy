@@ -590,8 +590,6 @@ describe('readWish (#890)', () => {
     'junior or senior software engineer',
     'junior/mid software engineer',
     // Two places, or one we don't know.
-    'software engineer in Seattle or Austin',
-    'software engineer Seattle and Austin',
     'software engineer in London, Ontario',
     'software engineer in Paris, Texas',
     'software engineer in test',
@@ -611,5 +609,83 @@ describe('readWish (#890)', () => {
     'work',
   ])('leaves "%s" as typed', (typed) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+  });
+});
+
+describe('two places (#940)', () => {
+  it.each([
+    [
+      'software engineer New York or New Jersey',
+      'New York or New Jersey',
+      ['New York', 'New Jersey'],
+    ],
+    ['software engineer in NY or NJ', 'NY or NJ', ['NY', 'NJ']],
+    ['software engineer in Boston or Seattle', 'Boston or Seattle', ['Boston', 'Seattle']],
+    ['software engineer in Seattle or Austin', 'Seattle or Austin', ['Seattle', 'Austin']],
+    ['software engineer Seattle and Austin', 'Seattle or Austin', ['Seattle', 'Austin']],
+    [
+      'software engineer in Boston, Denver or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver', 'Seattle'],
+    ],
+    [
+      'software engineer near Boston or Seattle',
+      'Boston or Seattle',
+      ['near Boston', 'near Seattle'],
+    ],
+    [
+      'software engineer in Boston, Denver, CO or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver, CO', 'Seattle'],
+    ],
+    [
+      'software engineer in Boston, Denver, CO, or Seattle',
+      'Boston or Denver or Seattle',
+      ['Boston', 'Denver, CO', 'Seattle'],
+    ],
+    [
+      'software engineer in Portland, OR or Seattle, WA',
+      'Portland or Seattle',
+      ['Portland, OR', 'Seattle, WA'],
+    ],
+    [
+      'software engineer in New York, New Jersey or Connecticut',
+      'New York or New Jersey or Connecticut',
+      ['New York', 'New Jersey', 'Connecticut'],
+    ],
+    [
+      'software engineer in Virginia, Maryland, Washington or Boston',
+      'Virginia or Maryland or Washington or Boston',
+      ['Virginia', 'Maryland', 'Washington', 'Boston'],
+    ],
+    ['software engineer in NY, NJ or CT', 'NY or NJ or CT', ['NY', 'NJ', 'CT']],
+    ['software engineer Dallas/Austin', 'Dallas or Austin', ['Dallas', 'Austin']],
+  ])('reads both in "%s"', (typed, name, places) => {
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call).toMatchObject({ query: 'software engineer', country: 'US' });
+    expect(understood).toEqual({ place: name });
+    for (const place of places) expect(call.place).toContain(place);
+  });
+
+  it('keeps what is said of each place, and Oregon beside other filters', () => {
+    const near = readWish('software engineer in Boston or near Seattle', ['US']).call.place;
+    expect(near).toEqual(['Boston', 'Seattle', 'near Seattle']);
+    const boston = readWish('software engineer near Boston or in Seattle', ['US']).call.place;
+    expect(boston).toEqual(['Boston', 'near Boston', 'Seattle']);
+    expect(
+      readWish('software engineer in Seattle or Portland, OR remote', ['US']).understood,
+    ).toEqual({ remote: true, place: 'Seattle or Portland' });
+  });
+
+  it.each([
+    'software engineer London or New York',
+    'software engineer remote or Boston',
+    'java or Boston',
+    'software engineer in Charleston, WV or Pittsburgh',
+    'software engineer in Columbia, MD or Baltimore',
+    'software engineer US or Canada',
+    'Bank of Boston or Seattle',
+  ])('reads no two places in "%s"', (typed) => {
+    expect(readWish(typed, ['US']).understood?.place ?? '').not.toMatch(/ or /);
   });
 });
