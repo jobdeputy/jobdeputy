@@ -336,7 +336,7 @@ export function readWish(
     .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
   const pay = readsPay ? askedPay(rest, home[0]) : undefined;
-  if (pay) rest = pay.rest;
+  if (pay) rest = spaced(pay.rest);
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);
     if (!found) return false;

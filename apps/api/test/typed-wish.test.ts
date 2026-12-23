@@ -232,6 +232,10 @@ describe('readWish (#890)', () => {
     ['software engineer $60/hr - $80/hr', 'US', { amount: 60, currency: 'USD', period: 'hour' }],
     ['software engineer 100k USD to 150k USD', 'US', yearly(100_000)],
     ['software engineer $150,000.00', 'US', yearly(150_000)],
+    ['software engineer $100,000 - $150k', 'US', yearly(100_000)],
+    ['software engineer ₹1500000 - 20 lakhs', 'IN', yearly(1_500_000, 'INR')],
+    ['software engineer - $150k', 'US', yearly(150_000)],
+    ['$150k | software engineer', 'US', yearly(150_000)],
     ['software engineer salary 25,00,000', 'IN', yearly(2_500_000, 'INR')],
   ])('reads the lowest pay in "%s" (#921)', (typed, country, minPay) => {
     expect(readWish(typed, [country])).toEqual({
@@ -259,6 +263,15 @@ describe('readWish (#890)', () => {
     const { call } = readWish(typed, ['US']);
     expect(call.query).toBe(query);
     expect(call.minPay).toBeDefined();
+  });
+
+  it('reads two jobs beside the pay (#921)', () => {
+    const { call } = readWish('frontend or backend engineer - $150k', ['US']);
+    expect(call).toEqual({
+      ...readWish('frontend or backend engineer', ['US']).call,
+      minPay: yearly(150_000),
+    });
+    expect(call.titles).toHaveLength(2);
   });
 
   it('reads what is joined to the pay (#921)', () => {

@@ -60,14 +60,17 @@ const LEAD = new RegExp(
     'pays?|paying|paid|earn|earning|making|salary|salaries|tc|ctc',
     '(?:total |base |annual |salary |pay )(?:comp|compensation|package|range)',
     '(?:compensation|comp|package)(?= (?:of|range)\\b)|(?<=(?:compensation|comp) )range',
-  ].join('|')})[ :]+){1,6}$`,
+  ].join('|')})[ :]{1,3}){1,6}$`,
   'i',
 );
 const NAMES_PAY = /\b(?:pay|pays|paying|paid|salary|salaries|compensation|earn|earning|making)\b/i;
 /** The search has no highest pay. */
 const AT_MOST =
-  /(?:\b(?:under|below|less than|up to|max|maximum|at most|not|no|or|to)|<=?|≤)[ :]*$/i;
+  /(?:\b(?:under|below|less than|up to|max|maximum|at most|not|no|or|to)|<=?|≤)[ :]{0,3}$/i;
 const AT_MOST_AFTER = /^ ?(?:max|maximum|tops|at most|or|(?:and|&) (?:under|below|less|lower))\b/i;
+
+const BESIDE_END = /(?: ?[,;:|–-]){1,3}$/;
+const BESIDE_START = /^(?: ?[,;:|–-]){0,3} ?(?:(?:&|and\b|with\b)(?= ))? ?/i;
 
 /**
  * #921: the lowest pay a typed line asks for, and the line without it: "software engineer $150k",
@@ -105,7 +108,7 @@ export function askedPay(
     const before = line.slice(0, found.index);
     const after = line.slice(found.index + found[0].length);
     const lead = LEAD.exec(`${before.trimEnd()} `)?.[0] ?? '';
-    const said = (unit ?? highUnit ?? '').trim().toLowerCase();
+    const said = (unit ?? (Number(num) < 1000 ? highUnit : undefined) ?? '').trim().toLowerCase();
     const isLakhs = said.startsWith('l');
     const amount = Number(num.replaceAll(',', '')) * (isLakhs ? LAKH : said === 'k' ? 1000 : 1);
     const period = /h(?:ou)?r/i.test(per) ? 'hour' : /mo/i.test(per) ? 'month' : 'year';
@@ -126,7 +129,7 @@ export function askedPay(
     const kept = before.trimEnd().slice(0, before.trimEnd().length - lead.trimEnd().length);
     // "Max salary $150k", "no more than 150k"; but "Portland, OR $150k" is a place.
     const isMost = [before, kept].some((said) =>
-      AT_MOST.test(said.replace(/(?:, ?or|\bOR) *$/, '')),
+      AT_MOST.test(said.replace(/(?:, ?or|\bOR) ?$/, '')),
     );
     if (isMost || AT_MOST_AFTER.test(after)) return undefined;
     // The search takes pay a year, a month or an hour.
@@ -136,9 +139,8 @@ export function askedPay(
       isDollars || code === 'USD' || (!sign && !code && !isLakhs && home === 'US');
     const left = isInDollars ? after : after.replace(/^ ?pa\b/i, '');
     return {
-      rest: `${kept} ${left.replace(/^ ?(?:,|&|and\b|with\b)(?= )/i, '')}`
-        .replace(/ {2,}/g, ' ')
-        .replace(/^[ ,]+|[ ,]+$/g, ''),
+      // The signs beside it go too: "engineer - $150k | remote".
+      rest: `${kept.replace(BESIDE_END, '')} ${left.replace(BESIDE_START, '')}`.trim(),
       minPay: (country = '') => {
         const own = PAID_IN[country];
         // "100k" is no sure pay in India.
