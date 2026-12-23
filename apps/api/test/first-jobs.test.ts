@@ -207,6 +207,33 @@ describe('GET /me/open-jobs (#875)', () => {
   };
   const body = (res: { body?: string | undefined }) => JSON.parse(res.body ?? '{}');
 
+  it('reads a misspelled word as the job word it is near, only when nothing is found (#902)', async () => {
+    const { deps, search } = person();
+    const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
+    search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([found('1')]));
+    const res = await route(typed({ query: 'remote sofware enginer' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'sofware enginer',
+      'software engineer',
+    ]);
+    expect(body(res)).toMatchObject({
+      total: 1,
+      understood: { remote: true, query: 'software engineer' },
+    });
+
+    // Jobs found: the words stay as typed. An employer may be called so.
+    search.mockClear();
+    const kept = await route(typed({ query: 'sofware enginer' }), deps);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(body(kept)).not.toHaveProperty('understood');
+
+    // Still nothing: the answer says nothing of other words.
+    search.mockResolvedValue(answer([]));
+    const none = await route(typed({ query: 'sofware enginer' }), deps);
+    expect(body(none)).toMatchObject({ total: 0 });
+    expect(body(none)).not.toHaveProperty('understood');
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {

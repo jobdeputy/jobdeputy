@@ -24,6 +24,8 @@ export interface Understood {
   level?: 'junior' | 'mid';
   sponsor?: 'sponsors';
   place?: string;
+  /** #902: the words searched for, where the ones typed were misspelled and found nothing. */
+  query?: string;
 }
 
 /** Not the work itself ("Remote Sensing Engineer"), the company called Remote, nor "not remote". */
@@ -51,6 +53,13 @@ const PART_TIME = hours('part');
 /** The rest of a list of choices: "onsite, hybrid or remote". */
 const LISTED =
   /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
+/** #902: these name no work. Where to look is saved, so "near me" says nothing new. */
+const NEAR_ME = /,? ?\b(?:near|around|close to) me\b/i;
+/** Not "recent graduate", "urgent care" or "USA Today". */
+const HURRY_START =
+  /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
+const HURRY_END =
+  /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -266,6 +275,12 @@ export function readWish(
   // "Software Engineer (Remote, US)": the search reads no brackets either.
   let rest = spaced(typed.replace(/[()[\]]/g, ' '))
     .replace(SAID, '')
+    .replace(NEAR_ME, (said, _at, line: string) =>
+      // "Near ME" is Maine, unless the whole line is in capitals.
+      said.endsWith('ME') && /\p{Ll}/u.test(line) ? said : '',
+    )
+    .replace(HURRY_END, '')
+    .replace(HURRY_START, '')
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
   const take = (words: RegExp): boolean => {
     const found = words.exec(rest);

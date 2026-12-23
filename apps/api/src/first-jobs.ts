@@ -36,8 +36,9 @@ import {
   SEARCH_PAGE_MAX,
   searchWords,
 } from './catalog-search.js';
+import { respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
-import { readWish } from './typed-wish.js';
+import { readWish, type Understood } from './typed-wish.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -253,19 +254,36 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         if (!count.ok) return tooManySearches(count, requestId);
         const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
         const home = savedPlaces(saved, country, true).map((place) => place.country);
-        const { call, understood } = readWish(asked.data.query, home);
-        const { search, savedFilters } = savedSearch(
-          { ...asked.data, ...call, limit: SEARCH_PAGE },
-          saved,
-          country,
-          needsSponsorshipIn,
-        );
-        if (!search) return json(200, NO_JOBS);
-        const found = await deps.search(call.remote && call.place ? openFrom(search) : search);
+        const answer = async (
+          typed: string,
+        ): Promise<
+          CatalogSearchAnswer & { understood?: Understood; savedFilters?: SavedFilters }
+        > => {
+          const { call, understood } = readWish(typed, home);
+          const { search, savedFilters } = savedSearch(
+            { ...asked.data, ...call, limit: SEARCH_PAGE },
+            saved,
+            country,
+            needsSponsorshipIn,
+          );
+          if (!search) return NO_JOBS;
+          const found = await deps.search(call.remote && call.place ? openFrom(search) : search);
+          return {
+            ...(understood ? { understood } : {}),
+            ...(savedFilters ? { savedFilters } : {}),
+            ...found,
+          };
+        };
+        const found = await answer(asked.data.query);
+        // #902: only a search that finds nothing is read as misspelled.
+        const right = found.total === 0 ? respelled(asked.data.query) : undefined;
+        if (right === undefined) return json(200, found);
+        const again = await answer(right);
+        if (again.total === 0) return json(200, found);
+        const query = readWish(right, home).call.query;
         return json(200, {
-          ...(understood ? { understood } : {}),
-          ...(savedFilters ? { savedFilters } : {}),
-          ...found,
+          ...again,
+          understood: { ...again.understood, query },
         });
       }
       default:

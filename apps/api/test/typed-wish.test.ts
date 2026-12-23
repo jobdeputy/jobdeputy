@@ -32,6 +32,7 @@ describe('readWish (#890)', () => {
     ['remote data analyst, work from home', 'data analyst', { remote: true }],
     ['fully onsite data analyst', 'data analyst', { workplace: 'onsite' }],
     ['fully in office data analyst', 'data analyst', { workplace: 'onsite' }],
+    ['data analyst near ME', 'data analyst', { place: 'ME' }],
     ['fixed-term data analyst', 'data analyst', { employmentType: 'contract' }],
     ['in office data analyst', 'data analyst', { workplace: 'onsite' }],
     ['data analyst in person', 'data analyst', { workplace: 'onsite' }],
@@ -149,6 +150,12 @@ describe('readWish (#890)', () => {
     ['full time software internship', 'software internship'],
     ['i want a data analyst job', 'data analyst job'],
     ['find me a product manager job', 'product manager job'],
+    ['software engineers near me', 'software engineers'],
+    ['DATA ANALYST NEAR ME', 'DATA ANALYST'],
+    ['latest data analyst jobs', 'data analyst jobs'],
+    ['urgently hiring: data analyst', 'data analyst'],
+    ['data analyst jobs today', 'data analyst jobs'],
+    ['data analyst, hiring now', 'data analyst'],
   ])('reads "%s" as "%s", with nothing to say about it (#900)', (typed, query) => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query } });
   });
@@ -195,6 +202,11 @@ describe('readWish (#890)', () => {
     'contract coordinator',
     'contract paralegal',
     'contract pricing analyst',
+    'recent graduate data analyst',
+    'urgent care data analyst',
+    'jobs at USA Today',
+    'hiring manager',
+    'new york data analyst',
     'onsite, hybrid or remote data analyst',
     'full time, part time or contract data analyst',
     'data analyst, remote, hybrid, or onsite',
