@@ -115,7 +115,7 @@ const SIX_FIGURES =
   /\b(?:(?:with|paying|making|earning|over|above|at least|more than|minimum(?: of)?) ){0,3}(?:an? )?(?:six|6)[- ]figures?(?: (?:salary|pay|income))?\b/gi;
 /** #945: a UK graduate's first job, not the "graduate programme manager" who runs one. */
 const GRADUATE_SCHEME =
-  /\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
+  /(?<!\b(?:managers?|coordinators?|leads?|directors?|heads?|deans?|chairs?|specialists?|administrators?|officers?|recruiters?|assistants?|associates?|advis[eo]rs?|analysts?),?(?: (?:-|–|of|for|the)){0,2} )\b(?:graduate|grad) (?:schemes?|program(?:me)?s?(?! (?:analysts?|associates?|support|faculty|staff|instructors?|professors?|lecturers?|heads?|chairs?|deans?|admin|students?|success|operations|services|admissions?|marketing|outreach)\b))\b(?! (?:(?:and|delivery|recruitment) ){0,2}(?:managers?|coordinators?|leads?|directors?|specialists?|administrators?|officers?|recruiters?|assistants?|advis[eo]rs?)\b)/gi;
 /** Most jobs are, and few say so. A "permanent way engineer" works on railways. */
 const CONTRACT_WORK =
   '(?:managers?|management|administrat\\w*|specialists?|analysts?|officers?|coordinators?|negotiat\\w*|lawyers?|attorneys?|counsel|paralegals?|directors?|executives?|assistants?|associates?|leads?|law|compliance|surveyors?)\\b';
@@ -225,10 +225,13 @@ export function widened(query: string, home: readonly string[] = []): string | u
     );
   }
   line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
-  // "Permanent jobs in London" keeps its jobs: a place alone is no search.
-  line = line.replace(PERMANENT, (said, at: number, whole: string) =>
-    NO_FIELD.test(whole.slice(0, at)) && / (?:job|role|position)/i.test(said) ? ' jobs' : ' ',
-  );
+  line = line.replace(PERMANENT, (said, at: number, whole: string) => {
+    if (!/ (?:job|role|position)/i.test(said) || !NO_FIELD.test(whole.slice(0, at))) return ' ';
+    // "Permanent jobs in London" keeps its jobs, as a place alone is no search; "permanent role
+    // software engineer" says the work itself.
+    const after = whole.slice(at + said.length).trim();
+    return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
+  });
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line

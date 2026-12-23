@@ -275,6 +275,8 @@ describe('graduate schemes and kinds of contract (#945)', () => {
     ['software engineer must be permanent', 'software engineer'],
     ['full time permanent jobs in London', 'full time jobs in London'],
     ['remote permanent jobs in London', 'remote jobs in London'],
+    ['permanent jobs London', 'jobs London'],
+    ['permanent role software engineer', 'software engineer'],
     ['permanent staff software engineer', 'staff software engineer'],
     ['permanent employment lawyer', 'employment lawyer'],
     ['permanent or contract to hire software engineer', 'software engineer'],
@@ -309,6 +311,8 @@ describe('graduate schemes and kinds of contract (#945)', () => {
   it.each([
     'graduate programme manager',
     'graduate program analyst',
+    'coordinator, graduate programs',
+    'director of graduate programmes',
     'graduate program support',
     'permanent way engineer',
     'permanent or contract manager',
