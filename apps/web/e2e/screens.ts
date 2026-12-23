@@ -581,6 +581,18 @@ export const SCREENS: Screen[] = [
   },
   // #122: the Connect page (the test build's example server and client ID).
   { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
+  // #849: every other app, opened.
+  {
+    name: 'connect-another-app',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toConnect(page);
+      await page.getByRole('heading', { name: 'Another app.' }).click();
+      await page.getByRole('region', { name: 'Claude Code.' }).waitFor();
+    },
+  },
   // #238: an assistant's consent link (the account it was made for); one made for another
   // account, blocked; and the Assistants page once one is allowed.
   { name: 'consent', path: '/', open: 'Get started free', still: true, steps: toConsent },
@@ -602,7 +614,26 @@ export const SCREENS: Screen[] = [
       await page.getByRole('link', { name: 'See your connected assistants' }).click();
       await page.getByRole('article', { name: 'Claude' }).waitFor();
       // And the connect steps below it, loaded (never their loading gap).
-      await page.getByRole('region', { name: 'Claude.' }).waitFor();
+      await page.getByRole('region', { name: 'Use JobDeputy from Claude.' }).waitFor();
+    },
+  },
+  // #849: the same card once one of the three plain choices is saved (its boxes closed).
+  {
+    name: 'connected-agents-choice',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toConsent(page);
+      await page.getByRole('button', { name: 'Allow' }).click();
+      await page.getByRole('link', { name: 'See your connected assistants' }).click();
+      const card = page.getByRole('article', { name: 'Claude' });
+      await card.getByRole('radio', { name: 'Look and prepare drafts' }).check();
+      await card.getByRole('button', { name: 'Save changes' }).click();
+      // Saved: the card starts again from what is stored, with nothing to save.
+      // (While it saves, the button is only `aria-disabled`.)
+      await card.locator('button[type="submit"]:disabled').waitFor();
+      await page.getByRole('region', { name: 'Use JobDeputy from Claude.' }).waitFor();
     },
   },
   // #248: turning on auto-apply for Claude: the 10 applications that unlocked it, to read first.
@@ -615,12 +646,12 @@ export const SCREENS: Screen[] = [
       await toConsent(page);
       await page.getByRole('button', { name: 'Allow' }).click();
       await page.getByRole('link', { name: 'See your connected assistants' }).click();
-      const card = page.getByRole('article', { name: 'Claude' });
-      await card.getByRole('button', { name: 'Turn on auto-apply' }).click();
+      const sheet = await openAutoApply(page);
+      await sheet.getByRole('button', { name: 'Turn on auto-apply' }).click();
       await page.getByRole('alertdialog', { name: 'Let Claude apply for you?' }).waitFor();
     },
   },
-  // #249: what Claude may apply to on its own, on its card once auto-apply is unlocked.
+  // #249: what Claude may apply to on its own, in its auto-apply sheet (#849) once unlocked.
   {
     name: 'auto-apply-rules',
     path: '/',
@@ -630,10 +661,8 @@ export const SCREENS: Screen[] = [
       await toConsent(page);
       await page.getByRole('button', { name: 'Allow' }).click();
       await page.getByRole('link', { name: 'See your connected assistants' }).click();
-      const rules = page
-        .getByRole('article', { name: 'Claude' })
-        .getByRole('form', { name: 'What it may apply to' });
-      await scrolledTo(rules);
+      const sheet = await openAutoApply(page);
+      const rules = sheet.getByRole('form', { name: 'What it may apply to' });
       await rules.getByRole('button', { name: 'Save rules' }).waitFor();
     },
   },
@@ -1092,9 +1121,19 @@ async function toConnect(page: Page) {
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'AI assistants' })
     .click();
-  await page.getByRole('region', { name: 'Claude.' }).waitFor();
-  // #238: and the connected assistants, loaded (none yet), never their loading gap.
-  await page.getByText(/No assistant is connected yet/).waitFor();
+  // #849: it shows once the connected assistants (none yet) are read too.
+  await page.getByRole('region', { name: 'Use JobDeputy from Claude.' }).waitFor();
+}
+
+/** #849: Claude's auto-apply, opened from its card on the AI assistants page. */
+async function openAutoApply(page: Page) {
+  await page
+    .getByRole('article', { name: 'Claude' })
+    .getByRole('button', { name: 'Auto-apply settings' })
+    .click();
+  const sheet = page.getByRole('dialog', { name: 'Auto-apply for Claude.' });
+  await sheet.waitFor();
+  return sheet;
 }
 
 /** The fake API's account hint for whoever is signed in (FAKE_ACCOUNT_HINT in src/lib/api/fake.ts). */

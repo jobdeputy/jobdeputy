@@ -8,11 +8,14 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ClaudeGuidePage, CodingAppsGuidePage } from '../src/components/public/guide-page.tsx';
+import { HelpPage } from '../src/components/public/help-page.tsx';
 import {
   ConnectPage,
   claudeCodeCommand,
   otherAppsLine,
 } from '../src/components/settings/connect-page.tsx';
+import { type ApiClient, ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -32,23 +35,108 @@ const VALUES: McpConnect = {
   genericClientId: 'gen-789',
 };
 
-async function renderPage(values: McpConnect | null = VALUES) {
+async function renderPage(
+  values: McpConnect | null = VALUES,
+  api: ApiClient = createFakeApi({ delay: 0 }),
+) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
       {/* #238: the page lists the connected assistants too (none here). */}
-      <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
+      <ApiContext.Provider value={api}>
         <ConnectPage read={async () => values} />
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Use JobDeputy from your assistant.' });
+  await screen.findByRole('heading', { level: 1, name: 'Your AI assistants.' });
 }
+
+/** Whether it shows: in no closed `<details>` (its own summary always does). */
+function shows(element: Element): boolean {
+  const closed = element.closest('details:not([open])');
+  return closed === null || element.closest('summary')?.parentElement === closed;
+}
+
+describe('one step (#849)', () => {
+  const EVERY_APP = { ...VALUES, clientDocuments: CLIENT_DOCUMENTS.map((d) => d.url) };
+
+  it('has one main button, and no command or address until a closed part is opened', async () => {
+    await renderPage(EVERY_APP);
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
+    const actions = [...document.querySelectorAll('a[href], button')].filter(shows);
+    expect(actions.map((a) => a.textContent)).toEqual(['Add to Claude (opens in a new tab)']);
+    expect(claude.textContent).toContain(
+      'In Claude, choose Add, then Connect, and sign in to JobDeputy.',
+    );
+    expect(within(claude).getAllByRole('listitem')).toHaveLength(3);
+    const fields = [...document.querySelectorAll('input, textarea')];
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields.filter(shows)).toEqual([]);
+    // No assistant is connected: no empty list of them.
+    expect(screen.queryByRole('region', { name: 'Connected assistants.' })).toBeNull();
+  });
+
+  it('keeps the address under “Add it yourself”, and every other app under “Another app”', async () => {
+    await renderPage(EVERY_APP);
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
+    fireEvent.click(within(claude).getByText('Add it yourself'));
+    // jsdom opens a `<details>` on its summary's click, as browsers do.
+    expect(shows(within(claude).getByLabelText('Server address'))).toBe(true);
+    const command = screen.getByLabelText('Command');
+    expect(shows(command)).toBe(false);
+    fireEvent.click(screen.getByRole('heading', { level: 2, name: 'Another app.' }));
+    expect(shows(command)).toBe(true);
+    for (const name of ['Claude Code.', 'Other apps.', 'ChatGPT.']) {
+      expect(shows(screen.getByRole('region', { name }))).toBe(true);
+    }
+  });
+
+  it('still offers Claude when the connected assistants can’t be read, and says so', async () => {
+    const fake = createFakeApi({ delay: 0 });
+    const api = {
+      ...fake,
+      request: async () => {
+        throw new ApiError('server', { status: 500 });
+      },
+    } as ApiClient;
+    await renderPage(EVERY_APP, api);
+    await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
+    const list = screen.getByRole('region', { name: 'Connected assistants.' });
+    expect(within(list).getByText(/Your assistants didn’t load/)).toBeTruthy();
+    expect(within(list).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('the help page and both guides still show their steps with nothing to open', async () => {
+    const read = async () => EVERY_APP;
+    for (const page of [
+      <HelpPage key="h" read={read} />,
+      <ClaudeGuidePage key="c" read={read} />,
+    ]) {
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={queries}>{page}</QueryClientProvider>);
+      const claude = await screen.findByRole('region', { name: 'Claude.' });
+      expect(shows(within(claude).getByRole('link', { name: /Add to Claude/ }))).toBe(true);
+      expect(shows(within(claude).getByText(/^In Claude, choose Add, then Connect/))).toBe(true);
+      const address = within(claude).getByLabelText<HTMLTextAreaElement>('Server address');
+      expect(address.value).toBe(VALUES.url);
+      expect(shows(address)).toBe(true);
+      expect(shows(screen.getByLabelText('Command'))).toBe(true);
+      cleanup();
+    }
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queries}>
+        <CodingAppsGuidePage read={read} />
+      </QueryClientProvider>,
+    );
+    expect(shows(await screen.findByLabelText('Server address'))).toBe(true);
+  });
+});
 
 describe('the Connect page (#122)', () => {
   it('shows Claude’s steps with the server and its client ID, and Claude Code’s command', async () => {
     await renderPage();
-    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     expect(within(claude).getByLabelText<HTMLInputElement>('Server address').value).toBe(
       VALUES.url,
     );
@@ -68,7 +156,7 @@ describe('the Connect page (#122)', () => {
 
   it('asks for nothing but the address where the pool admits the apps’ own client documents (#582)', async () => {
     await renderPage({ ...VALUES, clientDocuments: CLIENT_DOCUMENTS.map((d) => d.url) });
-    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     // One button opens Claude's own dialog, filled in: the name and this server's address.
     const add = within(claude).getByRole('link', { name: 'Add to Claude (opens in a new tab)' });
     const target = new URL(add.getAttribute('href') ?? '');
@@ -143,7 +231,7 @@ describe('the Connect page (#122)', () => {
   it('drops the client ID only for an app whose own document the pool admits (#582)', async () => {
     // Claude Code's alone: Claude's card and VS Code's line keep the client ID.
     await renderPage({ ...VALUES, clientDocuments: [CLAUDE_CODE_CLIENT_DOCUMENT] });
-    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     expect(within(claude).queryByRole('link', { name: /Add to Claude/ })).toBeNull();
     expect(within(claude).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe(
       VALUES.clientId,
@@ -192,7 +280,7 @@ describe('the Connect page (#122)', () => {
     expect(other.textContent).toContain('allowing one allows them all');
     cleanup();
     await renderPage({ url: VALUES.url, clientId: VALUES.clientId });
-    await screen.findByRole('region', { name: 'Claude.' });
+    await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     expect(screen.queryByRole('region', { name: 'Other apps.' })).toBeNull();
   });
 
@@ -200,7 +288,7 @@ describe('the Connect page (#122)', () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     await renderPage();
-    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     fireEvent.click(within(claude).getByRole('button', { name: 'Copy Server address' }));
     expect(
       await within(claude).findByRole('button', { name: 'Copied Server address' }),
@@ -216,7 +304,7 @@ describe('the Connect page (#122)', () => {
     expect(
       await screen.findByText('Connecting an assistant isn’t available here yet.'),
     ).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Claude.' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Use JobDeputy from Claude.' })).toBeNull();
   });
 
   it('is in the sidebar, at its own address, named in the tab', async () => {
@@ -238,7 +326,7 @@ describe('the Connect page (#122)', () => {
     fireEvent.click(nav.getByRole('link', { name: 'AI assistants' }));
     const title = await screen.findByRole('heading', {
       level: 1,
-      name: 'Use JobDeputy from your assistant.',
+      name: 'Your AI assistants.',
     });
     expect(document.activeElement).toBe(title);
     expect(window.location.pathname).toBe('/settings/connect');
