@@ -76,6 +76,15 @@ export const tailoringsQuery = z.strictObject({
   drafts: z.literal('include').optional(),
 });
 
+/**
+ * #889: what waits for the person's review, across companies (Today's *For you to review*):
+ * `GET /me/tailorings?waiting=review`, with no company. See `waitingForReview` in the API.
+ */
+export const waitingTailoringsQuery = z.strictObject({ waiting: z.literal('review') });
+
+/** #889: the most versions one waiting list gives (`total` counts them all). */
+export const WAITING_TAILORINGS_PAGE = 20;
+
 export const tailoringId = documentId;
 
 /** The queue message: IDs only. */
