@@ -11,12 +11,19 @@
   </desc>
   <!-- jobdeputy-animated.svg#settled shows the settled final pose without animation. -->
   <view id="settled" viewBox="0 0 610 377" />
+  <!-- jobdeputy-animated.svg#night: the same story for a dark page (#602), JD and the name in cream. -->
+  <view id="night" viewBox="0 0 610 377" />
 
   <defs>
     <linearGradient id="ink" x1="92" y1="73" x2="451" y2="286" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#2d2b27" />
       <stop offset="0.52" stop-color="#1b1a18" />
       <stop offset="1" stop-color="#1b1a18" />
+    </linearGradient>
+    <linearGradient id="ink-night" x1="92" y1="73" x2="451" y2="286" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6eedd" />
+      <stop offset="0.52" stop-color="#efe4cc" />
+      <stop offset="1" stop-color="#e9dcc0" />
     </linearGradient>
     <linearGradient id="bamboo" x1="0" y1="0" x2="0" y2="61" gradientUnits="userSpaceOnUse">
       <stop stop-color="#ccebdc" />
@@ -559,6 +566,14 @@
 
     :root:has(#settled:target) .scanner {
       transform: rotate(-8deg);
+    }
+
+    :root:has(#night:target) .mark > .draw {
+      stroke: url(#ink-night);
+    }
+
+    :root:has(#night:target) .wordmark :is(text, rect) {
+      fill: #efe4cc;
     }
   </style>
 

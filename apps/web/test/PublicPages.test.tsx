@@ -142,6 +142,35 @@ describe('the public pages (#304)', () => {
     }
   });
 
+  it('opens at night in a dark browser, remembering the mode only once it is flipped (#602)', async () => {
+    localStorage.removeItem('jd-landing-mode');
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      onchange: null,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      window.history.replaceState(null, '', '/privacy');
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelector('[data-mode="night"]')).not.toBeNull();
+      // Nothing kept yet: the browser keeps deciding on later visits.
+      expect(localStorage.getItem('jd-landing-mode')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { pressed: true }));
+      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
+      unmount();
+    } finally {
+      window.matchMedia = before;
+      localStorage.removeItem('jd-landing-mode');
+    }
+  });
+
   it('gives every public page the landing’s night, with its toggle, keeping the footer and dark band dark', async () => {
     for (const path of ['/cover-letter', '/privacy']) {
       localStorage.setItem('jd-landing-mode', 'night');

@@ -16,10 +16,15 @@ function readMode(): Mode {
 
 export function useDayNight() {
   const [mode, setMode] = useState<Mode>(readMode);
-  useEffect(() => {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, mode);
-  }, [mode]);
-  return [mode, () => setMode((m) => (m === 'day' ? 'night' : 'day'))] as const;
+  // #602: kept only once the visitor flips it; until then the browser's own light or dark decides
+  // on every visit (public/boot-mode.js reads the same), so a browser that turns dark opens at night.
+  const toggle = () =>
+    setMode((m) => {
+      const next = m === 'day' ? 'night' : 'day';
+      if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, next);
+      return next;
+    });
+  return [mode, toggle] as const;
 }
 
 /** The header's sun and moon switch. */

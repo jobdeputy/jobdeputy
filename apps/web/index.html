@@ -12,6 +12,9 @@
     <!-- Linked here, not imported by main.tsx, so it blocks the first paint in dev as in the build:
          the boot loader below must be styled before the app's script even loads. -->
     <link rel="stylesheet" href="/src/styles/index.css" />
+    <!-- #602: marks the page for night before the first paint (a dark browser, or night chosen), so
+         the boot loader is dark from the start. Blocking on purpose; a few lines, from this site. -->
+    <script src="/boot-mode.js"></script>
   </head>
   <body>
     <!-- The boot loader (#17): the first visit's wait for the app. Plain markup, so it shows before
@@ -34,8 +37,17 @@
             <!-- The story plays once; under reduced motion the settled frame (the story's last
                  frame) takes its place at once. At the hand-over both go (#563: never shown over
                  the page, which a frame set visible would be). -->
+            <!-- #602: at night the same story, JD and the name in cream (the file's #night view;
+                 it settles by itself under reduced motion). One download for both. -->
             <img
-              class="size-full group-data-[state=done]:invisible motion-reduce:invisible"
+              class="boot-night size-full group-data-[state=done]:invisible"
+              src="/jobdeputy-animated.svg#night"
+              alt=""
+              width="610"
+              height="377"
+            />
+            <img
+              class="boot-day size-full group-data-[state=done]:invisible motion-reduce:invisible"
               src="/jobdeputy-animated.svg"
               alt=""
               width="610"
@@ -43,7 +55,7 @@
             />
             <!-- #650: under reduced motion, the file that never moves, so the sign-in screen
                  (sign-in-handoff.tsx) has it already when it needs it. -->
-            <picture class="contents">
+            <picture class="boot-day contents">
               <source media="(prefers-reduced-motion: reduce)" srcset="/jobdeputy-still.svg" />
               <img
                 class="invisible absolute inset-0 size-full motion-reduce:visible"

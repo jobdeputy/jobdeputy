@@ -90,7 +90,8 @@
  * they look exactly as they do by day, and so do the panda and the morning sun wherever they are
  * (data-keep-day).
  */
-[data-mode="night"] {
+[data-mode="night"],
+html[data-boot-mode="night"] #boot-loader {
   --color-paper: #121110;
   --color-paper-deep: #1a1916;
   --color-ink: #f3efe6;
