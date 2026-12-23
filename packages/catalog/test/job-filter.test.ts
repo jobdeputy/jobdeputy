@@ -990,6 +990,8 @@ describe('a saved area (#819)', () => {
     [{ city: 'Washington DC-Baltimore Area', region: 'DC' }, 'Baltimore', 'MD'],
     [{ city: 'Washington DC-Baltimore Area', region: 'MD' }, 'Arlington', 'VA'],
     [{ city: 'LA', region: 'CA' }, 'Los Angeles', 'CA'],
+    [{ city: 'Northern Virginia', region: 'VA' }, 'Herndon', 'VA'],
+    [{ city: 'New England' }, 'Boston', 'MA'],
   ])('%j keeps a job in %s, %s', (place, city, region) => {
     expect(state(place, city, region)).toBe('candidate');
     expect(state(place, city, region, true)).toBe('candidate');
@@ -1049,6 +1051,34 @@ describe('askedPlaces (#811)', () => {
     ['Seattle, Washington area', 'Bellevue', 'WA'],
     ['Boston, Massachusetts metro area', 'Cambridge', 'MA'],
     ['Austin, Texas area', 'Austin', 'TX'],
+    ['Northern Virginia', 'Herndon', 'VA'],
+    ['NoVA', 'Reston', 'VA'],
+    ['DMV', 'Washington', 'DC'],
+    ['DMV area', 'Bethesda', 'MD'],
+    ['DC area', 'Arlington', 'VA'],
+    ['Washington DC area', 'McLean', 'VA'],
+    ['Washington, DC area', 'Bethesda', 'MD'],
+    ['Greater Washington, DC', 'Arlington', 'VA'],
+    ['near Washington, D.C.', 'Reston', 'VA'],
+    ['Washington D.C. area', 'Arlington', 'VA'],
+    ['D.C. area', 'Bethesda', 'MD'],
+    ['LA, CA area', 'Long Beach', 'CA'],
+    ['Greater LA', 'Long Beach', 'CA'],
+    ['Greater Los Angeles', 'El Segundo', 'CA'],
+    ['Orange County, CA', 'Irvine', 'CA'],
+    ['SoCal', 'San Diego', 'CA'],
+    ['Southern California', 'Torrance', 'CA'],
+    ['Northern California', 'Sacramento', 'CA'],
+    ['South Bay', 'San Jose', 'CA'],
+    ['the East Bay', 'Oakland', 'CA'],
+    ['South Florida', 'Fort Lauderdale', 'FL'],
+    ['Tampa Bay', 'St. Petersburg', 'FL'],
+    ['New England', 'Hartford', 'CT'],
+    ['the Pacific Northwest', 'Portland', 'OR'],
+    ['PNW', 'Seattle', 'WA'],
+    ['West Coast', 'Los Angeles', 'CA'],
+    ['the Midwest', 'Columbus', 'OH'],
+    ['East Coast', 'Atlanta', 'GA'],
   ])('"%s" finds a job in %s, %s', (text, city, region) => {
     expect(finds(text, city, region)).toBe(true);
   });
@@ -1069,8 +1099,34 @@ describe('askedPlaces (#811)', () => {
     ['near me', 'Portland', 'ME'],
     ['around me', 'Portland', 'ME'],
     ['Near Me', 'Portland', 'ME'],
+    ['Northern Virginia', 'Richmond', 'VA'],
+    ['DMV', 'Baltimore', 'MD'],
+    ['Orange County, FL', 'Irvine', 'CA'],
+    ['Los Angeles', 'Long Beach', 'CA'],
+    ['LA, CA', 'Long Beach', 'CA'],
+    ['in LA, CA', 'Pasadena', 'CA'],
+    ['Washington area, WA', 'Arlington', 'VA'],
+    ['Washington, DC', 'Arlington', 'VA'],
+    ['SoCal', 'San Francisco', 'CA'],
+    ['South Florida', 'Tampa', 'FL'],
+    ['Pacific Northwest', 'Boise', 'ID'],
+    ['West Coast', 'Las Vegas', 'NV'],
   ])('"%s" finds no job in %s, %s', (text, city, region) => {
     expect(finds(text, city, region)).toBe(false);
+  });
+
+  it('reads no street of an office as a city (#831)', () => {
+    const inPlace = (place: string, text: string, region: string, city?: string) =>
+      askedPlaces(place, 'US').some((one) =>
+        isInPlace({ text, region, country: 'US', ...(city ? { city } : {}) }, one),
+      );
+    const office = 'San Francisco Office (Fremont St)';
+    expect(inPlace('East Bay', office, 'California', 'San Francisco')).toBe(false);
+    expect(inPlace('San Francisco', office, 'California', 'San Francisco')).toBe(true);
+    // The bracket names the city.
+    expect(inPlace('East Bay', 'Bay Area Office (Fremont)', 'California', 'Bay Area')).toBe(true);
+    expect(inPlace('East Bay', 'HQ (Oakland, 100 Main St)', 'California', 'HQ')).toBe(true);
+    expect(inPlace('Boston', 'Main Office (Boston High St)', 'Massachusetts')).toBe(true);
   });
 
   it('reads any other place as `askedPlace` does, and US areas only in the US', () => {

@@ -41,8 +41,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #821: 20 finds more roles by their other names, and reads "Data Engineer jobs" as the role.
  * #825: 21 reads "Registered Nurses" as "Registered Nurse" too.
  * #829: 22 reads "Database Admin" and "Dot Net Developer" as employers write them (`WRITTEN_AS`).
+ * #831: 23 reads more saved areas as their cities or states.
  */
-export const FILTER_VERSION = 22;
+export const FILTER_VERSION = 23;
 
 export type Seniority =
   | 'intern'
@@ -960,12 +961,18 @@ function namesBeforeState(text: string, city: string, boroughs: boolean): boolea
     });
 }
 
+/** #831: an office's street alone, no city: "San Francisco Office (Fremont St)". Read so only
+ * when the job says its city apart: the bracket may be all that names it. */
+const STREET = /\([^(),;:/–—-]* (?:st|street|ave|avenue|blvd|rd|road)\.?\)/gi;
+
 /** Whether a job's place is in the city: its words name it, and nothing says another place. */
 function cityMatch(
-  location: FilterJob['locations'][number],
+  at: FilterJob['locations'][number],
   place: FilterPlace & { city: string },
   country: string | undefined,
 ): Tri {
+  const location =
+    at.city && at.text.includes('(') ? { ...at, text: at.text.replace(STREET, ' ') } : at;
   const elsewhere: Tri = country === place.country ? 'no' : 'unknown';
   const { country: _, city: __, region: ___, ...words } = location;
   const city = cityKey(
@@ -1078,6 +1085,54 @@ const DALLAS = cities(
   'Dallas|Fort Worth|Plano|Irving|Frisco|Arlington|Richardson|Addison|Carrollton|Lewisville|Coppell|Grapevine|Southlake|Westlake|McKinney|Allen|Farmers Branch',
 );
 const TRIANGLE = cities('NC', 'Raleigh|Durham|Cary|Chapel Hill|Morrisville|Research Triangle Park');
+/** #831: more areas. The cities employers name in them, or whole states. */
+const states = (codes: string): FilterPlace[] =>
+  codes.split(' ').map((region) => ({ country: 'US', region }));
+const EAST_BAY = cities(
+  'CA',
+  'Oakland|Berkeley|Emeryville|Alameda|Fremont|Newark|Hayward|San Leandro|Pleasanton|Livermore|Dublin|San Ramon|Walnut Creek|Concord',
+);
+const ORANGE_COUNTY = cities(
+  'CA',
+  'Irvine|Costa Mesa|Santa Ana|Anaheim|Newport Beach|Huntington Beach|Tustin|Fullerton|Aliso Viejo|Lake Forest|Laguna Hills|Mission Viejo',
+);
+const LOS_ANGELES = cities(
+  'CA',
+  'Los Angeles|Santa Monica|Culver City|El Segundo|Torrance|Long Beach|Hawthorne|Pasadena|Burbank|Glendale|Manhattan Beach|Redondo Beach|Playa Vista|Venice|Beverly Hills|West Hollywood|Inglewood|Pomona',
+);
+const SOUTHERN_CALIFORNIA = [
+  ...LOS_ANGELES,
+  ...ORANGE_COUNTY,
+  ...cities(
+    'CA',
+    'San Diego|Poway|Carlsbad|La Jolla|Riverside|San Bernardino|Ontario|Santa Barbara|Thousand Oaks',
+  ),
+];
+const NORTHERN_CALIFORNIA = [
+  ...BAY_AREA,
+  ...EAST_BAY,
+  ...cities('CA', 'Sacramento|Folsom|Roseville|Santa Rosa|Santa Cruz'),
+];
+const NORTHERN_VIRGINIA = cities(
+  'VA',
+  'Arlington|Alexandria|McLean|Reston|Herndon|Tysons|Tysons Corner|Vienna|Fairfax|Falls Church|Chantilly|Ashburn|Sterling|Springfield|Leesburg|Manassas',
+);
+const DC_AREA = [
+  ...cities('DC', 'Washington'),
+  ...cities(
+    'MD',
+    'Bethesda|Rockville|Silver Spring|Gaithersburg|College Park|Greenbelt|Germantown',
+  ),
+  ...NORTHERN_VIRGINIA,
+];
+const SOUTH_FLORIDA = cities(
+  'FL',
+  'Miami|Fort Lauderdale|West Palm Beach|Palm Beach|Boca Raton|Coral Gables|Doral|Aventura|Hollywood|Sunrise|Plantation|Miramar|Delray Beach',
+);
+const TAMPA_BAY = cities('FL', 'Tampa|St. Petersburg|Clearwater');
+const NEW_ENGLAND = 'ME NH VT MA RI CT';
+const PACIFIC_NORTHWEST = 'WA OR';
+
 /** #811: US areas and short names people type, as the cities they mean. "LA" stays Louisiana. */
 const US_AREAS: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['sf', cities('CA', 'San Francisco')],
@@ -1102,6 +1157,26 @@ const US_AREAS: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['chicagoland', cities('IL', 'Chicago')],
   ['philly', cities('PA', 'Philadelphia')],
   ['vegas', cities('NV', 'Las Vegas')],
+  // #831
+  ['south bay', SILICON_VALLEY],
+  ['east bay', EAST_BAY],
+  ['orange county', ORANGE_COUNTY],
+  ['southern california', SOUTHERN_CALIFORNIA],
+  ['socal', SOUTHERN_CALIFORNIA],
+  ['northern california', NORTHERN_CALIFORNIA],
+  ['norcal', NORTHERN_CALIFORNIA],
+  ['northern virginia', NORTHERN_VIRGINIA],
+  ['nova', NORTHERN_VIRGINIA],
+  ['dmv', DC_AREA],
+  ['south florida', SOUTH_FLORIDA],
+  ['tampa bay', TAMPA_BAY],
+  ['silicon slopes', cities('UT', 'Lehi|Salt Lake City|Provo|Orem|Draper|Sandy|American Fork')],
+  ['new england', states(NEW_ENGLAND)],
+  ['pacific northwest', states(PACIFIC_NORTHWEST)],
+  ['pnw', states(PACIFIC_NORTHWEST)],
+  ['west coast', states('CA OR WA')],
+  ['midwest', states('IL IN IA KS MI MN MO NE ND OH SD WI')],
+  ['east coast', states(`${NEW_ENGLAND} NY NJ PA DE MD DC VA NC SC GA FL`)],
 ]);
 /** The cities around these, for "Greater Seattle" and "Boston area". */
 const US_AROUND: ReadonlyMap<string, FilterPlace[]> = new Map([
@@ -1110,9 +1185,23 @@ const US_AROUND: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['san francisco', BAY_AREA],
   ['sf', BAY_AREA],
   ['dallas', DALLAS],
+  ['los angeles', LOS_ANGELES],
+  ['washington dc', DC_AREA],
+  ['washington d c', DC_AREA],
+  // "Washington, DC area"; with another state, it is not meant.
+  ['washington', DC_AREA],
+  ['miami', SOUTH_FLORIDA],
+  ['tampa', TAMPA_BAY],
 ]);
 /** With "greater", "near" or "area" these codes are the city: "LA area", "NY metro". */
 const US_AROUND_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['la', LOS_ANGELES],
+  ['dc', DC_AREA],
+  ['d c', DC_AREA],
+  ['ny', cities('NY', 'New York')],
+]);
+/** With their state alone, only the city: "LA, CA". */
+const US_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
   ['la', cities('CA', 'Los Angeles')],
   ['ny', cities('NY', 'New York')],
 ]);
@@ -1130,7 +1219,11 @@ export function askedPlaces(text: string, country: string): FilterPlace[] {
     const key = placeKey(read.city ?? typed);
     const state = read.city === undefined ? undefined : read.region;
     // "LA" alone is Louisiana; "LA area" and "LA, CA" are the city.
-    const code = around || state !== undefined ? US_AROUND_CODE.get(key) : undefined;
+    const code = around
+      ? US_AROUND_CODE.get(key)
+      : state !== undefined
+        ? US_CODE.get(key)
+        : undefined;
     const area = code ?? (around ? US_AROUND.get(key) : undefined) ?? US_AREAS.get(key) ?? [];
     // The state says which area is meant, not which part: "Washington DC-Baltimore Area, DC".
     const isMeant =
