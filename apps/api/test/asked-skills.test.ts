@@ -14,6 +14,9 @@ describe('askedSkills (#909)', () => {
     ['scikit-learn', ['scikit-learn'], ''],
     ['go developer', ['Go'], 'developer'],
     ['terraform', ['Terraform'], ''],
+    ['python jobs', ['Python'], ''],
+    ['python developer at Snowflake', ['Python'], 'developer at Snowflake'],
+    ['python jobs at Stripe', ['Python'], 'at Stripe'],
   ])('reads "%s"', (query, skills, rest) => {
     const asked = askedSkills(query);
     expect([...(asked?.skills ?? [])].sort()).toEqual([...skills].sort());
@@ -28,6 +31,7 @@ describe('askedSkills (#909)', () => {
     'go to market manager',
     'php or python developer',
     'pythonista',
+    'engineer at Databricks',
     'javascripting',
   ])('names no skill in "%s"', (query) => {
     expect(askedSkills(query)).toBeUndefined();

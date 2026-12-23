@@ -761,7 +761,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const hasSkills = (have: Kept) =>
       bySkill !== undefined &&
       bySkill.skills.every((skill) => have.skills.includes(skill)) &&
-      besideSkill.some((beside) => beside.rank(have) < 3);
+      besideSkill.some((beside) => beside.hasWords(have));
     const isNamed = (have: Kept) =>
       asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
     const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);

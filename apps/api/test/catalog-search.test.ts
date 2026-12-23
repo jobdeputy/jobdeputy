@@ -226,15 +226,19 @@ describe('the catalog search (#608)', () => {
           line('3', { facets: { skills: ['Java'] } }),
           line('4', { title: 'Product Manager', facets: { skills: ['Python'] } }),
           line('5', { facets: { skills: 'Python' } }),
+          line('6', { companyName: 'Stripe', facets: { skills: ['Python', 'Kafka'] } }),
         ],
       }),
     );
     const found = async (query: string, skillsInText?: boolean) =>
       ids(await search({ country: 'US', query, skillsInText }));
     expect(await found('python developer')).toEqual(['2']);
-    expect(await found('python developer', true)).toEqual(['2', '1']);
+    expect(await found('python developer', true)).toEqual(['2', '1', '6']);
+    expect(await found('python developer at Stripe', true)).toEqual(['6']);
+    expect(await found('python jobs at Stripe', true)).toEqual(['6']);
+    expect(await found('kafka jobs', true)).toEqual(['6']);
     expect(await found('python and aws developer', true)).toEqual(['1']);
-    expect((await found('python', true)).sort()).toEqual(['1', '2', '4']);
+    expect((await found('python', true)).sort()).toEqual(['1', '2', '4', '6']);
     // The answer never lists them.
     const { jobs } = await search({ country: 'US', query: 'python', skillsInText: true });
     expect(JSON.stringify(jobs)).not.toContain('AWS');
