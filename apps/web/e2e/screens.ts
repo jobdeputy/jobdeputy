@@ -47,6 +47,11 @@ export interface Screen {
   clockUpTo?: number;
 }
 
+/** #910: night chosen with the header's toggle, as a person would (kept in the browser). */
+async function chooseNight(page: Page) {
+  await page.evaluate(() => localStorage.setItem('jd-landing-mode', 'night'));
+}
+
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
 const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 
@@ -105,6 +110,16 @@ export const SCREENS: Screen[] = [
   },
   // The set-up's first screen, the résumé (#473), where a new account lands.
   { name: 'set-up', path: '/', open: 'Get started free', still: true },
+  // #910: the set-up at night (night chosen on the landing, kept for the set-up).
+  { name: 'set-up-night', path: '/', before: chooseNight, open: 'Get started free', still: true },
+  {
+    name: 'set-up-read-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toStatus,
+  },
   // #852: the second screen: the résumé being read; what was read, to confirm; and changed in place
   // (a title typed, the level and the country open, the right to work answered).
   {

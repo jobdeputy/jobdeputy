@@ -165,6 +165,34 @@ function withReadResume(api: ReturnType<typeof createFakeApi>) {
 }
 
 describe('the set-up: from the résumé to the jobs in two screens (#852)', () => {
+  it('follows day and night, with the toggle, and the app after it stays day (#910)', async () => {
+    localStorage.setItem('jd-landing-mode', 'night');
+    try {
+      const api = fakeApi();
+      await open(api);
+      await setUpScreen(FIRST);
+      const frame = () => document.querySelector('[data-mode]');
+      expect(frame()?.getAttribute('data-mode')).toBe('night');
+      // The cream mark on the dark header.
+      expect(document.querySelector('header img')?.getAttribute('src')).toBe(
+        '/jobdeputy-mark-light.svg',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to day mode' }));
+      expect(frame()?.getAttribute('data-mode')).toBe('day');
+      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to night mode' }));
+      // Past the set-up, the app's pages have no night look yet: no mode, no toggle.
+      await passResumeScreen();
+      await setUpScreen(READ);
+      await showJobs();
+      await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+      expect(frame()).toBeNull();
+      expect(screen.queryByRole('button', { name: /Switch to (day|night) mode/ })).toBeNull();
+    } finally {
+      localStorage.removeItem('jd-landing-mode');
+    }
+  });
+
   it('confirms what it read, saves it all, and opens on Today, with jobs that fit', async () => {
     const api = fakeApi();
     await open(api);
