@@ -13,7 +13,7 @@ const NO_EXPERIENCE =
 /** #929: other names for a job's level, its kind of contract and the work. */
 const STARTERS =
   '(?:(?:new|recent|fresh|college|university) ){0,2}(?:freshers?|graduates?|grads?|trainees?)\\b(?! (?:programs?|programmes?|schools?|teaching|research\\w*|students?|assistants?|admissions?|degrees?|levels?|certificat\\w*)\\b)';
-const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
+const CONTRACTS = `(?:freelance(?:rs?)?|(?:(?:inside|outside)(?:(?: or | ?/ ?)(?:inside|outside))?(?: of)? )?ir35|c2c|corp[- ]to[- ]corp|1099|contract[- ]to[- ]hire|temp[- ]to[- ](?:hire|perm(?:anent)?)|(?<!\\b(?:high|low)[ -])temp(?:orary)?(?! ${TEMPORARY_WORK}))\\b`;
 /**
  * Every one said: "C2C or 1099", "fresher graduate"; with the word that joins them to another
  * thing asked for: "part time or freelance".
@@ -69,7 +69,7 @@ const UK_VISA =
 const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VISA.source}`, 'gi');
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
-  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|graduate|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
+  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -120,6 +120,8 @@ export function widened(query: string): string | undefined {
   };
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
+  // Before "temporary" goes: a "temporary placement" is no internship.
+  line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
   take(EITHER);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
@@ -133,10 +135,7 @@ export function widened(query: string): string | undefined {
         `${NO_FIELD.test(whole.slice(0, at)) ? 'software ' : ''}developer${many}`,
     );
   }
-  line = line
-    .replace(SPONSORS_UK, '$1 visas')
-    .replace(UK_VISA, 'visa sponsorship')
-    .replace(PLACEMENT, 'internship');
+  line = line.replace(SPONSORS_UK, '$1 visas').replace(UK_VISA, 'visa sponsorship');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
@@ -164,7 +163,7 @@ export function widened(query: string): string | undefined {
   if (line === typed || !/\p{L}/u.test(line)) return undefined;
   // At the end: "looking for a …" is read only at the start.
   return (
-    [line, isNew && 'entry level', isContract && 'contract']
+    [line, isNew && !/\binternships?\b/i.test(line) && 'entry level', isContract && 'contract']
       .filter(Boolean)
       .join(' ')
       // "Data contract" is a thing, and no kind of job.
