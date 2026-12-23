@@ -65,7 +65,7 @@ export interface DailyPicksDeps {
    * #546: emails the day's saved picks to a person who chose it (`emailPicks`, behind its own
    * switch). Never throws. Absent: no email.
    */
-  email?: (userId: string, picks: readonly PickToSave[]) => Promise<PicksEmailOutcome>;
+  email?: (userId: string, picks: readonly PickToSave[], day: string) => Promise<PicksEmailOutcome>;
 }
 
 /** How a run for one person ended. Only `saved` and `day_done` mean the day has its picks. */
@@ -277,7 +277,8 @@ export async function pickForPerson(userId: string, deps: DailyPicksDeps): Promi
     if (saved === 'day_done') return ended('day_done');
     if (saved === 'saved') {
       // Only the run that saved the day emails it: at most one email a person a day.
-      const email = picks.length > 0 && deps.email ? await deps.email(userId, picks) : undefined;
+      const email =
+        picks.length > 0 && deps.email ? await deps.email(userId, picks, day) : undefined;
       return {
         outcome: 'saved',
         day,

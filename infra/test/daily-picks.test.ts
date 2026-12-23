@@ -124,6 +124,8 @@ describe('the daily picks (#551)', () => {
       'dynamodb:PutItem AuditTable',
       'dynamodb:PutItem JobsTable',
       'dynamodb:PutItem UsageTable',
+      // #555: only the index of the person's applications (below).
+      'dynamodb:Query JobsTable',
       'dynamodb:Query PreferencesTable',
       'dynamodb:Query UsageTable',
       'dynamodb:Scan PreferencesTable',
@@ -155,6 +157,13 @@ describe('the daily picks (#551)', () => {
         JSON.stringify(st.Resource).includes('JobsTable'),
     );
     expect(JSON.stringify(get)).toContain('CatalogJobsTable');
+    const listsJobs = statementsOf('DailyPicksWorkerFn').filter(
+      (st) =>
+        [st.Action].flat().includes('dynamodb:Query') &&
+        JSON.stringify(st.Resource).includes('JobsTable'),
+    );
+    expect(listsJobs).toHaveLength(1);
+    expect(JSON.stringify(listsJobs[0]?.Resource)).toContain('/index/applied');
     // S3: the published files alone; never a person's files, nor a description (#517).
     const s3 = statementsOf('DailyPicksWorkerFn').filter((st) =>
       [st.Action].flat().some((a) => a.startsWith('s3:')),

@@ -188,7 +188,7 @@ Each card (#850) shows the stage as steps (Applied, Interviewing, Offer, then Re
 
 A card's title opens its job over the list (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied and its stage in place of the next step. No new request or data: the pane reads what Matches' does.
 
-An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the card says *Follow up today* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read: no email or other message is sent.
+An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the card says *Follow up today* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read. The daily picks' email names it too, on its day, for a person who gets that email ([daily-picks.md](daily-picks.md#the-daily-email-546)).
 
 ## Where the data is
 
