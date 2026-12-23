@@ -1326,6 +1326,8 @@ describe('the catalog search (#608)', () => {
     expect((await found('summer fall 2027 internship')).at(-1)).toBe('4');
     expect(await found('summer 2027, software engineer intern')).toEqual(['5', '4']);
     expect(await found('new grad (2027)')).toEqual(['2', '1']);
+    expect(await found('new grad 2027-2028')).toEqual(['2', '1']);
+    expect(await found('summer-2027 internship')).toEqual(['5', '4']);
     // No year, or no student's search: as before.
     expect((await found('new grad')).sort()).toEqual(['1', '2', '3']);
     expect(await found('software engineer 2027')).not.toContain('8');
@@ -1341,6 +1343,26 @@ describe('the catalog search (#608)', () => {
       }),
     );
     expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual(['1']);
+  });
+
+  it('reads a search with a year as the one without it: its order and its skills (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Data Engineer Intern', postedAt: '2026-12-01' }),
+          line('2', { title: 'Network Engineer Intern, Data Center', postedAt: '2026-12-06' }),
+          line('3', { title: 'Software Engineer Intern', facets: { skills: ['Python'] } }),
+          line('4', { title: 'Software Engineer Intern, 2026', facets: { skills: ['Python'] } }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'data engineer intern 2027' }))).toEqual([
+      '1',
+      '2',
+    ]);
+    expect(
+      ids(await search({ country: 'US', query: 'python intern 2027', skillsInText: true })),
+    ).toEqual(['3']);
   });
 
   it('reads a field typed alone as the jobs in it too (#972)', async () => {

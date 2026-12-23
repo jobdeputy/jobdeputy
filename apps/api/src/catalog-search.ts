@@ -470,21 +470,27 @@ function undated(query: string):
     }
   | undefined {
   if (!FOR_STUDENTS.test(query)) return undefined;
-  const words = query.replace(/\bclass of (?=20\d\d\b)/i, '').split(/[\s,;:()/]+/);
   const plain = (word: string) => word.toLowerCase().replace('autumn', 'fall');
-  const isSeason = (word: string) => SEASONS.includes(word);
-  const when = words.map(plain).filter((word) => YEAR.test(word) || isSeason(word));
-  if (!when.some((word) => YEAR.test(word))) return undefined;
-  /** What the title states of these, if anything: one of those typed, or only others. */
-  const states = (title: readonly string[], is: (word: string) => boolean) => {
-    const said = title.map(plain).filter(is);
-    if (said.length === 0) return undefined;
-    return said.some((word) => when.includes(word));
-  };
   const isYear = (word: string) => YEAR.test(word);
+  const isSeason = (word: string) => SEASONS.includes(word);
+  const when = searchWords(query)
+    .map(plain)
+    .filter((word) => isYear(word) || isSeason(word));
+  if (!when.some(isYear)) return undefined;
+  /** Whether the title states one of those typed; undefined when it states none at all. */
+  const states = (title: readonly string[], is: (word: string) => boolean) => {
+    const stated = title.map(plain).filter(is);
+    return stated.length === 0 ? undefined : stated.some((word) => when.includes(word));
+  };
   const hasSeason = when.some(isSeason);
   return {
-    text: words.filter((word) => !when.includes(plain(word))).join(' '),
+    text: query
+      .replace(/\bclass of (?=20\d\d\b)/i, '')
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (isYear(word) || isSeason(plain(word)) ? ' ' : word))
+      .split(/\s+/)
+      // What stood between them: "2026-2027", "(2027)".
+      .filter((word) => /[\p{L}\p{N}]/u.test(word))
+      .join(' '),
     isOpen: (title) => {
       const year = states(title, isYear);
       // Without a year beside it, "Spring" may be the framework and "Fall" fall protection.
@@ -920,7 +926,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
       return { hasWords, rank };
     };
-    const said = (search.query ?? '').replace(SEVERAL, '$1');
+    // #976: the search is read without its year and season; they only leave titles out and order.
+    const anytime = undated(search.query ?? '');
+    const query = anytime?.text ?? search.query ?? '';
+    const said = query.replace(SEVERAL, '$1');
     const typed = spelledOut(said).replace(SEVERAL, '$1');
     const inFull = reader(typed);
     // As typed too: a "software dev intern" may be a "Software Development Intern".
@@ -935,20 +944,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     };
     // #840: "data science" is a data scientist's too: that search is read as well.
     const others = alsoRead(typed);
-    const anytime = undated(typed);
-    const doing = [
-      ...others.map(reader),
-      ...(anytime
-        ? [anytime.text, ...alsoRead(anytime.text)].map((text) => {
-            const undatedReader = reader(text);
-            return {
-              hasWords: (have: Kept) => anytime.isOpen(have.title) && undatedReader.hasWords(have),
-              // The titles that state it first, however they write it.
-              rank: (have: Kept) => (anytime.states(have.title) ? 2 : 3),
-            };
-          })
-        : []),
-    ];
+    const doing = others.map(reader);
     const isAlsoCalled = [typed, ...others].flatMap(
       (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
     );
@@ -1043,6 +1039,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (search.workplace === undefined || job.workplace === search.workplace) &&
         isOfType(job, search.employmentType) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
+        anytime?.isOpen(have.title) !== false &&
         hasWords(have) &&
         inPlace(have) &&
         !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
@@ -1103,7 +1100,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         ? 8
         : Math.min(2 * asTyped.rank(have), ...doing.map((other) => 2 * other.rank(have) + 1));
     // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
-    const [, employer = ''] = /^.* at (.+)$/i.exec(search.query ?? '') ?? [];
+    const [, employer = ''] = /^.* at (.+)$/i.exec(query) ?? [];
     const nameWords = (name: string): string[] => {
       const words = searchWords(name);
       return words[0] === 'the' ? words.slice(1) : words;
@@ -1120,6 +1117,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         entry,
         pay: pay(entry),
         elsewhere: elsewhere(entry),
+        // #976: the titles that state the year typed, then those that state none.
+        undated: anytime && !anytime.states(entry.title) ? 1 : 0,
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
@@ -1129,6 +1128,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (a, b) =>
           a.pay - b.pay ||
           a.elsewhere - b.elsewhere ||
+          a.undated - b.undated ||
           a.inTitle - b.inTitle ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
@@ -1139,6 +1139,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (a, b) =>
         a.pay === b.pay &&
         a.elsewhere === b.elsewhere &&
+        a.undated === b.undated &&
         a.inTitle === b.inTitle &&
         a.named === b.named,
       ({ entry: { job } }) =>
