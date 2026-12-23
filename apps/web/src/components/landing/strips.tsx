@@ -7,8 +7,8 @@ import { ASSISTANT_THEMES, COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logo
 export function chipColours(colour: string | undefined) {
   if (!colour) return undefined;
   return {
-    borderColor: `color-mix(in srgb, ${colour} 55%, transparent)`,
-    backgroundColor: `color-mix(in srgb, ${colour} 5%, white)`,
+    borderColor: `color-mix(in srgb, ${colour} 80%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${colour} 10%, white)`,
   };
 }
 
@@ -67,7 +67,7 @@ export function IntegrationsStrip() {
             content: (
               <span
                 style={chipColours(edgeColour(logo?.color))}
-                className="grid gap-0.5 rounded-2xl border-[1.5px] border-line-soft bg-white px-3.5 pt-1.5 pb-2 shadow-[0_8px_22px_rgba(55,48,36,0.10)]"
+                className="grid gap-0.5 rounded-2xl border-2 border-line-soft bg-white px-3.5 pt-1.5 pb-2 shadow-[0_8px_22px_rgba(55,48,36,0.10)]"
               >
                 <span className="flex items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink">
                   {logo && <LogoMark logo={logo} className="size-4" />}

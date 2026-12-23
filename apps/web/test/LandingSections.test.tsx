@@ -91,7 +91,7 @@ describe('App (landing sections)', () => {
     const strip = document.getElementById('integrations') as HTMLElement;
     // jsdom drops color-mix() styles, so the chips are found by their border (chipColours, tested
     // below, gives the colours).
-    const chips = [...strip.querySelectorAll<HTMLElement>('[class*="border-[1.5px]"]')];
+    const chips = [...strip.querySelectorAll<HTMLElement>('[class*="border-2 "]')];
     expect(chips.length).toBeGreaterThan(0);
     for (const chip of chips) {
       expect(chip.className).not.toContain('border-t-[3px]');
@@ -112,8 +112,8 @@ describe('App (landing sections)', () => {
 
   it('tints a chip faintly in its app’s colour, with a softer border of it', () => {
     expect(chipColours('#4285F4')).toEqual({
-      borderColor: 'color-mix(in srgb, #4285F4 55%, transparent)',
-      backgroundColor: 'color-mix(in srgb, #4285F4 5%, white)',
+      borderColor: 'color-mix(in srgb, #4285F4 80%, transparent)',
+      backgroundColor: 'color-mix(in srgb, #4285F4 10%, white)',
     });
     expect(chipColours(undefined)).toBeUndefined();
   });
