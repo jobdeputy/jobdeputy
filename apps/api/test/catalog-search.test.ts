@@ -568,6 +568,8 @@ describe('the catalog search (#608)', () => {
           line('8', { title: 'Accountant', companyName: 'Salesforce' }),
           line('9', { title: 'Software Engineer, Products' }),
           line('10', { title: 'Reactor Operator' }),
+          line('11', { title: 'Accountant, Internal Audit' }),
+          line('12', { title: 'Accounting Internship' }),
         ],
       }),
     );
@@ -579,6 +581,7 @@ describe('the catalog search (#608)', () => {
     expect(await ids('product engineer')).toEqual(['3', '9']);
     expect(await ids('java engineer')).toEqual(['6']);
     expect(await ids('react')).toEqual([]);
+    expect(await ids('intern')).toEqual(['12']);
     // Asked for themselves, or begun: each is found.
     expect(await ids('salesforce')).toEqual(['2', '8']);
     expect(await ids('salesf')).toEqual(['2', '8']);
