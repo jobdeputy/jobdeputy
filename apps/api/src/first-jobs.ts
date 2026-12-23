@@ -153,12 +153,19 @@ function savedSearch(
   country: string | undefined,
   needsSponsorshipIn: readonly string[],
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
-  // #875: typed words take the saved roles' place, but not their places: where the settings have
-  // none, those say where the person looks.
-  const ofRoles = call.query ? saved.roles.flatMap((role) => role.locations ?? []) : [];
-  const places = saved.search.locations.length > 0 ? saved.search.locations : distinct(ofRoles);
   // The set-up asks for a country, not for places: with none saved, the whole country.
-  const locations = places.length > 0 ? places : country ? [{ country: countryOf(country) }] : [];
+  const home: FilterPlace[] = country ? [{ country: countryOf(country) }] : [];
+  // #875: typed words take the saved roles' place, but not their places: where the settings have
+  // none, those say where the person looks, and a role without any is looked for in the country.
+  const ofRoles = call.query
+    ? saved.roles.flatMap((role) => (role.locations?.length ? role.locations : home))
+    : [];
+  const locations =
+    saved.search.locations.length > 0
+      ? saved.search.locations
+      : ofRoles.length > 0
+        ? distinct(ofRoles)
+        : home;
   const { search, savedFilters } = searchWith(call, {
     // A role with an empty list of places is open to any, as Matches reads it: the person's own.
     roles: saved.roles.map((role) =>
