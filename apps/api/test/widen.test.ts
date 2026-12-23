@@ -25,6 +25,7 @@ describe('widened (#925)', () => {
     ['django developer or flask developer', 'Python developer'],
     ['java or spring boot developer', 'java developer'],
     ['django or react developer', 'Python or react developer'],
+    ['django developer Portland, OR remote', 'Python developer Portland, OR remote'],
     ['startups in Seattle', 'jobs in Seattle'],
     ['no experience in Seattle', 'entry level jobs in Seattle'],
     ['software engineer experience 5 years', 'software engineer'],

@@ -39,8 +39,8 @@ export function widened(query: string): string | undefined {
     .join(' ')
     .replace(/^,|,$/g, '')
     .trim();
-  // "Django developer or Flask developer" is one job.
-  const jobs = line.split(/ or /i);
+  // "Django developer or Flask developer" is one job. "OR" may be Oregon.
+  const jobs = line.split(' or ');
   line = jobs
     .filter((job, at) => jobs.findIndex((one) => one.toLowerCase() === job.toLowerCase()) === at)
     .join(' or ');
