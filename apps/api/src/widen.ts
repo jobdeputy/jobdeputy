@@ -1,5 +1,7 @@
+import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
+import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, placeLast, readWish } from './typed-wish.js';
+import { HURRY_END, isFullJob, placeLast, readWish } from './typed-wish.js';
 
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
@@ -182,6 +184,9 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
 /** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
 const HIRES_ABROAD =
   /\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
+/** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
+const LINE_OF_SUPPORT =
+  /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -338,4 +343,69 @@ export function widened(query: string, home: readonly string[] = []): string | u
       // "Data contract" is a thing, and no kind of job.
       .replace(/\b(data|government|general|smart) contract(?=$| over 100k$)/i, '$1, contract')
   );
+}
+
+/** #958: "L2 support" as "second line support": a try of its own, as titles say "L2" too. */
+export function inSupportLines(line: string): string | undefined {
+  const left = line.replace(LINE_OF_SUPPORT, (_, one?: string) =>
+    one ? 'first line' : 'second line',
+  );
+  return left === line ? undefined : left;
+}
+
+/** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
+const MORE_SKILLS =
+  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
+/**
+ * #958: the last try: a job without the skills typed beside it, where no open job names them all:
+ * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
+ * developer" is not any developer.
+ */
+export function withoutSkills(typed: string, home: readonly string[] = []): string | undefined {
+  // The search reads no such signs either: "data engineer (AWS)", "data engineer - AWS".
+  const line = typed
+    .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  const without = (words: string) => {
+    // "Data engineer with Spark experience", "Spark and NLP engineer": the words that join them go too.
+    const left = words
+      .replace(MORE_SKILLS, ' ')
+      .split(/\s+/)
+      .join(' ')
+      .replace(/(?:[ ,]|\b(?:with|and|in|using|experience|skills|knowledge|of)\b){1,10}$/i, '')
+      .replace(/^(?:[ ,]|\b(?:with|and|in|using|experience)\b){1,8}/i, '')
+      .trim();
+    const asked = askedSkills(left);
+    // A clearance is asked of the person: a job without it is another job.
+    if (asked?.skills.some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES))
+      return undefined;
+    return asked?.rest ?? (left === words ? undefined : left);
+  };
+  const work = readWish(line, home).call.query;
+  const job = work && without(work);
+  if (!job || !isFullJob(job)) return undefined;
+  // Of the work alone: a place may have its own "or", "New York or New Jersey".
+  if (line.includes(work)) return line.replace(work, () => job);
+  // "AWS remote data engineer": each word that went, where it stands.
+  const bare = (word: string) => word.replace(/,$/, '');
+  const kept = job.split(' ').map(bare);
+  const gone = work
+    .split(' ')
+    .map(bare)
+    .filter((word) => {
+      const at = kept.indexOf(word);
+      if (at >= 0) kept.splice(at, 1);
+      return at < 0;
+    });
+  return line
+    .split(' ')
+    .filter((word) => {
+      const at = gone.indexOf(bare(word));
+      if (at >= 0) gone.splice(at, 1);
+      return at < 0;
+    })
+    .join(' ')
+    .replace(/,$/, '');
 }

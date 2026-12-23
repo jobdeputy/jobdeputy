@@ -39,7 +39,7 @@ import {
 import { respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { readWish, type Understood } from './typed-wish.js';
-import { widened } from './widen.js';
+import { inSupportLines, widened, withoutSkills } from './widen.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -282,6 +282,9 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const right = respelled(asked.data.query);
         // The words as typed too: "Exxon Mobil" is no misspelling.
         const lines = [right, right && widened(right, home), widened(asked.data.query, home)];
+        // #958: "L2 support" as the UK says it; last, the job without the skills no open one names.
+        for (const other of [inSupportLines, withoutSkills])
+          for (const line of [asked.data.query, ...lines]) lines.push(line && other(line, home));
         for (const line of new Set(lines)) {
           if (line === undefined) continue;
           const again = await answer(line);

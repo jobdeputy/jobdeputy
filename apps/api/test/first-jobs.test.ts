@@ -318,6 +318,40 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
+  it('looks for the job without its skills last, and says so (#958)', async () => {
+    const { deps, search } = person();
+    const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
+    search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([found('1')]));
+    const res = await route(typed({ query: 'aws data engineer' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'aws data engineer',
+      'data engineer',
+    ]);
+    expect(body(res)).toMatchObject({ total: 1, understood: { query: 'data engineer' } });
+
+    // The other tries come first, each with its skills.
+    search.mockClear();
+    for (let i = 0; i < 3; i++) search.mockResolvedValueOnce(answer([]));
+    await route(typed({ query: 'aws data engineer no degree' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'aws data engineer no degree',
+      'aws data engineer',
+      'data engineer',
+    ]);
+  });
+
+  it('looks for "L2 support" as typed before "second line support" (#958)', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValue({ jobs: [], total: 0, countries: ['US'] });
+    await route(typed({ query: 'l2 support engineer no degree' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'l2 support engineer no degree',
+      'l2 support engineer',
+      'second line support engineer no degree',
+      'second line support engineer',
+    ]);
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {

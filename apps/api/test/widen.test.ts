@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { widened } from '../src/widen.js';
+import { inSupportLines, widened, withoutSkills } from '../src/widen.js';
 
 describe('widened (#925)', () => {
   it.each([
@@ -426,5 +426,63 @@ describe('a search said as a sentence (#956)', () => {
     'find',
   ])('leaves "%s" as typed', (typed) => {
     expect(widened(typed, ['US'])).toBeUndefined();
+  });
+});
+
+describe('a job without its skills, the last try (#958)', () => {
+  it.each([
+    ['aws data engineer', 'data engineer'],
+    ['data engineer aws in Austin, TX', 'data engineer in Austin, TX'],
+    ['aws data engineer in New York or New Jersey', 'data engineer in New York or New Jersey'],
+    ['data engineer with spark', 'data engineer'],
+    ['data engineer, spark', 'data engineer'],
+    ['data engineer with spark and aws in Seattle', 'data engineer in Seattle'],
+    ['aws remote data engineer', 'remote data engineer'],
+    ['aws remote data engineer $60/hr', 'remote data engineer $60/hr'],
+    [
+      'aws remote data engineer in New York or New Jersey',
+      'remote data engineer in New York or New Jersey',
+    ],
+    ['apache spark data engineer', 'data engineer'],
+    ['data engineer, remote, spark', 'data engineer, remote'],
+    ['data engineer - aws', 'data engineer'],
+    ['data engineer with spark experience', 'data engineer'],
+    ['spark and nlp data engineer', 'data engineer'],
+    ['data engineer with experience in spark', 'data engineer'],
+    ['aws data engineer $100k - $120k', 'data engineer $100k - $120k'],
+    ['remote, spark, data engineer', 'remote, data engineer'],
+    ['data engineer, remote, aws, in Seattle', 'data engineer, remote, in Seattle'],
+    ['data engineer (aws) in Seattle', 'data engineer in Seattle'],
+    ['front end developer react', 'front end developer'],
+    ['network engineer cisco', 'network engineer'],
+    ['remote senior data engineer spark', 'remote senior data engineer'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(withoutSkills(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'python developer',
+    'cisco software engineer',
+    'network engineer at cisco',
+    'data engineer',
+    'ts/sci data engineer',
+    'java aws',
+    'agile coach',
+    'aws',
+    'excel',
+  ])('has none for "%s"', (typed) => {
+    expect(withoutSkills(typed, ['US'])).toBeUndefined();
+  });
+
+  it.each([
+    ['l1 support', 'first line support'],
+    ['Tier 2 support engineer', 'second line support engineer'],
+    ['level 1 it support', 'first line support'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(inSupportLines(typed)).toBe(left);
+  });
+
+  it('leaves a grade: "software engineer l2"', () => {
+    expect(inSupportLines('software engineer l2')).toBeUndefined();
   });
 });
