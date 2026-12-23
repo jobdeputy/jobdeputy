@@ -62,7 +62,7 @@ export function ReportProblem({
       ) : (
         <Button
           variant="outline"
-          className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
+          className="size-11 gap-1.5 p-0 max-[379px]:size-10 sm:size-auto sm:min-h-11 sm:px-4"
           onClick={() => {
             if (!sending.current) setOpened((n) => n + 1);
             setOpen(true);

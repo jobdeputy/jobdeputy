@@ -752,7 +752,7 @@ describe('the signed-in app', () => {
   });
 
   it('shows no footer and no Report a problem until the profile says which page opens (#408)', async () => {
-    // So the app's full footer never flashes on the way to the set-up.
+    // So the app's footer never flashes on the way to the set-up.
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
     await renderApp(await signedIn(), {}, api, { waitForPage: false });
