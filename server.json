@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jobdeputy/jobdeputy",
+  "title": "JobDeputy",
+  "description": "Find jobs that fit you, tailor your résumé and track applications. Accounts by invitation for now.",
+  "version": "1.0.0",
+  "websiteUrl": "https://jobdeputy.com",
+  "repository": {
+    "url": "https://github.com/jobdeputy/jobdeputy",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://jobdeputy.com/icons/jobdeputy-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.jobdeputy.com/mcp"
+    }
+  ]
+}
