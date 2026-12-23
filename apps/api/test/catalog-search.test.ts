@@ -351,8 +351,57 @@ describe('the catalog search (#608)', () => {
     if (both.roles[0]) both.roles[0].priority = 90;
     const { jobs } = await search({ country: 'US', wanted: both });
     expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['2', '3', '1']);
-    // Words of their own: the newest first, as before.
-    expect(await ids('data engineer')).toEqual(['2', '3', '1']);
+    // Words of their own: side by side first (#817), then the newest.
+    expect(await ids('data engineer')).toEqual(['1', '2', '3']);
+  });
+
+  it('puts titles with the words side by side first, in either wording (#817)', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Network Engineer, Data Center', ...at(20) }),
+          line('2', { title: 'Data Engineer', ...at(11) }),
+          line('3', { title: 'Data Developer II', ...at(12) }),
+          line('4', { title: 'Accountant', companyName: 'Data Engineer Co', ...at(21) }),
+          line('5', { title: 'Sr. Data Engineering Lead', ...at(10) }),
+          line('6', { title: 'Engineer, Data', ...at(13) }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('data engineer')).toEqual(['3', '2', '5', '1', '6', '4']);
+    expect(await found('data engineer jobs')).toEqual(['3', '2', '5', '1', '6', '4']);
+    // Pages hold the same order.
+    const { jobs } = await search({ country: 'US', query: 'data engineer', offset: 2, limit: 2 });
+    expect(ids({ jobs })).toEqual(['5', '1']);
+  });
+
+  it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Registered Nurse', ...at(10) }),
+          line('2', { title: 'Hospice RN', ...at(12) }),
+          line('3', { title: 'Sysadmin', ...at(10) }),
+          line('4', { title: 'Systems Administrator', ...at(12) }),
+          line('5', { title: 'Nurse, Registered', ...at(20) }),
+          line('6', { title: 'VP, Engineering Operations', ...at(10) }),
+          line('7', { title: 'Vice President of Engineering', ...at(12) }),
+          line('8', { title: 'Director of Engineering', ...at(12) }),
+          line('9', { title: 'Director, Engineering Programs', ...at(10) }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('registered nurse')).toEqual(['2', '1', '5']);
+    for (const query of ['sysadmin', 'systems administrator', 'sysadmin jobs'])
+      expect(await found(query), query).toEqual(['4', '3']);
+    for (const query of ['vp engineering', 'vp of engineering'])
+      expect(await found(query), query).toEqual(['7', '6']);
+    for (const query of ['director engineering', 'director of engineering'])
+      expect(await found(query), query).toEqual(['8', '9']);
   });
 
   it('finds a job by the other spelling of its title', async () => {
@@ -499,8 +548,8 @@ describe('the catalog search (#608)', () => {
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query }));
-    // The title with the words themselves comes first, though it is older.
-    expect(await found('software developer')).toEqual(['2', '1']);
+    // Either wording is the role: the newest first (#817).
+    expect(await found('software developer')).toEqual(['1', '2']);
     for (const query of [
       'software engineers',
       'software engineer jobs',
