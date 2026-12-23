@@ -160,6 +160,25 @@ describe('readWish (#890)', () => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query } });
   });
 
+  it.each([
+    ['software engineer or data engineer', ['software engineer', 'data engineer']],
+    ['data analyst / business analyst jobs', ['data analyst', 'business analyst']],
+    ['frontend or backend engineer', ['frontend engineer', 'backend engineer']],
+    ['software engineers or SREs', ['software engineers', 'SREs']],
+    ['web, ios or android developer', ['web developer', 'ios developer', 'android developer']],
+  ])('reads "%s" as jobs, any of which may match (#907)', (typed, titles) => {
+    expect(readWish(typed, ['US'])).toEqual({ call: { titles } });
+  });
+
+  it('reads the filters of two jobs in one line too (#907)', () => {
+    const { call, understood } = readWish('remote data analyst or data scientist in Seattle', [
+      'US',
+    ]);
+    expect(call).toMatchObject({ titles: ['data analyst', 'data scientist'], remote: true });
+    expect(call).not.toHaveProperty('query');
+    expect(understood).toEqual({ remote: true, place: 'Seattle' });
+  });
+
   it('uses what is typed in place of the saved setting of its kind', () => {
     expect(readWish('hybrid contract data analyst in Seattle', ['US']).call.ignoreSaved).toEqual([
       'places',
@@ -202,6 +221,12 @@ describe('readWish (#890)', () => {
     'contract coordinator',
     'contract paralegal',
     'contract pricing analyst',
+    'junior or senior data analyst',
+    'google or data analyst',
+    'software engineer, data engineer',
+    'software engineer and data engineer',
+    'data analyst or',
+    'data analyst or engineer',
     'recent graduate data analyst',
     'urgent care data analyst',
     'jobs at USA Today',

@@ -60,6 +60,31 @@ const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
 const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
+/** #907: who does a job, at the end of its name; and the fields that share one: "web or mobile developer". */
+const WHO =
+  /\b(?:engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher|swe|sde|sre)s?$/i;
+const FIELD =
+  /^(?:(?:senior|junior|staff|principal|lead) )?(?:front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|devops|network|systems?|security|cyber ?security|web|mobile|ios|android|java|python|qa|test|product|program|project|business|ux|ui|embedded|firmware|hardware|database|infrastructure|site reliability)$/i;
+/** The jobs of "software engineer or data engineer"; undefined unless each part names one. */
+function eitherJob(line: string): string[] | undefined {
+  const parts = line
+    .replace(/ (?:jobs?|roles?|positions?)$/i, '')
+    // A comma parts them only in a list that ends in "or".
+    .split(/ or /i.test(line) ? /,? or |, | \/ /i : / \/ /)
+    .map((part) => part.trim());
+  const who = WHO.exec(parts.at(-1) ?? '')?.[0];
+  if (parts.length < 2 || parts.length > 5 || who === undefined) return undefined;
+  const named = parts.map((part) =>
+    // "Data analyst or engineer": every engineer is too many.
+    WHO.test(part) && (part.includes(' ') || /^(?:swe|sde|sre)s?$/i.test(part))
+      ? part
+      : FIELD.test(part)
+        ? `${part} ${who}`
+        : undefined,
+  );
+  return named.every((title) => title !== undefined) ? named : undefined;
+}
+
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -260,6 +285,7 @@ export function readWish(
   call: Pick<
     SearchCall,
     | 'query'
+    | 'titles'
     | 'country'
     | 'place'
     | 'level'
@@ -325,7 +351,10 @@ export function readWish(
   // "Remote jobs" names no work: its words are searched as typed.
   const names = rest.replace(/\b(?:jobs?|roles?|positions?|work|openings?)\b/gi, '');
   if (!/[\p{L}\p{N}]/u.test(names)) return { call: { query: typed } };
+  const titles = eitherJob(rest);
+  const work = titles ? { titles } : { query: rest };
   if (Object.keys(understood).length === 0) {
+    if (titles) return { call: { titles } };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
     return { call: { query: isAsTyped ? typed : rest } };
   }
@@ -338,7 +367,7 @@ export function readWish(
   ];
   return {
     call: {
-      query: rest,
+      ...work,
       ...filters,
       ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
       ...(at ? { country: at.place.country } : {}),

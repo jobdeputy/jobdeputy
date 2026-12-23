@@ -197,7 +197,7 @@ function savedSearch(
   country: string | undefined,
   needsSponsorshipIn: readonly string[],
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
-  const locations = savedPlaces(saved, country, Boolean(call.query));
+  const locations = savedPlaces(saved, country, Boolean(call.query ?? call.titles));
   const { search, savedFilters } = searchWith(call, {
     // A role with an empty list of places is open to any, as Matches reads it: the person's own.
     roles: saved.roles.map((role) =>
@@ -261,7 +261,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         > => {
           const { call, understood } = readWish(typed, home);
           const { search, savedFilters } = savedSearch(
-            { ...asked.data, ...call, limit: SEARCH_PAGE },
+            { offset: asked.data.offset, ...call, limit: SEARCH_PAGE },
             saved,
             country,
             needsSponsorshipIn,
@@ -280,7 +280,8 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         if (right === undefined) return json(200, found);
         const again = await answer(right);
         if (again.total === 0) return json(200, found);
-        const query = readWish(right, home).call.query;
+        const { call } = readWish(right, home);
+        const query = call.query ?? call.titles?.join(' or ');
         return json(200, {
           ...again,
           understood: { ...again.understood, query },
