@@ -1454,8 +1454,8 @@ export const en = {
   searchPage: {
     /** The search hero: the title's two lines (the second in the rainbow), and its chips. */
     hero: {
-      title: 'Point your deputy at a company.',
-      lines: ['Point your deputy', 'at a company.'],
+      title: 'Find jobs at a company.',
+      lines: ['Find jobs', 'at a company.'],
       chips: ['Careers pages', 'GitHub lists', 'Top 3 per company'],
     },
     /** The deputy over Find jobs: his line and his pill, for each moment. */
@@ -1482,8 +1482,8 @@ export const en = {
       companies: { one: 'company', other: 'companies' },
     },
     bringToggle: 'Found a job elsewhere? Bring it',
-    /** The header's secondary action: opens Bring a job in a sheet. */
-    bringButton: 'Bring a job from elsewhere',
+    /** The header's secondary action: opens Add a job you found in a sheet. */
+    bringButton: 'Add a job you found',
     /**
      * #385: add a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
      * It counts as one of the day's searches.
