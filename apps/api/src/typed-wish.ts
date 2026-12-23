@@ -21,7 +21,7 @@ export interface Understood {
   remote?: true;
   workplace?: 'hybrid' | 'onsite';
   employmentType?: 'full_time' | 'part_time' | 'contract';
-  level?: 'junior' | 'mid';
+  level?: 'junior' | 'mid' | 'senior';
   sponsor?: 'sponsors';
   place?: string;
   /** #902: the words searched for, where the ones typed were misspelled and found nothing. */
@@ -60,6 +60,53 @@ const HURRY_START =
   /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
 const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
+/** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
+const WHO =
+  'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher';
+const FIELD =
+  'front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|devops|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|salesforce|aws|azure|qa|test|automation|product|program|project|technical|business|analytics|research|solutions?|ux|ui|embedded|firmware|hardware|database|infrastructure|site reliability|applications?|game|it|help ?desk|support';
+const ONE_JOB = new RegExp(
+  `^(?:(senior|sr\\.?) )?(?:((?:${FIELD})(?: (?:${FIELD}))*)(?: (${WHO})s?)?|(swe|sde|sre)s?)$`,
+  'i',
+);
+/**
+ * The jobs of "software engineer or data engineer"; undefined unless each part names one, by words
+ * known here: another may be an employer's ("Google software engineer"), which no title has.
+ */
+function eitherJob(line: string): { titles: string[]; isSenior: boolean } | undefined {
+  const parts = line
+    .replace(/ (?:jobs?|roles?|positions?)$/i, '')
+    // A comma parts them only in a list that ends in "or".
+    .split(/ or /i.test(line) ? /,? or |, | \/ /i : / \/ /)
+    .map((part) => ONE_JOB.exec(part.trim()));
+  if (parts.length < 2 || parts.length > 5) return undefined;
+  const [, , , lastWho, lastShort] = parts.at(-1) ?? [];
+  // "Backend or SRE": who does both is an engineer.
+  const shared = lastWho ?? (lastShort ? 'engineer' : undefined);
+  if (shared === undefined) return undefined;
+  const titles = parts.flatMap((part) => {
+    if (!part) return [];
+    const [, , field, who = shared, short] = part;
+    return [short ?? `${field} ${who}`];
+  });
+  if (titles.length < parts.length) return undefined;
+  // "Senior frontend or backend engineer": said once at the start, it is meant for each. Said only
+  // later, it is one job's, which the search can't ask for.
+  const senior = parts.map((part) => part?.[1] !== undefined);
+  if (senior.includes(true) && !senior[0]) return undefined;
+  // A senior manager of people is a manager to the catalog, not a senior.
+  const isOfPeople = (title: string) =>
+    /\bmanager$/i.test(title) && !/\b(?:product|project|program) manager$/i.test(title);
+  if (senior[0] && titles.some(isOfPeople)) return undefined;
+  return { titles, isSenior: senior[0] === true };
+}
+
+/** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
+const NO_WORK = new Set(
+  'job jobs role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+    ' ',
+  ),
+);
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
 const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
@@ -260,6 +307,7 @@ export function readWish(
   call: Pick<
     SearchCall,
     | 'query'
+    | 'titles'
     | 'country'
     | 'place'
     | 'level'
@@ -322,10 +370,16 @@ export function readWish(
   }
   // "Software engineer level 2" is a "Software Engineer 2".
   rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');
-  // "Remote jobs" names no work: its words are searched as typed.
-  const names = rest.replace(/\b(?:jobs?|roles?|positions?|work|openings?)\b/gi, '');
-  if (!/[\p{L}\p{N}]/u.test(names)) return { call: { query: typed } };
+  // #916: "remote jobs" names no work: what the person saved says which. "Jobs" alone says nothing.
+  const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const namesNone = words.every((word) => NO_WORK.has(word.toLowerCase()));
+  if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
+  const either = eitherJob(rest);
+  const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };
+  // A title is matched without its level.
+  if (either?.isSenior) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
+    if (either) return { call: work };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
     return { call: { query: isAsTyped ? typed : rest } };
   }
@@ -338,7 +392,7 @@ export function readWish(
   ];
   return {
     call: {
-      query: rest,
+      ...work,
       ...filters,
       ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
       ...(at ? { country: at.place.country } : {}),

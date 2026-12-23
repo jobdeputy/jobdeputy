@@ -1,0 +1,110 @@
+/* #773: the cover letter's sheet, with each layout's header (the values: document-designs.css; the
+   same headers as the résumé's, so a letter and a résumé look like a set). A stylesheet, not inline
+   styles: the site's CSP refuses style="" attributes. Paper colours stay fixed, in day and night. */
+.cover-letter-sheet {
+  background: #fff;
+  color: #1b1a18;
+  font-family: var(--doc-font);
+  font-size: calc(var(--doc-size) + 1.5pt);
+  line-height: calc(var(--doc-line) + 0.08);
+  padding: var(--doc-margin);
+  overflow: hidden;
+  & .letter-header {
+    margin-bottom: 22pt;
+    padding-bottom: 8pt;
+    text-align: var(--doc-align);
+    border-bottom: var(--doc-header-rule) solid var(--doc-accent);
+  }
+  & .letter-name {
+    font-size: var(--doc-name-size);
+    line-height: 1.1;
+    color: var(--doc-accent);
+    text-transform: var(--doc-name-case);
+    letter-spacing: var(--doc-name-spacing);
+  }
+  & .letter-contact {
+    color: #3a3833;
+  }
+  & .letter-para {
+    margin-bottom: calc(var(--doc-gap) + 4pt);
+  }
+  & .letter-addressee {
+    margin-bottom: calc(var(--doc-gap) + 8pt);
+    & p:first-child {
+      margin-bottom: calc(var(--doc-gap) + 6pt);
+    }
+  }
+  & .letter-signoff {
+    margin-top: var(--doc-gap);
+  }
+}
+.cover-letter-sheet[data-design="proven"] .letter-header {
+  border-bottom: 1px solid #1b1a18;
+}
+.cover-letter-sheet[data-design="banner"] .letter-header {
+  margin: calc(var(--doc-margin) * -1) calc(var(--doc-margin) * -1) 24pt;
+  padding: 26pt var(--doc-margin) 18pt;
+  background: var(--doc-accent);
+  border: 0;
+  print-color-adjust: exact;
+  & .letter-name {
+    color: #fff;
+  }
+  & .letter-contact {
+    color: rgb(255 255 255 / 0.86);
+  }
+}
+.cover-letter-sheet[data-design="edge"] {
+  border-left: 12pt solid var(--doc-accent);
+  print-color-adjust: exact;
+}
+.cover-letter-sheet[data-design="executive"] .letter-header {
+  border-bottom: 3pt double var(--doc-accent);
+}
+.cover-letter-sheet[data-design="fresh"] .letter-header {
+  position: relative;
+  border: 0;
+  padding-bottom: 12pt;
+  &::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 44pt;
+    height: 3.5pt;
+    border-radius: 3pt;
+    background: var(--doc-accent);
+  }
+}
+
+/* Download PDF is the browser's print: only the sheet (a letter or a résumé, `.print-sheet`), on
+   a plain US Letter page. The design's own padding is the page's margin, and the gaps' highlight
+   prints so none is sent unseen. */
+@media print {
+  @page {
+    size: letter;
+    margin: 0;
+  }
+  /* Everything that is neither the sheet nor a box around it is gone (not just hidden, so it
+     takes no pages), and the boxes around it lose their spacing. */
+  body:has(.print-sheet) *:not(:has(.print-sheet), .print-sheet, .print-sheet *) {
+    display: none;
+  }
+  body:has(.print-sheet),
+  body *:has(.print-sheet) {
+    display: block;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    background: #fff;
+    box-shadow: none;
+  }
+  body .print-sheet {
+    width: 8.5in;
+    max-width: none;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+    print-color-adjust: exact;
+  }
+}

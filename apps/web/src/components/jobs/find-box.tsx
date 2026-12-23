@@ -21,7 +21,7 @@ import {
   JobFields,
   useBringJob,
 } from '@/components/jobs/bring-job.tsx';
-import { linkError, refusal } from '@/components/jobs/find-errors.ts';
+import { linkError, refusal, searchRefusal } from '@/components/jobs/find-errors.ts';
 import {
   FIND_MAX_CHARS,
   type FindKind,
@@ -30,21 +30,19 @@ import {
   replaced,
   withScheme,
 } from '@/components/jobs/find-input.ts';
-import { RoleJobs } from '@/components/jobs/role-jobs.tsx';
+import { RoleAnswer, RoleJobs } from '@/components/jobs/role-jobs.tsx';
 import { CARD_CLASS } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type Crawl, isCrawling, latestCrawlQuery, startCrawl } from '@/lib/api/crawls.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import { followLink } from '@/lib/router.ts';
+import { OPEN_JOBS_MAX_CHARS, type RoleAsked, useOpenJobs } from '@/lib/api/open-jobs.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.searchPage;
 const findText = copy.jobsPage.find;
 
 const KINDS = ['page', 'job', 'role'] as const satisfies readonly FindKind[];
-/** Profile's Job preferences, which starts with the job titles. */
-const JOB_TITLES = '/profile#preferences';
 
 /** The tallest the box grows by itself (px); a longer text scrolls inside it. */
 const GROWS_TO = 240;
@@ -69,7 +67,8 @@ type Sent = Box & { after: string | undefined };
  *   the free AI runs are used up, the same link can be sent to be ranked by keywords only.
  * - One job the deputy can't read (#385): its text is the box's, and what is missing is asked for
  *   under it.
- * - A role: the open jobs that fit what the person is looking for (`RoleJobs`).
+ * - A role: the open jobs JobDeputy holds, searched by those words (#875, `useOpenJobs`): how many,
+ *   and the jobs (`RoleAnswer`, `RoleJobs`). The words go to that one call and nowhere else.
  *
  * `progress`: how the newest search goes, under the box.
  */
@@ -92,7 +91,9 @@ export function FindBox({
   const [notice, setNotice] = useState<string | null>(null);
   const [aiUsedUp, setAiUsedUp] = useState(false);
   const [sending, setSending] = useState(false);
-  const [roleAsked, setRoleAsked] = useState(false);
+  const [roleAsked, setRoleAsked] = useState<RoleAsked | null>(null);
+  const asks = useRef(0);
+  const roleSearch = useOpenJobs(roleAsked);
   // #498 part 2: a Workday link not read until #503: its employer's own search instead.
   const [held, setHeld] = useState<BridgeLink | null>(null);
   const filters = useBridgeFilters();
@@ -129,7 +130,7 @@ export function FindBox({
     setNotice(null);
     setAiUsedUp(false);
     setHeld(null);
-    setRoleAsked(false);
+    setRoleAsked(null);
   }
 
   function change(draft: string) {
@@ -222,12 +223,25 @@ export function FindBox({
     }
   }
 
+  function searchRole() {
+    if (roleSearch.isLoading) return;
+    const words = box.draft.trim().replace(/\s+/g, ' ');
+    // Only text the person said is a role can be this long: not sent, as the API would refuse it.
+    if (words.length > OPEN_JOBS_MAX_CHARS) {
+      setError(text.role.errors.words);
+      input.current?.focus();
+      return;
+    }
+    asks.current += 1;
+    setRoleAsked({ words, ask: asks.current });
+  }
+
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (pending) return;
     if (found.kind === 'page') void sendLink(found.link);
     else if (job) void sendJob(job);
-    else if (found.kind === 'role') setRoleAsked(true);
+    else if (found.kind === 'role') searchRole();
     else if (found.kind !== 'job') {
       setError(found.kind === 'empty' ? text.box.errors.empty : text.box.unclear[found.why]);
       input.current?.focus();
@@ -301,9 +315,15 @@ export function FindBox({
         <div className="flex flex-wrap gap-3">
           <Button
             type="submit"
-            pending={pending || savingJob}
+            pending={pending || savingJob || roleSearch.isLoading}
             pendingLabel={
-              savingJob ? text.bring.saving : job ? text.bring.sending : findText.sending
+              savingJob
+                ? text.bring.saving
+                : job
+                  ? text.bring.sending
+                  : roleSearch.isLoading
+                    ? text.role.searching
+                    : findText.sending
             }
           >
             {job ? text.bring.submit : found.kind === 'role' ? text.role.submit : findText.submit}
@@ -334,10 +354,21 @@ export function FindBox({
       </form>
       <BroughtOutcome {...brought} sent={jobIsNews || brought.saving ? sent : null} />
       {(!jobIsNews || searching) && progress}
-      <p role="status" className="m-0 text-sm text-ink empty:hidden">
-        {roleAsked ? <RoleLine /> : null}
+      {/* Always there, so what was found, or why nothing was, is read out when it comes. */}
+      <div role="status" className="empty:hidden">
+        {roleAsked && <RoleAnswer words={roleAsked.words} search={roleSearch} />}
+      </div>
+      <p role="alert" className="m-0 text-sm font-[650] text-danger-ink empty:hidden">
+        {roleSearch.isLoadingError ? searchRefusal(roleSearch.error) : null}
       </p>
-      {roleAsked && <RoleJobs latest={latest} listVersion={listVersion} />}
+      {roleAsked && (
+        <RoleJobs
+          key={roleAsked.ask}
+          search={roleSearch}
+          latest={latest}
+          listVersion={listVersion}
+        />
+      )}
     </section>
   );
 }
@@ -412,23 +443,5 @@ function KindSwitch({
         </button>
       ))}
     </fieldset>
-  );
-}
-
-/** "To search by role, set what you are looking for.", the end of it the way there. */
-function RoleLine() {
-  const [before, after] = text.role.line.split('{link}');
-  return (
-    <>
-      {before}
-      <a
-        href={JOB_TITLES}
-        onClick={(event) => followLink(event, JOB_TITLES)}
-        className="font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
-      >
-        {text.role.link}
-      </a>
-      {after}
-    </>
   );
 }

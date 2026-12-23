@@ -1,0 +1,37 @@
+{
+  "hash": "3f2ec552d64f87d3",
+  "scores": {
+    "proven": 100,
+    "banner": 100,
+    "edge": 100,
+    "timeline": 100,
+    "executive": 100,
+    "fresh": 100
+  },
+  "files": [
+    "letter-banner.docx",
+    "letter-banner.pdf",
+    "letter-edge.docx",
+    "letter-edge.pdf",
+    "letter-executive.docx",
+    "letter-executive.pdf",
+    "letter-fresh.docx",
+    "letter-fresh.pdf",
+    "letter-proven.docx",
+    "letter-proven.pdf",
+    "letter-timeline.docx",
+    "letter-timeline.pdf",
+    "resume-banner.docx",
+    "resume-banner.pdf",
+    "resume-edge.docx",
+    "resume-edge.pdf",
+    "resume-executive.docx",
+    "resume-executive.pdf",
+    "resume-fresh.docx",
+    "resume-fresh.pdf",
+    "resume-proven.docx",
+    "resume-proven.pdf",
+    "resume-timeline.docx",
+    "resume-timeline.pdf"
+  ]
+}

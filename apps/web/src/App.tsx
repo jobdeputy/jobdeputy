@@ -5,7 +5,6 @@ import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx
 import { HOME_PAGE } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
-import { FlowThread } from '@/components/landing/flow-thread.tsx';
 import { FreeTools } from '@/components/landing/free-tools.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
@@ -18,6 +17,7 @@ import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.t
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
+import { CoverLetterPage } from '@/components/public/cover-letter-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
 import {
   ClaudeGuidePage,
@@ -27,10 +27,11 @@ import {
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
-import { PublicLayout } from '@/components/public/public-layout.tsx';
+import { FOOTER_FRAME, PublicLayout } from '@/components/public/public-layout.tsx';
 import {
   ATS_PATH,
   BOT_PATH,
+  COVER_LETTER_PATH,
   CREDITS_PATH,
   GUIDE_CLAUDE_PATH,
   GUIDE_CODING_APPS_PATH,
@@ -38,8 +39,10 @@ import {
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
+  RESUME_TEMPLATES_PATH,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
+import { ResumeTemplatesPage } from '@/components/public/resume-templates-page.tsx';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -86,6 +89,9 @@ import { cn } from '@/lib/utils.ts';
 const RELINK_KEY = 'jobdeputy.google-relink';
 /** A relink is taken as under way for this long (a trip to Google and back). */
 const RELINK_MS = 2 * 60_000;
+
+/** The free tool pages: the colour fields and the wide column (#561, #773, #602). */
+const TOOL_PAGES = new Set<string>([ATS_PATH, COVER_LETTER_PATH, RESUME_TEMPLATES_PATH]);
 
 /** Whether a relink is under way; storage that can't be read says no (as `last-mode.ts`). */
 function relinking(now = Date.now()): boolean {
@@ -184,7 +190,11 @@ export function App() {
       // signed in, it lands on the page asked for while signed out, if any (else Today).
       if (returning) {
         // The ATS checker counts too: its free limit sends a check through the sign-up, to run there.
-        const back = email ? takeReturnTo((path) => isAppPage(path) || path === ATS_PATH) : null;
+        const back = email
+          ? takeReturnTo(
+              (path) => isAppPage(path) || path === ATS_PATH || path === COVER_LETTER_PATH,
+            )
+          : null;
         navigate(back ?? '/', { replace: true });
       }
       // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
@@ -431,7 +441,6 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           <Hero auth={auth} />
           <div className={cn('grid grid-cols-[minmax(0,1fr)]', sectionsClass)}>
             <LookBackdrop />
-            <FlowThread />
             {/* The story: using it from any AI (the main point), the problem and the deputy, how it
                 works, the free tools to try now, where it looks, the app, questions, sign-up. */}
             <IntegrationsStrip />
@@ -448,7 +457,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Privacy, Terms and Help open here, without a reload
           (#408: a new tab flashed the browser's own blank page first). */}
-      <div className="-mt-6 [&>footer]:relative [&>footer]:rounded-t-[48px] sm:-mt-8">
+      <div className={FOOTER_FRAME}>
         <SiteFooter sections />
       </div>
       {bar}
@@ -515,8 +524,15 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
   // #408: the landing's header, its section links opening the home page there; signed out, Log
   // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
   const { auth, bar } = useSignInButtons();
+  // Every public page has the landing's day and night (kept between visits), with its toggle.
+  const [mode, toggleMode] = useDayNight();
   const header = (
-    <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
+    <SiteHeader
+      away
+      {...(who === 'out' ? { auth } : {})}
+      actions={who !== 'unknown'}
+      toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />}
+    />
   );
   const head = useMemo(() => pageHead(page), [page]);
   const body =
@@ -529,6 +545,18 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
     ) : page === ATS_PATH ? (
       <AtsCheckerPage
         key="ats"
+        signedIn={who === 'in'}
+        {...(who === 'out' ? { control: auth } : {})}
+      />
+    ) : page === COVER_LETTER_PATH ? (
+      <CoverLetterPage
+        key="cover-letter"
+        signedIn={who === 'in'}
+        {...(who === 'out' ? { control: auth } : {})}
+      />
+    ) : page === RESUME_TEMPLATES_PATH ? (
+      <ResumeTemplatesPage
+        key="resume-templates"
         signedIn={who === 'in'}
         {...(who === 'out' ? { control: auth } : {})}
       />
@@ -548,8 +576,10 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <PublicLayout
         head={head}
         header={header}
-        colourFields={page === ATS_PATH}
-        wide={page === ATS_PATH}
+        mode={mode}
+        colourFields={TOOL_PAGES.has(page)}
+        wide={TOOL_PAGES.has(page)}
+        closing={TOOL_PAGES.has(page) && who === 'out' ? <ClosingCta auth={auth} /> : undefined}
       >
         {body}
       </PublicLayout>

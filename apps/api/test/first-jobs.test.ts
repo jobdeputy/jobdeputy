@@ -207,6 +207,54 @@ describe('GET /me/open-jobs (#875)', () => {
   };
   const body = (res: { body?: string | undefined }) => JSON.parse(res.body ?? '{}');
 
+  it('looks for the saved roles when the line names no work, and says so (#916)', async () => {
+    const { deps, search } = person();
+    const res = await route(typed({ query: 'remote jobs' }), deps);
+    const asked = search.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ remote: true, wanted: { roles: [{ title: ROLE.title }] } });
+    expect(asked?.query).toBeUndefined();
+    expect(body(res)).toMatchObject({
+      understood: { remote: true },
+      savedFilters: { roles: [{ title: ROLE.title }] },
+    });
+  });
+
+  it('looks for every job that fits when no role is saved either (#916)', async () => {
+    const { deps, search } = person({ roles: [] });
+    await route(typed({ query: 'jobs in Seattle' }), deps);
+    const asked = search.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ country: 'US' });
+    expect(asked?.place).toBeDefined();
+    expect(asked?.query).toBeUndefined();
+    expect(asked?.wanted?.roles ?? []).toEqual([]);
+  });
+
+  it('looks for skills in what the jobs ask for too; the first jobs do not (#909)', async () => {
+    const { deps, search } = person();
+    await route(typed({ query: 'python developer' }), deps);
+    await route(event(), deps);
+    expect(search.mock.calls.map(([asked]) => asked.skillsInText)).toEqual([true, undefined]);
+  });
+
+  it('looks for either of two jobs, in place of the saved roles (#907)', async () => {
+    const { deps, search } = person();
+    await route(typed({ query: 'data analyst or data engineer', offset: '20' }), deps);
+    const asked = search.mock.calls[0]?.[0];
+    expect(asked?.wanted?.roles.map((role) => role.title)).toEqual([
+      'data analyst',
+      'data engineer',
+    ]);
+    expect(asked?.query).toBeUndefined();
+    expect(asked?.offset).toBe(20);
+  });
+
+  it('says which jobs it searched for when one of two was misspelled (#907)', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValueOnce({ jobs: [], total: 0, countries: ['US'] });
+    const res = await route(typed({ query: 'data anlyst or data engineer' }), deps);
+    expect(body(res).understood).toEqual({ query: 'data analyst or data engineer' });
+  });
+
   it('reads a misspelled word as the job word it is near, only when nothing is found (#902)', async () => {
     const { deps, search } = person();
     const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });

@@ -115,6 +115,158 @@ describe('the public pages (#304)', () => {
     expect(window.location.pathname).toBe('/help');
   });
 
+  it('sends the résumé tool’s step 2 to the full-size templates below, not a second picker (#602)', async () => {
+    window.history.replaceState(null, '', '/resume-templates');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const card = (await screen.findByText(copy.resumeTemplatesPage.stepDesign)).closest('form');
+    expect(card).not.toBeNull();
+    // No design list or sample menu in the card: the six are chosen in the gallery.
+    expect(within(card as HTMLElement).queryByRole('radio')).toBeNull();
+    expect(within(card as HTMLElement).queryByRole('combobox')).toBeNull();
+    const gallery = document.getElementById('resume-gallery');
+    expect(gallery).not.toBeNull();
+    const scroll = vi.fn();
+    (gallery as HTMLElement).scrollIntoView = scroll;
+    fireEvent.click(
+      within(card as HTMLElement).getByRole('button', {
+        name: copy.resumeTemplatesPage.seeTemplates,
+      }),
+    );
+    expect(scroll).toHaveBeenCalled();
+  });
+
+  it.each(['/ats-checker', '/cover-letter', '/resume-templates'])(
+    '%s follows the landing’s colour flow and ends with its closing section, signed out (#602)',
+    async (path) => {
+      window.history.replaceState(null, '', path);
+      await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      expect(
+        await screen.findByRole('heading', { level: 2, name: copy.landing.closing.title }),
+      ).toBeTruthy();
+      // The landing's drifting washes sit behind the page, after the hero's colour fields.
+      const fields = document.querySelectorAll('[data-testid="colour-field"]');
+      expect(fields.length).toBe(3);
+      const layer = fields[0]?.parentElement;
+      expect(layer?.querySelectorAll('[style*="radial-gradient"]').length).toBeGreaterThan(0);
+    },
+  );
+
+  it('ends every public page with the landing’s rounded footer', async () => {
+    for (const path of ['/cover-letter', '/privacy']) {
+      window.history.replaceState(null, '', path);
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      const footer = document.querySelector('footer');
+      expect(footer?.parentElement?.className, path).toContain('[&>footer]:rounded-t-[48px]');
+      unmount();
+    }
+  });
+
+  it('opens at night in a dark browser, remembering the mode only once it is flipped (#602)', async () => {
+    localStorage.removeItem('jd-landing-mode');
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      onchange: null,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      window.history.replaceState(null, '', '/privacy');
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelector('[data-mode="night"]')).not.toBeNull();
+      // Nothing kept yet: the browser keeps deciding on later visits.
+      expect(localStorage.getItem('jd-landing-mode')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { pressed: true }));
+      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
+      unmount();
+    } finally {
+      window.matchMedia = before;
+      localStorage.removeItem('jd-landing-mode');
+    }
+  });
+
+  it('gives every public page the landing’s night, with its toggle, keeping the footer and dark band dark', async () => {
+    for (const path of ['/cover-letter', '/privacy']) {
+      localStorage.setItem('jd-landing-mode', 'night');
+      window.history.replaceState(null, '', path);
+      const { unmount } = await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelector('[data-mode="night"]'), path).not.toBeNull();
+      // The header's toggle turns it back to day, and the page follows.
+      const toggle = screen.getByRole('button', { pressed: true });
+      fireEvent.click(toggle);
+      expect(document.querySelector('[data-mode="night"]'), path).toBeNull();
+      expect(document.querySelector('[data-mode="day"]'), path).not.toBeNull();
+      // The footer keeps its day colours inside a night page, so it never turns light.
+      expect(document.querySelector('footer')?.hasAttribute('data-keep-day'), path).toBe(true);
+      unmount();
+      localStorage.removeItem('jd-landing-mode');
+    }
+    // The tool pages' dark band stays dark at night too.
+    localStorage.setItem('jd-landing-mode', 'night');
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const band = (
+      await screen.findByRole('heading', { name: copy.coverLetterPage.moreTitle })
+    ).closest('section');
+    expect(band?.hasAttribute('data-keep-day')).toBe(true);
+    localStorage.removeItem('jd-landing-mode');
+  });
+
+  it('writes a cover letter from the job post alone, then points to the other tools (#602)', async () => {
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const text = copy.coverLetterPage;
+    fireEvent.change(await screen.findByRole('textbox', { name: new RegExp(text.stepJob) }), {
+      target: {
+        value: 'Acme is hiring a Machine Learning Engineer. Requirements: Python, SQL and PyTorch.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: text.make }));
+    const related = await screen.findByRole(
+      'navigation',
+      { name: copy.toolLinks.label },
+      { timeout: 8000 },
+    );
+    expect(
+      within(related)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual(['/ats-checker', '/resume-templates']);
+    localStorage.clear();
+  });
+
+  it('opens a résumé template only once a résumé is in, asking for one first (#602)', async () => {
+    window.history.replaceState(null, '', '/resume-templates');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const gallery = await waitFor(() => {
+      const found = document.getElementById('resume-gallery')?.closest('section');
+      if (!found) throw new Error('no gallery');
+      return found;
+    });
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Use Banner' }));
+    expect(await screen.findByText(copy.resumeTemplatesPage.needFile)).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: copy.resumeTemplatesPage.previewLabel }),
+    ).toBeNull();
+  });
+
+  it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: copy.landing.closing.title })).toBeNull();
+  });
+
   it('opens the app from a public page without reloading', async () => {
     window.history.replaceState(null, '', '/privacy');
     await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
@@ -282,6 +434,17 @@ describe('the footer (#304)', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 
+  it('keeps the header and footer as wide as the content when the page is zoomed out (#602)', async () => {
+    window.history.replaceState(null, '', '/privacy');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    await screen.findByRole('heading', { level: 1 });
+    // Wider than its content, a zoomed-out page centres both, never stretching them edge to edge.
+    expect(document.querySelector('header')?.className).toContain(
+      'mx-[max(12px,calc((100%-1280px)/2))]',
+    );
+    expect(document.querySelector('footer')?.className).toContain('max-w-[1440px]');
+  });
+
   it('links Privacy, Terms, Help and the support address', () => {
     render(<SiteFooter />);
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
@@ -295,6 +458,15 @@ describe('the footer (#304)', () => {
     expect(screen.getByRole('link', { name: copy.support.email }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );
+  });
+
+  it('orders the footer’s columns Product, Free tools, then Guides (#602)', () => {
+    render(<SiteFooter sections />);
+    const columns = screen
+      .getAllByRole('navigation')
+      .map((nav) => nav.getAttribute('aria-label'))
+      .filter((name) => ['Product', 'Free tools', 'Guides'].includes(name ?? ''));
+    expect(columns).toEqual(['Product', 'Free tools', 'Guides']);
   });
 
   it('links our pages on other sites, each in a new tab', () => {
@@ -411,7 +583,10 @@ describe('the credits page (#376)', () => {
     expect(titles).toHaveLength(3);
     expect(places).toHaveLength(1);
     render(<CreditsPage />);
-    const quotes = [...document.querySelectorAll('blockquote')];
+    // The data publishers' credits (the template's own credit is tested below).
+    const quotes = [...document.querySelectorAll('blockquote')].filter(
+      (quote) => !quote.closest('#credits-jakes-resume'),
+    );
     const expected = [...titles, ...places];
     expect(quotes).toHaveLength(expected.length);
     quotes.forEach((quote, index) => {
@@ -422,6 +597,19 @@ describe('the credits page (#376)', () => {
       ]);
       expect(links).toEqual(expected[index]?.links);
     });
+  });
+
+  it('credits the Proven template to Jake’s Resume with its whole MIT notice (#602)', () => {
+    render(<CreditsPage />);
+    const section = within(document.getElementById('credits-jakes-resume') as HTMLElement);
+    expect(section.getByRole('link', { name: 'Jake’s Resume' }).getAttribute('href')).toBe(
+      'https://github.com/jakegut/resume',
+    );
+    expect(section.getByText('Copyright (c) 2020 Jake Gutierrez')).toBeTruthy();
+    expect(
+      section.getByText(/shall be included in all copies or substantial portions of the Software/),
+    ).toBeTruthy();
+    expect(section.getByText(/THE SOFTWARE IS PROVIDED "AS IS"/)).toBeTruthy();
   });
 
   it('names the ONS source beside its credit, and links what we changed', () => {
@@ -458,7 +646,8 @@ describe('the credits page (#376)', () => {
     await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
     expect(await screen.findByRole('heading', { level: 1, name: 'Data credits.' })).toBeTruthy();
     expect(document.title).toBe('Credits · JobDeputy');
-    expect(screen.getAllByRole('blockquote')).toHaveLength(4);
+    // The four data publishers' credits and the Proven template's (#602).
+    expect(screen.getAllByRole('blockquote')).toHaveLength(5);
     // The footer marks the page you are on; from any other page it is a link.
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByText('Credits').getAttribute('aria-current')).toBe('page');

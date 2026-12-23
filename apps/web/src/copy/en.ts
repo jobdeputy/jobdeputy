@@ -53,7 +53,7 @@ export const en = {
       ],
       finds: {
         cards: [
-          { title: 'Backend Eng.', where: 'Hybrid · NY' },
+          { title: 'AI Engineer', where: 'Hybrid · NY' },
           { title: 'Sales Lead', where: 'Remote' },
           { title: 'Platform Eng.', where: 'Remote, US' },
           { title: 'Data Engineer', where: 'Remote' },
@@ -111,29 +111,30 @@ export const en = {
       },
       coverLetter: {
         name: 'Cover letter',
-        line: 'A first draft from your résumé and the job post, in your voice.',
+        line: 'A first draft from your résumé and the job post: your own lines, nothing made up.',
         steps: [
           'Reading the job post',
-          'Picking 3 wins from your résumé',
-          'Writing it in your voice',
-          'Draft ready for you to edit',
+          'Finding the skills they ask for on your résumé',
+          'Writing it in the tone you choose',
+          'Draft ready for you to finish',
         ],
-        soon: 'Coming soon',
+        cta: 'Write a cover letter',
       },
       templates: {
         name: 'Résumé templates',
-        line: 'Clean, ATS-friendly layouts. Pick one and your details drop straight in.',
+        line: 'Clean, ATS-friendly layouts. Drop your résumé and it drops straight in.',
         steps: [
-          'Opening your profile',
-          'Matching a layout to your field',
-          'Dropping your details in',
-          'Ready to download as PDF or Word',
+          'Reading your résumé',
+          'Finding its sections',
+          'Laying it out in your design',
+          'Ready to download as PDF',
         ],
-        soon: 'Coming soon',
+        cta: 'Pick a template',
       },
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
+      eyebrow: 'Works with your AI',
       title: 'Applying to 100 jobs manually?\nThose days are over.',
       body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
@@ -142,7 +143,7 @@ export const en = {
        * app the chat demo shows asks exactly what its chat asks (demo.chats, a test keeps them equal).
        */
       asks: [
-        { app: 'ChatGPT', ask: 'Find me backend jobs in London and tailor my résumé.' },
+        { app: 'ChatGPT', ask: 'Find me AI engineer jobs in London and tailor my résumé.' },
         { app: 'Gemini', ask: 'Which of my saved jobs fit me best this week?' },
         { app: 'Claude', ask: 'Write a cover letter for the data engineer role.' },
         { app: 'Claude Code', ask: 'jobdeputy crawl https://careers.example.com' },
@@ -175,13 +176,13 @@ export const en = {
         /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
         chats: [
           {
-            ask: 'Find me backend jobs in London and tailor my résumé.',
+            ask: 'Find me AI engineer jobs in London and tailor my résumé.',
             steps: ['Searched 3 job sites', 'Kept the best 3 of 12', 'Tailored your résumé'],
             reply: '3 roles are ready, each with a tailored résumé.',
             result: {
               title: 'Top 3 for you',
               rows: [
-                ['Backend Engineer', 'Northwind · London', '92%'],
+                ['AI Engineer', 'Northwind · London', '92%'],
                 ['Platform Engineer', 'Globex · Hybrid', '87%'],
                 ['Senior API Engineer', 'Acme · Remote', '81%'],
               ],
@@ -267,11 +268,12 @@ export const en = {
           },
         ],
         summary:
-          'Example: you ask your AI to find backend jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
+          'Example: you ask your AI to find AI engineer jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
       },
     },
     /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
     intro: {
+      eyebrow: 'Before your deputy',
       title: '47 tabs open. 5 résumé versions. Which one did you send?',
       line: 'JobDeputy handles all of it, so you don’t have to.',
       summary:
@@ -281,23 +283,64 @@ export const en = {
        * titles, the way people have them open; the companies in forms and mail are made up.
        */
       tabsOpen: 'Tabs open:',
+      /** Beside the 8 pages and the 10 faded tabs: the rest of the 47. */
+      moreTabs: '+29 more tabs',
       tabCounts: ['23', '31', '47'],
       clock: ['23:58', '00:04', '00:12'],
+      /**
+       * The tabs of the mess (intro.tsx): a site, the job page open in it, its details, and what
+       * makes it a worry (still loading, unread, an Easy Apply, "did I apply?"). Companies made up.
+       */
       tabs: [
-        'LinkedIn Jobs',
-        'Indeed',
-        'Naukri',
-        'Careers · Northwind',
-        'Glassdoor',
-        'Wellfound',
-        'Careers · Acme',
-        'Google Jobs',
+        {
+          site: 'LinkedIn',
+          title: 'AI Engineer · Northwind',
+          meta: 'Remote · 214 applicants',
+          flag: 'Easy Apply',
+        },
+        {
+          site: 'Indeed',
+          title: 'ML Engineer jobs in London',
+          meta: '1,284 results',
+          flag: 'loading',
+        },
+        { site: 'Naukri', title: 'Full Stack Developer · Pune', meta: '₹18–24 LPA', flag: '3 new' },
+        {
+          site: 'Northwind',
+          title: 'Careers · Apply · step 2 of 5',
+          meta: 'careers.northwind.com',
+          flag: 'Applied?',
+        },
+        {
+          site: 'Glassdoor',
+          title: 'Acme reviews · Interviews',
+          meta: '3.9 ★ · 412 reviews',
+          flag: 'Saved',
+        },
+        {
+          site: 'Wellfound',
+          title: 'Founding AI Engineer',
+          meta: 'Seed · $160k + equity',
+          flag: 'Applied?',
+        },
+        {
+          site: 'Acme',
+          title: 'Machine Learning Engineer',
+          meta: 'Hybrid · closes Fri',
+          flag: 'loading',
+        },
+        {
+          site: 'Google',
+          title: 'ai engineer jobs near me',
+          meta: 'About 2,140,000 results',
+          flag: '9 tabs',
+        },
       ],
       tabCalm: 'Applications · JobDeputy',
       url: 'careers.northwind.com/apply',
       urlCalm: 'jobdeputy.com/applications',
       form: {
-        title: 'Apply · Backend Engineer',
+        title: 'Apply · AI Engineer',
         fields: [
           { label: 'Full name', value: 'Alex Morgan' },
           { label: 'Email', value: 'alex@example.com' },
@@ -320,9 +363,27 @@ export const en = {
         title: '3 roles that fit',
         line: '47 tabs read',
         rows: [
-          { role: 'Backend Engineer', company: 'Northwind', fit: '92%' },
-          { role: 'Platform Engineer', company: 'Acme', fit: '88%' },
-          { role: 'API Developer', company: 'Globex', fit: '85%' },
+          {
+            role: 'AI Engineer',
+            company: 'Northwind',
+            fit: '92%',
+            resume: 'resume_northwind.pdf',
+            sent: 'Sent Mon',
+          },
+          {
+            role: 'Machine Learning Engineer',
+            company: 'Acme',
+            fit: '88%',
+            resume: 'resume_acme.pdf',
+            sent: 'Sent Tue',
+          },
+          {
+            role: 'Full Stack Engineer',
+            company: 'Globex',
+            fit: '85%',
+            resume: 'resume_globex.pdf',
+            sent: 'Sent Wed',
+          },
         ],
       },
       resume: {
@@ -334,7 +395,7 @@ export const en = {
       },
       tracker: {
         columns: ['Applied', 'Shortlisted', 'Interview'],
-        card: 'Backend Engineer · Northwind',
+        card: 'AI Engineer · Northwind',
       },
       invite: {
         from: 'Northwind',
@@ -352,6 +413,18 @@ export const en = {
         'Only the 3 that fit. Tailored and sent.',
       ],
       statuses: ['Sent', 'Viewed', 'Interview Thu'],
+      /** #602: his card, ticking through the work after the spell ({tabs}: the tab count). */
+      agentTitle: 'Tonight’s job search',
+      steps: [
+        'Read {tabs} tabs',
+        'Kept the 3 that fit',
+        'Tailored your résumé',
+        'Filled the forms',
+        'Tracking every application',
+      ],
+      /** Under the roles: each one's résumé, when it went, and where it stands. */
+      tracking: 'Each role’s résumé, when it went, and where it stands.',
+      approve: 'Approve & send',
       resumes: [
         'resume_v1.pdf',
         'resume_v2_final.pdf',
@@ -372,7 +445,7 @@ export const en = {
         line: 'Every role your deputy applied to, with your OK.',
         rows: [
           {
-            title: 'Software Engineer, Backend',
+            title: 'Software Engineer, AI',
             company: 'Google',
             when: 'Applied today',
             status: 'Sent',
@@ -396,7 +469,7 @@ export const en = {
         line: 'The 3 roles that fit you best at each company.',
         rows: [
           {
-            title: 'Software Engineer, Backend',
+            title: 'Software Engineer, AI',
             company: 'Google',
             where: 'London · Hybrid',
             fit: 'Strong fit',
@@ -462,7 +535,7 @@ export const en = {
           { company: 'Apple', role: 'iOS Engineer', next: 'Interview Thu' },
           { company: 'Meta', role: 'Production Engineer', next: 'Interview Mon' },
           { company: 'Amazon', role: 'SDE II, Payments', next: 'Call Fri' },
-          { company: 'Google', role: 'Software Engineer, Backend', next: 'Phone screen' },
+          { company: 'Google', role: 'Software Engineer, AI', next: 'Phone screen' },
           { company: 'Microsoft', role: 'Senior Software Engineer', next: 'Shortlisted' },
         ],
       },
@@ -477,7 +550,7 @@ export const en = {
         Apple: 'iOS Engineer',
         Meta: 'Production Engineer',
         Netflix: 'Senior UI Engineer',
-        Stripe: 'Backend Engineer',
+        Stripe: 'Full Stack Engineer',
         Airbnb: 'Data Scientist',
         Spotify: 'Machine Learning Engineer',
       } as Record<string, string>,
@@ -557,7 +630,7 @@ export const en = {
       ],
       /** The words inside the steps' little scenes (decorative). */
       scenes: {
-        jobs: ['Backend Engineer', 'Data Engineer', 'Product Designer'],
+        jobs: ['AI Engineer', 'Data Engineer', 'Product Designer'],
         top3: 'Top 3',
         counter: '48 read → 3 kept',
         keywords: ['+ Go', '+ Postgres'],
@@ -574,7 +647,7 @@ export const en = {
         ],
         followUp: 'Follow up Tue',
         stages: ['Applied', 'Shortlisted', 'Interview'],
-        board: ['Data Engineer', 'Backend Engineer', 'Platform Engineer'],
+        board: ['Data Engineer', 'AI Engineer', 'Platform Engineer'],
       },
     },
     faq: {
@@ -614,7 +687,32 @@ export const en = {
         {
           question: 'Who can see my résumé and personal details?',
           answer:
-            'Only you. Your data is kept in the United States and encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
+            'Only you. Your data is stored safely in the cloud, encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
+        },
+        {
+          question: 'How long does it take to set up?',
+          answer:
+            'A few minutes. Add the roles you want, upload your résumé and set your rules; your deputy starts finding roles straight away.',
+        },
+        {
+          question: 'Does it work for my field, not just tech?',
+          answer:
+            'Yes. It reads any company’s careers page and tailors from your own résumé, so it works for any role a company posts: engineering, sales, finance, healthcare and more.',
+        },
+        {
+          question: 'What if I don’t like a tailored résumé?',
+          answer:
+            'Edit any line, undo a change or keep your original. Nothing is used until you approve it.',
+        },
+        {
+          question: 'Will my current employer find out I’m looking?',
+          answer:
+            'No. Your deputy only reads public careers pages and never posts or shares your profile. An application goes out only when you click Submit.',
+        },
+        {
+          question: 'Can I use it outside the US?',
+          answer:
+            'Yes. It works in the US, the UK and India today, finding roles in your own country.',
         },
       ],
     },
@@ -1270,7 +1368,7 @@ export const en = {
         /** A LinkedIn link. */
         unreadable:
           'Your deputy can’t read this link: it reads public pages only, not LinkedIn. Paste the job’s text below, and it keeps the job with your link. It counts as one of today’s searches.',
-        role: 'Looks like a role: your deputy will show open jobs that fit what you are looking for.',
+        role: 'Looks like a role: your deputy will search the open jobs it already holds.',
       },
       /** It can't tell: the person says which, or gives less. */
       unclear: {
@@ -1287,15 +1385,43 @@ export const en = {
       },
       errors: { empty: 'Paste a link or a job’s text, or type a role.' },
     },
-    /** #851: a role typed in the box: where roles are set, then the open jobs that fit them. */
+    /** #875: a role typed in the box: the open jobs JobDeputy holds, searched by those words. */
     role: {
       submit: 'Show open jobs',
-      line: 'To search by role, set {link}.',
-      link: 'what you are looking for',
-      jobsLine:
-        'For the job titles you saved, not the words you typed. Keep the ones you like, and your deputy checks how well they fit.',
+      searching: 'Searching the open jobs…',
+      count: {
+        one: '{count} open job for “{words}”',
+        other: '{count} open jobs for “{words}”',
+      },
+      none: 'No open jobs for “{words}” right now. Try other words, or paste a company’s careers page.',
+      /** Some of the jobs held couldn't be read. */
+      partial: 'Some jobs couldn’t be read just now, so there may be more.',
+      /** #890: what was read out of the words typed; {list}: "Remote · Junior · Seattle". */
+      understood: 'Read as: {list}',
+      /** Jobs whose text or employer's record says so, by the API's name for the filter. */
+      sponsorNames: { sponsors: 'Sponsors visas' } as Record<string, string>,
+      /** What the person saved that the search used; {list}: "Remote, United States, senior". */
+      filters: {
+        line: 'Using your saved filters: {list}.',
+        change: 'Change them',
+        pay: 'pay from {amount} {currency} a {period}',
+        without: 'without “{word}”',
+        morePlaces: { one: '{count} more place', other: '{count} more places' },
+        moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
+      },
+      more: 'More',
+      moreLabel: 'More open jobs',
+      loadingMore: 'Loading more…',
+      moreFailed: 'More jobs didn’t load. Press More to try again.',
+      shown: '{count} of {total} shown',
       reading: 'Your deputy is reading {title}. It lands in Jobs for you in a moment.',
-      none: 'No other open jobs fit the job titles you saved right now.',
+      errors: {
+        /** Searches by words are limited a minute and a day (429). */
+        tooMany: 'Too many searches for now. Try again in {wait}.',
+        daily: 'You’ve reached today’s limit for searching by role. It resets tomorrow.',
+        words:
+          'Those words can’t be searched. Type a role in a few words, such as “data engineer”.',
+      },
     },
     /**
      * #385: add a job the deputy can't read (LinkedIn, a recruiter's email): its text, pasted.
@@ -1506,9 +1632,9 @@ export const en = {
       posted: 'Posted {date}',
       add: 'Keep this job',
       addLabel: 'Keep this job: {title} at {company}',
-      /** #851: kept, on Find jobs (Jobs for you has it now). */
-      kept: 'Kept',
-      keptLabel: 'Kept: {title} at {company}',
+      /** On Find jobs: the person has it already, in Jobs for you or in Applications. */
+      have: { kept: 'Kept', applied: 'Applied' },
+      haveLabels: { kept: 'Kept: {title} at {company}', applied: 'Applied: {title} at {company}' },
       adding: 'Keeping…',
       reading: 'Your deputy is reading {title}. It lands here in a moment.',
       /** Its search ended without it: closed meanwhile, or not a fit after all. */
@@ -3973,10 +4099,8 @@ export const en = {
     },
     /** The landing's Free tools column: the ATS checker (a link), then the tools on the way. */
     tools: { title: 'Free tools', label: 'Free tools' },
-    soon: {
-      items: ['Cover letter', 'Résumé templates'],
-      tag: 'Soon',
-    },
+    /** #602: the free résumé templates, third in the Free tools column. */
+    resumeTemplates: 'Résumé templates',
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
@@ -3984,6 +4108,8 @@ export const en = {
     credits: 'Credits',
     /** #561: the free ATS checker, first in the Free tools column. */
     atsChecker: 'ATS checker',
+    /** #773: the free cover letter, second in the Free tools column. */
+    coverLetter: 'Cover letter',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /**
@@ -4704,7 +4830,7 @@ export const en = {
     howScenes: {
       file: 'resume.pdf',
       read: 'Text pulled out',
-      job: 'Backend Engineer',
+      job: 'AI Engineer',
       sees: 'As an ATS reads it',
       lines: ['Sam Example', 'Experience', 'Expertise', 'Education'],
       unusual: 'Unusual heading',
@@ -4771,6 +4897,861 @@ export const en = {
     ],
   },
   /**
+   * #773: the free cover letter page (`/cover-letter`): no AI, made on the device from the résumé
+   * and the job post (lib/cover-letter-draft.ts). Each tone's sentences have `{slots}`; a sentence
+   * whose fact the résumé or post lacks is left out, and what only the person knows is a `[gap]`.
+   */
+  /** #773, #602, #561: what each free tool keeps, where and for how long; Clear my data wipes it. */
+  /** #602: under each free tool's result, the other two, so one leads to the next. */
+  toolLinks: {
+    label: 'More free tools',
+    title: 'Keep going',
+    ats: { name: 'ATS checker', line: 'See how an ATS reads your résumé against the job.' },
+    letter: { name: 'Cover letter', line: 'Write the letter for this job from your résumé.' },
+    resume: { name: 'Résumé templates', line: 'Put your résumé in one of six ATS-safe designs.' },
+  },
+  toolPrivacy: {
+    label: 'Your privacy',
+    ats: 'Your résumé and the job post never leave this tab.',
+    coverLetter: 'Your résumé, the job post and your letter never leave this tab.',
+    resume: 'Your résumé never leaves this tab.',
+    clear: 'Clear my data',
+    cleared: 'Cleared from this tab',
+  },
+  /** #602: the free résumé templates page (`/resume-templates`), no AI, in the ATS checker's look. */
+  resumeTemplatesPage: {
+    tabTitle: 'Free ATS résumé templates',
+    metaDescription:
+      'Free ATS-friendly résumé templates. Drop your résumé, pick one of six designs and download a PDF or Word file. Nothing is uploaded.',
+    eyebrow: 'Free résumé templates',
+    titleLines: ['A clean résumé in a minute.', 'Built for an ATS.'],
+    subline:
+      'Drop your résumé and your deputy lays it out in a template an ATS reads well. Or start from a sample and make it yours.',
+    trust: ['Free', 'No signup', 'Stays on your device'],
+    deputy: {
+      idle: ['Drop your résumé, or try a sample.', 'Ready'],
+      reading: ['Reading the file…', 'Reading'],
+      ready: ['Got it. Now pick a design.', 'Résumé in'],
+      done: ['Here it is. Edit anything.', 'Laid out'],
+      problem: ['I couldn’t read that one.', 'Stuck'],
+      working: ['Laying it out…', 'Working'],
+    },
+    stepResume: 'Your résumé',
+    drop: 'Drop your résumé here or',
+    browse: 'browse',
+    dropHint: 'PDF or DOCX, up to 5 MB.',
+    reading: 'Reading your résumé…',
+    remove: 'Remove {file}',
+    onDevice: 'Read on your device. Never uploaded or stored.',
+    stepDesign: 'Pick a template below',
+    stepDesignLine: 'Drop your résumé first, then press Use on any of the six below.',
+    needFile: 'Drop your résumé first, then press Use on a template.',
+    stepDesignMine: 'Press Use on any of the six, and your résumé opens in it.',
+    seeTemplates: 'See the 6 templates',
+    designLabel: 'Design',
+    designs: {
+      proven: {
+        name: 'Proven',
+        line: 'A popular open-source layout. Serif, dense, dates on the right.',
+      },
+      banner: { name: 'Banner', line: 'A bold green header band with your name in white.' },
+      edge: { name: 'Edge', line: 'A blue edge, Skills first, as chips. For technical roles.' },
+      timeline: { name: 'Timeline', line: 'Dates in a rail beside each role. For long careers.' },
+      executive: {
+        name: 'Executive',
+        line: 'Centred, serif and ruled, in navy. For senior roles.',
+      },
+      fresh: { name: 'Fresh', line: 'Coral labels, Education first. For graduates.' },
+    },
+    note: 'Free, no sign-up. Nothing leaves your device.',
+    /** Under the tool, until a template is open: the three designs, each with the sample. */
+    galleryLabel: 'The templates',
+    galleryLine:
+      'Use one with your own résumé, or download its sample to edit in Word. Each scores 100 in our own ATS checker, read from its PDF.',
+    galleryUse: 'Use {design}',
+    galleryUseShort: 'Use',
+    galleryFile: 'Download the {design} sample as {format}',
+    galleryWord: 'Word',
+    galleryPdf: 'PDF',
+    /** Each template's score from our own ATS checker, read back from its stored PDF. */
+    galleryScore: 'ATS {score}',
+    word: 'Download Word',
+    previewLabel: 'Your résumé',
+    editLabel: 'Edit the text',
+    editHint:
+      'A line in capitals starts a section. A line starting with • is a bullet. Skills read best as “Group: items”.',
+    fromSample: 'This is a sample. Replace it with your own details before you send it.',
+    print: 'Download PDF',
+    printHint: 'In the print window, choose “Save as PDF”.',
+    startAgain: 'Start again',
+    letterLink: 'Write a matching cover letter',
+    /** Made-up people (synthetic data only), one per industry, to start from without a file. */
+    /** #602: each template's own made-up person in a different role (synthetic data only). */
+    roleSamples: {
+      proven: [
+        'Sam Example',
+        'Software Development Engineer II',
+        'sam@example.com | +1 555 0120 | Seattle, WA | github.com/sam-example | linkedin.com/in/sam-example',
+        'SUMMARY',
+        'Software engineer with 6 years building high-traffic services in Java and TypeScript. I own features end to end, from design review to on-call, and like making slow systems fast.',
+        'EXPERIENCE',
+        'Software Development Engineer II, Example Commerce',
+        'Seattle, WA | Apr 2022 – Present',
+        '• Designed the checkout pricing service in Java and Spring Boot, handling 18,000 requests a second at p99 under 40 ms.',
+        '• Cut cloud costs by $410,000 a year by moving batch jobs from always-on servers to AWS Lambda and SQS.',
+        '• Led a team of five to rebuild the cart in TypeScript and React, raising conversion by 3.2%.',
+        '• Wrote the design docs and load tests used in 12 launches, with no customer-facing incident.',
+        '• Built a feature-flag service that lets 30 teams release safely and roll back in seconds.',
+        '• Ran the on-call rotation for 9 engineers and cut pages by 45% with better alerts and runbooks.',
+        'Software Engineer, Sample Payments',
+        'Remote | Jul 2019 – Mar 2022',
+        '• Built the refunds API in Go and PostgreSQL, processing $90 million a month.',
+        '• Added contract tests and canary releases, taking deploys from weekly to 20 a day.',
+        '• Mentored three new engineers through their first on-call rotations.',
+        '• Rewrote the ledger reconciliation job, finding $1.1 million in missed transfers.',
+        '• Built fraud rules with the risk team that blocked $2 million in bad payments a year.',
+        '• Moved the team’s services to Kubernetes, cutting deploy time from 25 to 4 minutes.',
+        'Software Engineer Intern, Demo Maps',
+        'Austin, TX | May 2018 – Aug 2018',
+        '• Shipped a caching layer in Redis that halved tile load times.',
+        '• Added map search suggestions in TypeScript, used by 50,000 people in the first month.',
+        'PROJECTS',
+        '• Open-source rate limiter (Go): 1,200 GitHub stars, used in production by four companies.',
+        '• Personal finance tracker (React, Node.js, PostgreSQL): 2,500 monthly users; built and run on a $10 monthly budget.',
+        'SKILLS',
+        'Languages: Java, TypeScript, Go, Python, SQL',
+        'Systems: AWS, Kubernetes, Kafka, PostgreSQL, Redis',
+        'Practices: system design, testing, code review, observability',
+        'CERTIFICATIONS',
+        'AWS Certified Developer – Associate, 2023',
+        'EDUCATION',
+        'B.S. Computer Science, State University',
+        '2015 – 2019',
+      ],
+      banner: [
+        'Ava Sample',
+        'AI Engineer',
+        'ava@example.com | +1 555 0121 | San Francisco, CA | github.com/ava-sample | linkedin.com/in/ava-sample',
+        'SUMMARY',
+        'AI engineer with 5 years taking machine learning and LLM features from prototype to production. I measure everything, keep models cheap to run and ship features people trust.',
+        'EXPERIENCE',
+        'AI Engineer, Example Labs',
+        'San Francisco, CA | Jan 2023 – Present',
+        '• Built a retrieval-augmented support assistant in Python and LangChain that resolves 41% of tickets without a human.',
+        '• Designed an evaluation suite of 2,000 graded cases, catching regressions before each of 30 model updates.',
+        '• Cut inference cost by 63% with prompt caching, batching and a smaller fine-tuned model for routine requests.',
+        '• Added guardrails and red-team tests that reduced unsafe answers to under 0.1%.',
+        '• Partnered with product and legal to write the team’s responsible AI review, used for every launch.',
+        '• Built streaming responses and tool calling into the assistant, cutting average reply time to 1.8 seconds.',
+        'Machine Learning Engineer, Sample Retail',
+        'Remote | Jun 2020 – Dec 2022',
+        '• Trained a demand forecasting model in PyTorch that cut stock-outs by 18% across 300 stores.',
+        '• Built the feature store and training pipelines on AWS SageMaker and Airflow.',
+        '• Cut model training time from 6 hours to 70 minutes with distributed training on GPUs.',
+        '• Wrote the team’s guide to reproducible experiments, adopted by 15 data scientists.',
+        '• Served models behind FastAPI with p95 latency under 80 ms.',
+        '• Set up model monitoring that alerts on data drift within an hour.',
+        '• Ran weekly experiment reviews with product managers to decide which models to ship.',
+        'Data Analyst, Demo Health',
+        'Boston, MA | Jul 2019 – May 2020',
+        '• Automated weekly reporting in Python and SQL, saving 10 analyst hours a week.',
+        'PROJECTS',
+        '• Open-source LLM eval toolkit: 900 GitHub stars; talk at a regional Python conference, 2024.',
+        '• Paper: “Cheap and careful: routing LLM requests by difficulty”, workshop on efficient AI, 2024.',
+        'SKILLS',
+        'AI: LLMs, RAG, fine-tuning, embeddings, evaluation, PyTorch',
+        'Engineering: Python, TypeScript, FastAPI, Docker, Kubernetes',
+        'Data: SQL, Spark, Airflow, vector databases, AWS',
+        'CERTIFICATIONS',
+        'AWS Certified Machine Learning – Specialty, 2023',
+        'EDUCATION',
+        'M.S. Computer Science (Machine Learning), State University',
+        '2017 – 2019',
+      ],
+      edge: [
+        'Leo Demo',
+        'Senior DevOps Engineer',
+        'leo@example.com | +1 555 0122 | Denver, CO | github.com/leo-demo | linkedin.com/in/leo-demo',
+        'SUMMARY',
+        'DevOps engineer with 7 years building cloud platforms that let teams ship safely every day. I automate the boring parts and make incidents rare and short.',
+        'SKILLS',
+        'Cloud: AWS, Azure, Terraform, CloudFormation',
+        'Containers: Kubernetes, Docker, Helm, Argo CD',
+        'Delivery: GitHub Actions, Jenkins, canary releases',
+        'Observability: Prometheus, Grafana, OpenTelemetry, Datadog',
+        'EXPERIENCE',
+        'Senior DevOps Engineer, Example Cloud',
+        'Denver, CO | Feb 2021 – Present',
+        '• Built the internal platform on Kubernetes and Argo CD used by 40 teams, from 3 deploys a week to 150 a day.',
+        '• Wrote Terraform modules for 600 AWS accounts with policy checks that blocked 200 risky changes a quarter.',
+        '• Cut mean time to recovery from 2 hours to 18 minutes with runbooks, alerts and automated rollbacks.',
+        '• Saved $1.2 million a year by right-sizing clusters and moving workloads to spot instances.',
+        '• Led the response to 25 major incidents and wrote blameless reviews that fixed root causes.',
+        '• Taught monthly workshops on Terraform and Kubernetes for 120 developers.',
+        'DevOps Engineer, Sample Media',
+        'Remote | Mar 2018 – Jan 2021',
+        '• Moved 80 services from virtual machines to containers with zero customer downtime.',
+        '• Built self-service database provisioning, cutting wait time from 3 days to 10 minutes.',
+        '• Added secret scanning and image signing to every pipeline, passing two SOC 2 audits.',
+        '• Built CI pipelines in GitHub Actions that run 9,000 tests in under 10 minutes.',
+        '• Set up centralized logging and tracing with OpenTelemetry for 80 services.',
+        '• Wrote the company’s first disaster recovery plan and tested it every quarter.',
+        '• Cut build times from 40 to 12 minutes with caching and parallel test runs.',
+        'Systems Administrator, Demo University',
+        'Boulder, CO | Jun 2016 – Feb 2018',
+        '• Automated server setup with Ansible for 300 lab machines.',
+        '• Ran backups and restores for 40 TB of research data with zero data loss.',
+        'EDUCATION',
+        'B.S. Information Technology, State University',
+        '2012 – 2016',
+        'CERTIFICATIONS',
+        'AWS Certified Solutions Architect – Professional, 2023',
+        'Certified Kubernetes Administrator (CKA), 2022',
+      ],
+      timeline: [
+        'Mia Test',
+        'Senior Data Scientist',
+        'mia@example.com | +1 555 0123 | Chicago, IL | github.com/mia-test | linkedin.com/in/mia-test',
+        'SUMMARY',
+        'Data scientist with 6 years turning messy data into decisions. I design experiments, build models that ship and explain results so leaders act on them.',
+        'EXPERIENCE',
+        'Senior Data Scientist, Example Streaming',
+        'Chicago, IL | May 2022 – Present',
+        '• Built a recommendation model in Python and XGBoost that lifted watch time by 7% for 12 million users.',
+        '• Designed the A/B testing framework used for 200 experiments a year, with guardrails against false wins.',
+        '• Forecast subscriber churn three months ahead, guiding a retention campaign that saved $3 million.',
+        '• Built a pricing elasticity model that guided a plan change worth $5 million in new revenue.',
+        '• Mentored four junior data scientists and set up weekly model review sessions.',
+        '• Moved the team’s training jobs to Spark and Databricks, cutting run times from 9 hours to 50 minutes.',
+        'Data Scientist, Sample Insurance',
+        'Remote | Aug 2019 – Apr 2022',
+        '• Created a claims fraud model that flagged $8 million in suspicious claims in its first year.',
+        '• Built dashboards in Tableau and SQL used weekly by 60 managers.',
+        '• Built a customer lifetime value model used to set marketing budgets of $20 million.',
+        '• Presented results monthly to the leadership team in plain language.',
+        '• Taught a 6-week Python course for 25 analysts.',
+        '• Automated monthly loss reserving reports, saving actuaries 30 hours a month.',
+        'Data Analyst, Demo Bank',
+        'Milwaukee, WI | Jun 2018 – Jul 2019',
+        '• Cleaned and joined 14 data sources into one customer view in SQL.',
+        'SKILLS',
+        'Modelling: regression, classification, time series, causal inference',
+        'Tools: Python, pandas, scikit-learn, XGBoost, PyTorch, SQL',
+        'Data: Snowflake, dbt, Spark, Tableau, Looker',
+        'EDUCATION',
+        'M.S. Statistics, State University',
+        '2016 – 2018',
+        'B.S. Mathematics, State College',
+        '2012 – 2016',
+      ],
+      executive: [
+        'Jordan Example',
+        'Engineering Manager',
+        'jordan@example.com | +1 555 0124 | New York, NY | linkedin.com/in/jordan-example',
+        'SUMMARY',
+        'Engineering manager with 11 years in software and 5 leading teams. I grow engineers, set clear goals and deliver large projects on time without burning people out.',
+        'EXPERIENCE',
+        'Engineering Manager, Example Fintech',
+        'New York, NY | Mar 2021 – Present',
+        '• Lead three teams of 22 engineers owning payments, ledgers and fraud, serving 4 million customers.',
+        '• Delivered a new card platform two weeks early, now processing $1.5 billion a year.',
+        '• Raised engagement scores from 68 to 84 by fixing on-call load and creating clear career paths.',
+        '• Hired 14 engineers and promoted 6, including two into management.',
+        '• Set quarterly OKRs with product and design partners, hitting 85% of key results over two years.',
+        '• Cut critical incidents by 60% by funding reliability work and clear service ownership.',
+        '• Managed a $4 million yearly budget for people, vendors and cloud costs.',
+        'Senior Software Engineer and Tech Lead, Sample Health',
+        'Remote | Jan 2017 – Feb 2021',
+        '• Led the rebuild of the patient portal in React and Node.js for 900,000 users.',
+        '• Led the move to cloud hosting on AWS, cutting hosting costs by 35%.',
+        '• Coached the team through a SOC 2 audit with no major findings.',
+        '• Introduced design reviews and incident reviews adopted across 10 teams.',
+        '• Mentored eight engineers, four of whom became senior engineers.',
+        '• Owned the API used by 30 partner hospitals, with 99.99% uptime over two years.',
+        '• Ran hiring loops for the platform group, interviewing 120 candidates.',
+        'Software Engineer, Demo Logistics',
+        'Newark, NJ | Jun 2013 – Dec 2016',
+        '• Built route planning services in Java that cut fuel costs by 9%.',
+        '• Wrote the first automated test suite for the dispatch system, cutting release bugs by half.',
+        'SKILLS',
+        'Leadership: hiring, coaching, roadmaps, performance reviews, budgeting',
+        'Technical: system design, Java, TypeScript, AWS, payments',
+        'Delivery: agile planning, OKRs, incident management',
+        'EDUCATION',
+        'B.S. Computer Engineering, State University',
+        '2009 – 2013',
+        'CERTIFICATIONS',
+        'Leadership program, State University School of Business, 2022',
+      ],
+      fresh: [
+        'Riya Sample',
+        'Software Engineer (New Graduate)',
+        'riya@example.com | +1 555 0125 | Atlanta, GA | github.com/riya-sample | linkedin.com/in/riya-sample',
+        'SUMMARY',
+        'Computer science graduate who loves building things people use. Two internships, a hackathon win and a habit of writing tests before I am asked.',
+        'EDUCATION',
+        'B.S. Computer Science, State University',
+        '2021 – 2025',
+        'GPA 3.8. Courses: data structures, algorithms, operating systems, databases, machine learning.',
+        'EXPERIENCE',
+        'Software Engineer Intern, Example Social',
+        'Atlanta, GA | May 2024 – Aug 2024',
+        '• Built a notification settings page in React and TypeScript used by 2 million people.',
+        '• Wrote 140 unit and end-to-end tests, raising the team’s coverage from 61% to 78%.',
+        '• Fixed a slow database query in PostgreSQL, cutting page load time by 1.4 seconds.',
+        '• Joined design reviews and wrote my first design doc, for a feature now used by 400,000 people a week.',
+        'Software Engineer Intern, Sample Travel',
+        'Remote | Jun 2023 – Aug 2023',
+        '• Added flight price alerts with Python and AWS Lambda, sending 50,000 emails a day.',
+        '• Paired daily with a senior engineer and shipped code to production in my first week.',
+        '• Presented the project to 80 engineers at the intern demo day.',
+        '• Wrote integration tests with pytest and moto that caught two pricing bugs before launch.',
+        '• Documented the alert service so the team could run it after my internship ended.',
+        'PROJECTS',
+        '• Study buddy app (React Native, Firebase): 3,000 student users at my university.',
+        '• Hackathon winner, State University Hack 2024: a campus bus tracker built in 24 hours.',
+        '• Teaching assistant, data structures (two semesters): led weekly labs for 60 students.',
+        '• Open-source contributor: 12 merged pull requests to a popular React component library.',
+        'SKILLS',
+        'Languages: Python, Java, TypeScript, C++, SQL',
+        'Tools: React, Node.js, Git, Docker, AWS',
+        'Practices: testing, code review, agile',
+        'CERTIFICATIONS',
+        'AWS Certified Cloud Practitioner, 2024',
+      ],
+    },
+    /** The role each template's sample shows, on its gallery card. */
+    roles: {
+      proven: 'Software engineer (SDE)',
+      banner: 'AI engineer',
+      edge: 'DevOps and cloud engineer',
+      timeline: 'Data scientist',
+      executive: 'Engineering manager',
+      fresh: 'New graduate software engineer',
+    },
+    featuresEyebrow: 'Why they work',
+    featuresTitle: 'Made for an ATS, and for people',
+    featuresLine: 'The same rules the ATS checker checks, built into every design.',
+    features: [
+      { title: 'One column', line: 'Read top to bottom, the way every ATS reads.' },
+      { title: 'Standard headings', line: 'Experience, Education, Skills: words an ATS knows.' },
+      { title: 'Real text', line: 'No tables, text boxes or images to scramble.' },
+      { title: 'Common fonts', line: 'Arial, Calibri or Georgia, on any computer.' },
+    ],
+    featureGlyphs: ['▤', '§', 'T', 'Aa'],
+    howEyebrow: 'How it works',
+    howTitle: 'From your résumé to a clean PDF',
+    howLine: 'Three steps, start to finish.',
+    how3: [
+      {
+        label: 'Step 1',
+        title: 'Drop your résumé',
+        line: 'A PDF or Word file, up to 5 MB, read on your device. Or start from a sample.',
+        chips: ['PDF or DOCX', 'Never uploaded'],
+      },
+      {
+        label: 'Step 2',
+        title: 'Pick a design',
+        line: 'Classic, Modern or Compact. Switch any time; your words stay.',
+        chips: ['3 designs', 'ATS-safe'],
+      },
+      {
+        label: 'Step 3',
+        title: 'Edit, then download',
+        line: 'Change any line and see it at once. Then save it as a PDF.',
+        chips: ['Live preview', 'One-page PDF'],
+      },
+    ],
+    howScenes: {
+      file: 'resume.pdf',
+      read: 'Text pulled out',
+      name: 'Sam Example',
+      heading: 'EXPERIENCE',
+    },
+    /** The deputy's log while he lays the résumé out, with its own findings. */
+    log: {
+      label: 'What your deputy is doing',
+      read: 'Read {lines} lines from your résumé',
+      sample: 'Opened the sample résumé',
+      name: 'Found the name: {name}',
+      contact: 'Found {count} contact details',
+      sections: 'Found {count} sections: {names}',
+      entries: 'Found {entries} entries and {bullets} bullets',
+      layout: 'Laid it out in {design}',
+    },
+    thinkEyebrow: 'Inside your deputy',
+    thinkTitle: 'How your deputy builds your résumé',
+    thinkLine:
+      'He finds the parts of your résumé and puts each where an ATS looks. Here’s an example.',
+    think: [
+      {
+        label: 'Reads',
+        title: 'Your résumé’s text',
+        items: [
+          'SAM EXAMPLE',
+          'sam@example.com · Austin, TX',
+          'WORK HISTORY',
+          '- Built the tracking API…',
+        ],
+      },
+      {
+        label: 'Picks out',
+        title: 'Its parts',
+        items: [
+          'Name: Sam Example',
+          'Contact: email and city',
+          'Section: Work history, 2 roles',
+          '4 bullets, 2 date ranges',
+        ],
+      },
+      {
+        label: 'Lays out',
+        title: 'A clean template',
+        items: [
+          'The name in your design',
+          'Standard headings an ATS knows',
+          'Dates on their own line',
+          'One column of real text',
+        ],
+      },
+    ],
+    thinkNote: 'Your words, rearranged on your device. Nothing added, nothing sent.',
+    moreEyebrow: 'After the template',
+    moreTitle: 'Your deputy can do more',
+    moreLine:
+      'A clean résumé is the base. Sign up free and your deputy tailors it to every job it finds.',
+    more: [
+      {
+        title: 'Tailored to each job',
+        line: 'One version per job, led by the skills it asks for. Never a skill you don’t have.',
+      },
+      {
+        title: 'Scored before you send',
+        line: 'Each version gets its ATS match score, so you know where you stand.',
+      },
+      {
+        title: 'Jobs to send it to',
+        line: 'Reads the careers pages you give it and keeps the best roles at each company.',
+      },
+    ],
+    moreScenes: {
+      top: 'Top 3 roles',
+      tailored: 'Tailored',
+      submit: 'Submit',
+      versions: ['Acme', 'Globex', 'Initech'],
+    },
+    moreLink: 'See all features',
+    getStarted: 'Get started free',
+    faqTitle: 'Questions',
+    faq: [
+      [
+        'Are these templates ATS-friendly?',
+        'Yes. One column, standard headings, real text and common fonts: what an ATS reads best. Check the result with our free ATS checker.',
+      ],
+      [
+        'Is my résumé uploaded or stored?',
+        'No. The file is read in your browser and the template is made there. Nothing is sent to us or kept after you close the page.',
+      ],
+      [
+        'Does it use AI or change my words?',
+        'No. Your deputy only lays out the words your résumé already has. You can edit any line yourself.',
+      ],
+      [
+        'Which design should I pick?',
+        'Classic suits any field. Modern adds a touch of colour. Compact fits more on one page if you have a long history.',
+      ],
+      ['How do I get a PDF?', 'Click Download PDF, then choose “Save as PDF” in the print window.'],
+      ['Is it free?', 'Yes, with no limit and no account.'],
+    ],
+  },
+  coverLetterPage: {
+    /** The tab's title (App adds " · JobDeputy"). */
+    tabTitle: 'Free cover letter maker: a letter from your résumé, no AI',
+    metaDescription:
+      'Free cover letter maker. Your résumé and the job post become a letter that names the role, shows the skills the job asks for and leaves the rest for you. Made on your device, never uploaded.',
+    eyebrow: 'Free cover letter',
+    titleLines: ['A cover letter in a minute.', 'True to your résumé.'],
+    subline:
+      'Your deputy writes it from your résumé and the job post: the role, the skills they ask for, the lines that prove them. You finish it.',
+    trust: ['Free', 'Stays on your device'],
+    deputy: {
+      idle: ['Hand me your résumé and the job.', 'Ready'],
+      reading: ['Reading the file…', 'Reading'],
+      ready: ['Got it. Now the job post.', 'Résumé in'],
+      done: ['Here’s your draft. Fill the gaps.', 'Draft ready'],
+      limit: ['Sign up free and I’ll keep writing.', 'Free letters used'],
+      problem: ['I couldn’t read that one.', 'Stuck'],
+      working: ['Writing your letter…', 'Working'],
+    },
+    stepResume: 'Your résumé (optional)',
+    drop: 'Drop your résumé here or',
+    browse: 'browse',
+    dropHint: 'PDF or DOCX. Optional: without it, blanks for you to fill.',
+    reading: 'Reading your résumé…',
+    remove: 'Remove {file}',
+    onDevice: 'Read on your device. Never uploaded or stored.',
+    stepJob: 'The job post',
+    jobPlaceholder: 'Paste the whole post: the title, the company and what they ask for.',
+    jobNeeded: 'Paste the job post, so the letter can name the role and its skills.',
+    /** Under the tool card: the letter's design, changed in the templates below. */
+    stepTone: 'Pick a tone',
+    stepTemplate: 'Pick a template below',
+    templateNow: 'Your letter uses {design}. Press Use on any of the six below to change it.',
+    seeTemplates: 'See the 6 templates',
+    make: 'Write my letter',
+    freeNote: '3 free letters. Then sign up free to keep going.',
+    left: { one: '1 free letter left', other: '{count} free letters left' },
+    /** Fixes for what was read, kept when the tone changes. */
+    companyLabel: 'Company',
+    roleLabel: 'Role',
+    toneLabel: 'Tone',
+    tones: {
+      formal: {
+        name: 'Formal',
+        line: 'Classic and measured: for banks, law, government and big companies.',
+        opening:
+          'I am writing to apply for the {role} position at {company}. My experience matches what the role asks for, and I would welcome the chance to contribute.',
+        openingPost:
+          'I am writing to apply for the {role} position at {company}, and I would welcome the chance to contribute.',
+        current: 'In my current role as {title}, I work on much of what this position involves.',
+        skill: 'For {skill}, my résumé shows that I {evidence}.',
+        skillsListed: 'I also bring experience with {skills}.',
+        gap: '{skill}',
+        closing:
+          'Thank you for considering my application. I would welcome the opportunity to discuss how I could contribute to {company}.',
+      },
+      warm: {
+        name: 'Warm',
+        line: 'Friendly, still professional: for start-ups and people-first teams.',
+        opening:
+          'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
+        openingPost:
+          'I was excited to see the {role} role at {company}, and I would love to be part of the team.',
+        current:
+          'Right now I work as {title}, and I enjoy exactly the kind of work this role describes.',
+        skill: 'You’re looking for {skill}: I {evidence}.',
+        skillsListed: 'I’m also at home with {skills}.',
+        gap: '{skill}',
+        closing:
+          'Thank you for reading. I’d be glad to talk about what I could bring to {company}.',
+      },
+      short: {
+        name: 'Short',
+        line: 'Three short paragraphs: for forms with a word limit, or a quick email.',
+        opening: 'I’m applying for the {role} role at {company}.',
+        openingPost: 'I’m applying for the {role} role at {company}.',
+        current: 'I currently work as {title}.',
+        skill: 'For {skill}, I {evidence}.',
+        skillsListed: 'I also work with {skills}.',
+        gap: '{skill}',
+        closing: 'Thank you for your time. I’d welcome a conversation.',
+      },
+    },
+    /** What's shown where only the person can write it. */
+    gaps: {
+      company: '[the company]',
+      role: '[the role]',
+      skill: '[How you’ve used {skill}, or how you’re learning it]',
+      /** With no résumé: one blank per skill the post asks for. Slot: {skill}. */
+      fromPost: '[Where you’ve used {skill}: one result, with a number]',
+      name: '[Your name]',
+    },
+    designLabel: 'Design',
+    /** #773, #602: the shared designs (packages/shared document-designs.ts). */
+    designs: {
+      proven: {
+        name: 'Proven',
+        line: 'A popular open-source layout. Serif, dense, dates on the right.',
+      },
+      banner: { name: 'Banner', line: 'A bold green header band with your name in white.' },
+      edge: { name: 'Edge', line: 'A blue edge, Skills first, as chips. For technical roles.' },
+      timeline: { name: 'Timeline', line: 'Dates in a rail beside each role. For long careers.' },
+      executive: {
+        name: 'Executive',
+        line: 'Centred, serif and ruled, in navy. For senior roles.',
+      },
+      fresh: { name: 'Fresh', line: 'Coral labels, Education first. For graduates.' },
+    },
+    /** A made-up letter (synthetic data only), the sample in every template's stored files. */
+    /** #773: each template's sample letter, from its résumé's made-up person (synthetic data only). */
+    sampleLetters: {
+      proven: {
+        name: 'Sam Example',
+        email: 'sam@example.com',
+        phone: '+1 555 0120',
+        link: 'linkedin.com/in/sam-example',
+        company: 'Example Commerce',
+        role: 'Software Development Engineer',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Commerce', 'Seattle, WA'],
+        paragraphs: [
+          'I am applying for the Software Development Engineer role at Example Commerce. I have spent six years building fast, reliable services in Java and TypeScript, and the way your team talks about checkout speed as a customer promise is exactly the kind of work I want to do next.',
+          'In my current role I designed the checkout pricing service in Java and Spring Boot. It handles 18,000 requests a second with p99 latency under 40 ms, and it has run through two holiday peaks without a customer-facing incident. I also cut $410,000 a year in cloud costs by moving batch jobs from always-on servers to AWS Lambda and SQS.',
+          'I care as much about how a team ships as what it ships. I wrote the design docs and load tests used in 12 launches, built a feature-flag service that lets 30 teams roll back in seconds, and reduced on-call pages by 45% with better alerts and runbooks. Before that, at Sample Payments, I built a refunds API in Go that processes $90 million a month.',
+          'I would welcome the chance to bring the same care for performance, testing and clear design to your team. Thank you for your time and consideration; I look forward to hearing from you.',
+        ],
+      },
+      banner: {
+        name: 'Ava Sample',
+        email: 'ava@example.com',
+        phone: '+1 555 0121',
+        link: 'linkedin.com/in/ava-sample',
+        company: 'Example Labs',
+        role: 'AI Engineer',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Labs', 'San Francisco, CA'],
+        paragraphs: [
+          'I am excited to apply for the AI Engineer role at Example Labs. I take machine learning and LLM features from prototype to production, and I measure them carefully so that people can trust what they ship. Your focus on useful, reliable assistants is what drew me to this role.',
+          'Most recently I built a retrieval-augmented support assistant in Python that now resolves 41% of tickets without a human. To keep it honest, I designed an evaluation suite of 2,000 graded cases that runs before every model update, and it has caught regressions in each of our last 30 releases.',
+          'I also keep AI affordable. By adding prompt caching, batching and a smaller fine-tuned model for routine requests, I cut inference cost by 63% while improving answer quality. Earlier, at Sample Retail, I trained a demand forecasting model in PyTorch that reduced stock-outs by 18% across 300 stores, and I built the pipelines to retrain it every week.',
+          'I would love to help your team ship AI features that are useful, safe and cheap to run. Thank you for considering my application; I would be glad to share more about my evaluation work in a conversation.',
+        ],
+      },
+      edge: {
+        name: 'Leo Demo',
+        email: 'leo@example.com',
+        phone: '+1 555 0122',
+        link: 'linkedin.com/in/leo-demo',
+        company: 'Example Cloud',
+        role: 'Senior DevOps Engineer',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Cloud', 'Denver, CO'],
+        paragraphs: [
+          'I am applying for the Senior DevOps Engineer role at Example Cloud. For seven years I have built platforms that let engineering teams ship safely every day, and I would like to bring that experience to your growing platform group.',
+          'At my current company I built the internal platform on Kubernetes and Argo CD that 40 teams now use. Deploys went from 3 a week to 150 a day, and with runbooks, alerts and automated rollbacks we cut mean time to recovery from 2 hours to 18 minutes. I also saved $1.2 million a year by right-sizing clusters and moving suitable workloads to spot instances.',
+          'Security and cost are part of every platform I build. I wrote Terraform modules for 600 AWS accounts with policy checks that block around 200 risky changes each quarter, and I added secret scanning and image signing to every pipeline, which helped us pass two SOC 2 audits without major findings.',
+          'I would welcome a conversation about your platform goals and how I could help your teams move faster with fewer incidents. Thank you for your time.',
+        ],
+      },
+      timeline: {
+        name: 'Mia Test',
+        email: 'mia@example.com',
+        phone: '+1 555 0123',
+        link: 'linkedin.com/in/mia-test',
+        company: 'Example Streaming',
+        role: 'Senior Data Scientist',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Streaming', 'Chicago, IL'],
+        paragraphs: [
+          'I am writing to apply for the Senior Data Scientist role at Example Streaming. I turn messy data into decisions, and I enjoy explaining results clearly so that teams act on them. Your work on personalisation is a natural fit for what I have been doing for the past six years.',
+          'In my current role I built a recommendation model in Python and XGBoost that lifted watch time by 7% for 12 million users. I also designed the A/B testing framework our company now uses for about 200 experiments a year, with guardrails that stop teams from shipping false wins.',
+          'Beyond models, I focus on impact. My churn forecast predicts cancellations three months ahead and guided a retention campaign that saved $3 million, and a pricing elasticity model I built informed a plan change worth $5 million in new revenue. I mentor four junior data scientists and run weekly model reviews to keep our work rigorous.',
+          'I would be glad to discuss how I could help your teams decide faster and with more confidence. Thank you for considering my application.',
+        ],
+      },
+      executive: {
+        name: 'Jordan Example',
+        email: 'jordan@example.com',
+        phone: '+1 555 0124',
+        link: 'linkedin.com/in/jordan-example',
+        company: 'Example Fintech',
+        role: 'Director of Engineering',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Fintech', 'New York, NY'],
+        paragraphs: [
+          'I am applying for the Director of Engineering role at Example Fintech. I have led engineering teams for five years, after six years as an engineer, and I care most about growing people while delivering large projects on time and without burning anyone out.',
+          'Today I lead three teams of 22 engineers who own payments, ledgers and fraud for 4 million customers. We delivered a new card platform two weeks early that now processes $1.5 billion a year, and by funding reliability work and clear service ownership we cut critical incidents by 60%.',
+          'People are the heart of that work. I have hired 14 engineers and promoted 6, including two new managers, and our engagement scores rose from 68 to 84 after we fixed on-call load and created clear career paths. I set quarterly OKRs with product and design partners, hit 85% of key results over two years, and manage a yearly budget of $4 million.',
+          'I would welcome the chance to talk about your plans for the next year and how I could help your organisation grow. Thank you for your time and consideration.',
+        ],
+      },
+      fresh: {
+        name: 'Riya Sample',
+        email: 'riya@example.com',
+        phone: '+1 555 0125',
+        link: 'linkedin.com/in/riya-sample',
+        company: 'Example Social',
+        role: 'Software Engineer',
+        addressee: ['December 1, 2026', 'Hiring Team', 'Example Social', 'Atlanta, GA'],
+        paragraphs: [
+          'I am excited to apply for the Software Engineer role at Example Social. I graduated in computer science this year, and my internship on your notifications team made me sure I want to build products that people use every day.',
+          "During that internship I built a notification settings page in React and TypeScript that is now used by 2 million people. I wrote 140 unit and end-to-end tests, raising the team's coverage from 61% to 78%, and I tracked down a slow PostgreSQL query that cut page load time by 1.4 seconds.",
+          'Outside work I like building things for real users. My study buddy app has 3,000 students at my university, my team won the State University hackathon with a campus bus tracker built in 24 hours, and as a teaching assistant for data structures I led weekly labs for 60 students. I also earned the AWS Cloud Practitioner certification this year.',
+          'I would love to keep learning and shipping with your team. Thank you for considering my application; I hope to talk with you soon.',
+        ],
+      },
+    },
+    previewLabel: 'Your letter',
+    editLabel: 'Your letter',
+    editHint:
+      'A blank line starts a new paragraph. Fill every highlighted blank before you send it.',
+    gapsLeft: {
+      one: '1 gap to fill in before you send it',
+      other: '{count} gaps to fill in before you send it',
+    },
+    gapsNone: 'No gaps left. Read it once more, then send it.',
+    honesty:
+      'Your deputy only writes about skills your résumé shows, using your own lines. Everything else is yours to fill in.',
+    copyText: 'Copy text',
+    copied: 'Copied',
+    print: 'Download PDF',
+    printHint: 'Opens your browser’s print window: choose “Save as PDF”.',
+    startAgain: 'Write another letter',
+    limitTitle: 'You’ve used your 3 free letters.',
+    limitLine:
+      'Sign up free to keep writing letters, and to let your deputy tailor your résumé and letter for each job.',
+    getStarted: 'Get started free',
+    haveAccount: 'Already have an account?',
+    signIn: 'Sign in',
+    signupSmall: 'Free to start · No card needed',
+    /** From the ATS checker's report (#773: the same résumé and post carried across). */
+    fromAts: 'Write a cover letter for this job',
+    /** Under the tool, until a letter is written: a faded example of one. */
+    sampleLabel: 'What you’ll get',
+    galleryLabel: 'The templates',
+    galleryLine: 'Pick one for your letter, or download its sample to edit in Word.',
+    galleryUse: 'Use {design}',
+    galleryUseShort: 'Use',
+    galleryFile: 'Download the {design} sample as {format}',
+    galleryWord: 'Word',
+    galleryPdf: 'PDF',
+    word: 'Download Word',
+    featuresEyebrow: 'What goes in',
+    featuresTitle: 'What your deputy writes',
+    featuresLine: 'A letter a recruiter reads in a minute, built only from what is true.',
+    features: [
+      { title: 'The role and company', line: 'Named in the first line, read from the job post.' },
+      {
+        title: 'Skills they ask for',
+        line: 'The ones your résumé has, each with your own line that proves it.',
+      },
+      {
+        title: 'Honest gaps',
+        line: 'A skill they want that your résumé doesn’t show is left for you to write.',
+      },
+      { title: 'Your design', line: 'Classic, Modern or Compact, to match your résumé.' },
+    ],
+    featureGlyphs: ['✉', '✓', '?', 'Aa'],
+    howEyebrow: 'How it works',
+    howTitle: 'From your résumé to your letter',
+    howLine: 'Three steps, start to finish.',
+    how3: [
+      {
+        label: 'Step 1',
+        title: 'Drop your résumé',
+        line: 'A PDF or Word file, up to 5 MB. Your deputy reads it on your device.',
+        chips: ['PDF or DOCX', 'Never uploaded'],
+      },
+      {
+        label: 'Step 2',
+        title: 'Paste the job post',
+        line: 'Your deputy finds the role, the company and the skills they ask for.',
+        chips: ['Role and company', 'Their skills'],
+      },
+      {
+        label: 'Step 3',
+        title: 'Finish it, then send it',
+        line: 'Pick a tone and a design, fill the gaps, and download your PDF.',
+        chips: ['3 tones', '3 designs'],
+      },
+    ],
+    howScenes: {
+      file: 'resume.pdf',
+      read: 'Text pulled out',
+      job: 'AI Engineer',
+      letter: 'Dear Hiring Manager,',
+      gap: '[Your line here]',
+    },
+    /** The deputy's log while he writes, with this résumé's and post's own findings. */
+    log: {
+      label: 'What your deputy is doing',
+      read: 'Read {words} words from your résumé',
+      readNone: 'No résumé: wrote it from the job post, with blanks for your experience',
+      role: 'Found the role: {role}',
+      roleNone: 'No job title in the post: left a gap',
+      company: 'Found the company: {company}',
+      companyNone: 'No company in the post: left a gap',
+      matched: 'Matched {matched} of {asked} skills the job asks for',
+      quoted: 'Backed {count} of them with your own lines',
+      gap: 'Left a gap for {skill}: it isn’t on your résumé',
+      noGap: 'Every required skill is on your résumé',
+      blanks: 'Left {count} blanks for the skills the job asks for',
+      tone: 'Wrote it in the {tone} tone',
+    },
+    thinkEyebrow: 'Inside your deputy',
+    thinkTitle: 'How your deputy writes your letter',
+    thinkLine: 'Every sentence comes from the job post or your résumé. Here’s an example.',
+    think: [
+      {
+        label: 'Reads',
+        title: 'The post and your résumé',
+        items: [
+          '“Acme is hiring an AI Engineer”',
+          'Required: TypeScript, AWS, Kubernetes',
+          '“Built the tracking API in TypeScript…”',
+          '“Moved batch jobs to AWS Lambda…”',
+        ],
+      },
+      {
+        label: 'Picks out',
+        title: 'What matters for this job',
+        items: [
+          'Role: AI Engineer',
+          'Company: Acme',
+          'Proven: TypeScript, AWS',
+          'Not on your résumé: Kubernetes',
+        ],
+      },
+      {
+        label: 'Writes',
+        title: 'A letter that proves it',
+        items: [
+          'Names the role and Acme first',
+          'Quotes your TypeScript line',
+          'Leaves [Kubernetes] for you',
+          'Signs with your name',
+        ],
+      },
+    ],
+    thinkNote:
+      'Fixed rules on your device, no AI. Your deputy never claims a skill your résumé doesn’t show.',
+    moreEyebrow: 'After the letter',
+    moreTitle: 'Your deputy can do more',
+    moreLine:
+      'One letter is a start. Sign up free and your deputy writes one for every job it finds, with a résumé to match.',
+    more: [
+      {
+        title: 'A letter for every job',
+        line: 'With AI on your own key, written for each role it finds. Still only what’s true.',
+      },
+      {
+        title: 'A résumé to match',
+        line: 'The same job gets a tailored résumé, with its ATS score.',
+      },
+      {
+        title: 'Both sent together',
+        line: 'The extension attaches the letter and résumé. You click Submit.',
+      },
+    ],
+    moreScenes: {
+      top: 'Top 3 roles',
+      tailored: 'Tailored',
+      submit: 'Submit',
+      letter: 'Dear Acme team,',
+      written: 'Written for you',
+    },
+    moreLink: 'See all features',
+    faqTitle: 'Questions',
+    faq: [
+      [
+        'Does it use AI?',
+        'No. Your deputy follows fixed rules on your device: it reads the job post and your résumé and fills our sentences with what it finds. Signed in, the app can also write a letter with AI on your own key.',
+      ],
+      [
+        'Is my résumé uploaded or stored?',
+        'No. The file is read in your browser and the letter is made there. Nothing is sent to us or kept after you close the page.',
+      ],
+      [
+        'Will it make up experience?',
+        'Never. It writes about a skill only when your résumé shows it, using your own line. A skill the job asks for that your résumé doesn’t show is left as a gap for you.',
+      ],
+      [
+        'Which tone should I pick?',
+        'Formal suits most companies. Warm reads friendlier for startups and smaller teams. Short is for forms with a tight limit.',
+      ],
+      [
+        'How do I get a PDF?',
+        'Click Download PDF, then choose “Save as PDF” in the print window. You get one page in the design you picked.',
+      ],
+      ['Is it free?', 'Yes. 3 letters without an account; sign up free to keep going.'],
+    ],
+  },
+  /**
    * #376: the credits page (`/credits`), linked from the footer: the credits the job-title lists
    * and the place names require wherever classified jobs are shown or given out. Each `credit` is
    * the PUBLISHER'S OWN WORDING, copied from packages/catalog/data/titles/README.md and
@@ -4781,7 +5762,7 @@ export const en = {
     eyebrow: 'Credits',
     title: 'Data credits.',
     intro:
-      'JobDeputy sorts jobs by their titles and places using open data. Each publisher’s credit is below, in its own words.',
+      'JobDeputy sorts jobs by their titles and places using open data, and one résumé template adapts an open-source design. Each credit is below, in its own words.',
     /** The page title in the browser tab. */
     tabTitle: 'Credits',
     sectionsLabel: 'Data sources',
@@ -4793,6 +5774,22 @@ export const en = {
     placesChanged: 'What we changed in the place names',
     placesChangedUrl:
       'https://github.com/jobdeputy/jobdeputy/blob/main/packages/catalog/data/places/README.md#what-we-changed',
+    /** #602: the Proven résumé template is adapted from Jake's Resume (MIT): its notice, whole. */
+    jakesResume: {
+      title: 'Proven résumé template',
+      credit:
+        'The Proven résumé and cover letter template is adapted from {project} by Jake Gutierrez, used under the {licence} licence. JobDeputy has changed it.',
+      links: {
+        project: { label: 'Jake’s Resume', href: 'https://github.com/jakegut/resume' },
+        licence: { label: 'MIT', href: 'https://opensource.org/license/mit' },
+      },
+      notice: 'Copyright (c) 2020 Jake Gutierrez',
+      permission: [
+        'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:',
+        'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.',
+        'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.',
+      ],
+    },
     onet: {
       title: 'O*NET',
       credit:

@@ -1,0 +1,136 @@
+/* #773, #602: each template's values (packages/shared document-designs.ts), as custom properties
+   the letter and résumé sheets read. Generated: `pnpm --filter @jobdeputy/web templates` writes
+   the part between the markers, and a test fails when it differs from the definitions. */
+/* generated:start */
+[data-design="proven"] {
+  --doc-font: Georgia, "Times New Roman", serif;
+  --doc-size: 10.5pt;
+  --doc-name-size: 22pt;
+  --doc-heading-size: 11.5pt;
+  --doc-line: 1.25;
+  --doc-gap: 8pt;
+  --doc-accent: #1b1a18;
+  --doc-accent-soft: #ecebe8;
+  --doc-name-case: none;
+  --doc-name-spacing: normal;
+  --doc-align: center;
+  --doc-header-rule: 0;
+  --doc-heading-rule: 1px;
+  --doc-margin: 40pt;
+}
+[data-design="banner"] {
+  --doc-font: Calibri, Carlito, "Segoe UI", Arial, sans-serif;
+  --doc-size: 10.5pt;
+  --doc-name-size: 24pt;
+  --doc-heading-size: 11.5pt;
+  --doc-line: 1.3;
+  --doc-gap: 9pt;
+  --doc-accent: #1f5f4a;
+  --doc-accent-soft: #e3f0ea;
+  --doc-name-case: none;
+  --doc-name-spacing: normal;
+  --doc-align: left;
+  --doc-header-rule: 0;
+  --doc-heading-rule: 0;
+  --doc-margin: 44pt;
+}
+[data-design="edge"] {
+  --doc-font: Arial, Helvetica, sans-serif;
+  --doc-size: 10pt;
+  --doc-name-size: 22pt;
+  --doc-heading-size: 10.5pt;
+  --doc-line: 1.35;
+  --doc-gap: 8pt;
+  --doc-accent: #2f5ea8;
+  --doc-accent-soft: #e6edf8;
+  --doc-name-case: none;
+  --doc-name-spacing: normal;
+  --doc-align: left;
+  --doc-header-rule: 0;
+  --doc-heading-rule: 0;
+  --doc-margin: 44pt;
+}
+[data-design="timeline"] {
+  --doc-font: Verdana, Geneva, "DejaVu Sans", sans-serif;
+  --doc-size: 9.5pt;
+  --doc-name-size: 20pt;
+  --doc-heading-size: 10.5pt;
+  --doc-line: 1.4;
+  --doc-gap: 8pt;
+  --doc-accent: #1e6f7a;
+  --doc-accent-soft: #e2f1f2;
+  --doc-name-case: none;
+  --doc-name-spacing: normal;
+  --doc-align: left;
+  --doc-header-rule: 1px;
+  --doc-heading-rule: 1px;
+  --doc-margin: 44pt;
+}
+[data-design="executive"] {
+  --doc-font: Cambria, Caladea, Georgia, serif;
+  --doc-size: 11pt;
+  --doc-name-size: 22pt;
+  --doc-heading-size: 11.5pt;
+  --doc-line: 1.3;
+  --doc-gap: 9pt;
+  --doc-accent: #1f3a5f;
+  --doc-accent-soft: #e7ecf3;
+  --doc-name-case: uppercase;
+  --doc-name-spacing: 0.08em;
+  --doc-align: center;
+  --doc-header-rule: 1px;
+  --doc-heading-rule: 0;
+  --doc-margin: 54pt;
+}
+[data-design="fresh"] {
+  --doc-font: Calibri, Carlito, "Segoe UI", Arial, sans-serif;
+  --doc-size: 10.5pt;
+  --doc-name-size: 24pt;
+  --doc-heading-size: 10.5pt;
+  --doc-line: 1.35;
+  --doc-gap: 9pt;
+  --doc-accent: #c2410c;
+  --doc-accent-soft: #fdeee6;
+  --doc-name-case: none;
+  --doc-name-spacing: normal;
+  --doc-align: left;
+  --doc-header-rule: 0;
+  --doc-heading-rule: 0;
+  --doc-margin: 46pt;
+}
+/* generated:end */
+
+/* The template gallery's small copies (tool-page.tsx): the whole page, scaled to its card's width
+   (PageThumb sets --thumb-zoom from the card's width; the default is for before it is measured). */
+.thumb-sheet {
+  width: 8.5in;
+  max-width: none;
+  min-height: 11in;
+  box-shadow: none;
+  zoom: var(--thumb-zoom, 0.2);
+}
+
+/* The page's own preview (the résumé and letter pages): a whole US Letter page, shrunk to fit its
+   column (zoom, so the layout around it shrinks too), at full size when printed. */
+.preview-sheet {
+  width: 8.5in;
+  max-width: none;
+  min-height: 11in;
+  zoom: 0.42;
+}
+@media (min-width: 40rem) {
+  .preview-sheet {
+    zoom: 0.62;
+  }
+}
+@media (min-width: 64rem) {
+  .preview-sheet {
+    zoom: 0.6;
+  }
+}
+@media print {
+  .preview-sheet {
+    zoom: 1;
+    min-height: 0;
+  }
+}

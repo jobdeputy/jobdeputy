@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { BriefcaseIcon, ClipboardIcon, DocumentIcon } from '@/components/icons.tsx';
 import { nextThing } from '@/components/jobs/application-next.ts';
 import { nextCoolingEnd, useRedrawAt } from '@/components/jobs/cooldown.ts';
-import { useKeepJob } from '@/components/jobs/first-jobs.tsx';
+import { KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { dayHere, pickedDay, postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { useListVersion, useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
@@ -38,16 +38,9 @@ import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useSearchPreferences } from '@/lib/api/answers.ts';
-import {
-  type Crawl,
-  crawlName,
-  crawlStage,
-  isCrawling,
-  isStalled,
-  useLatestCrawl,
-} from '@/lib/api/crawls.ts';
+import { crawlName, crawlStage, isCrawling, isStalled, useLatestCrawl } from '@/lib/api/crawls.ts';
 import { draftedByName } from '@/lib/api/drafts.ts';
-import { type FirstJob, useFirstJobs } from '@/lib/api/first-jobs.ts';
+import { useFirstJobs } from '@/lib/api/first-jobs.ts';
 import {
   companyName,
   fitOf,
@@ -119,10 +112,10 @@ export function TodayPage({
   const read =
     appsRead && reviewRead && (matchesFailed || (matches.data !== undefined && open.settled));
 
-  const keeping = useKeepJob(crawl);
-  const kept = keeping.asked?.crawlId === crawl?.crawlId ? keeping.asked?.job : undefined;
+  // Matches read since the newest search ended: a job still listed here wasn't brought by it.
+  const keeping = useKeepJob(crawl, matches.isSuccess && !matches.isFetching);
   // The search of a job being kept is said beside that job, any other under Waiting.
-  const search = crawl && isCrawling(crawl) && !isStalled(crawl) && !kept ? crawl : null;
+  const search = crawl && isCrawling(crawl) && !isStalled(crawl) && !keeping.mine ? crawl : null;
 
   const root = useKeptFocus();
   // The page's one filled button: its first item's.
@@ -252,24 +245,12 @@ export function TodayPage({
                   blocked={
                     keeping.working || (keeping.sending !== null && keeping.sending !== job.jobUrl)
                   }
+                  note={<KeepNote keeping={keeping} job={job} />}
                   onAct={() => void keeping.keep(job)}
                 />
               ))}
             </Items>
           )}
-          <KeepWords
-            kept={kept}
-            crawl={crawl}
-            working={keeping.working}
-            problem={keeping.problem}
-            // Matches read since its search ended, and it is still here: it brought no job.
-            left={
-              kept !== undefined &&
-              matches.isSuccess &&
-              !matches.isFetching &&
-              openShown.some((job) => job.jobUrl === kept.jobUrl)
-            }
-          />
           {open.failed && (
             <Failed query={open} message={text.found.openFailed} onRetry={open.retry} />
           )}
@@ -467,38 +448,6 @@ function Failed({
         retrying={query.isFetching}
       />
     </div>
-  );
-}
-
-/** How keeping a job goes, as on Jobs for you (first-jobs.tsx). */
-function KeepWords({
-  kept,
-  crawl,
-  working,
-  problem,
-  left,
-}: {
-  kept: FirstJob | undefined;
-  crawl: Crawl | null;
-  working: boolean;
-  problem: string | null;
-  left: boolean;
-}) {
-  const unread =
-    crawl !== null &&
-    ((crawl.status === 'failed' && crawl.error?.code !== 'not_found') ||
-      isStalled(crawl) ||
-      crawl.extraction?.outcome === 'no_readable_jobs');
-  const ended = kept && !working && left ? (unread ? firstText.failed : firstText.notKept) : null;
-  return (
-    <>
-      <p role="status" className="m-0 mt-4 text-sm text-ink-soft empty:hidden">
-        {kept && working ? fill(firstText.reading, { title: kept.title }) : null}
-      </p>
-      <p role="alert" className="m-0 mt-4 text-sm font-[650] text-danger-ink empty:hidden">
-        {problem ?? (ended && kept ? fill(ended, { title: kept.title }) : null)}
-      </p>
-    </>
   );
 }
 

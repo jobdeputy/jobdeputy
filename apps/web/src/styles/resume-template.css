@@ -1,0 +1,302 @@
+/* #602: a résumé's sheet in each of the six layouts (the values: document-designs.css, generated
+   from packages/shared document-designs.ts). Every layout keeps the markup's one reading order
+   (document-sheets.tsx): header, then each section top to bottom; only where things sit and how
+   they look changes, so an ATS reads all six alike. A stylesheet, not inline styles: the site's
+   CSP refuses style="" attributes. Paper colours stay fixed, in day and night: it is paper.
+   Printing is cover-letter.css's `.print-sheet`. */
+.resume-sheet {
+  background: #fff;
+  color: #1b1a18;
+  font-family: var(--doc-font);
+  font-size: var(--doc-size);
+  line-height: var(--doc-line);
+  padding: var(--doc-margin);
+  overflow: hidden;
+  & .resume-header {
+    margin-bottom: 12pt;
+    text-align: var(--doc-align);
+    padding-bottom: 8pt;
+    border-bottom: var(--doc-header-rule) solid var(--doc-accent);
+  }
+  & .resume-name {
+    font-size: var(--doc-name-size);
+    line-height: 1.1;
+    color: var(--doc-accent);
+    text-transform: var(--doc-name-case);
+    letter-spacing: var(--doc-name-spacing);
+  }
+  & .resume-headline {
+    margin-top: 2pt;
+    font-size: 1.08em;
+    font-weight: 600;
+  }
+  & .resume-line {
+    color: #3a3833;
+  }
+  & .resume-section {
+    margin-top: 11pt;
+  }
+  & .resume-heading {
+    margin-bottom: 5pt;
+    padding-bottom: 2pt;
+    font-size: var(--doc-heading-size);
+    color: var(--doc-accent);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-bottom: var(--doc-heading-rule) solid var(--doc-accent);
+  }
+  & .resume-item {
+    margin-top: 5pt;
+  }
+  & .resume-role {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 12pt;
+  }
+  & .resume-meta {
+    color: #55524b;
+    font-size: 0.94em;
+  }
+  & .resume-bullet {
+    position: relative;
+    padding-left: 12pt;
+    margin-top: 2pt;
+    &::before {
+      content: "•";
+      position: absolute;
+      left: 2pt;
+      color: var(--doc-accent);
+    }
+  }
+  & .resume-skills,
+  & .resume-para {
+    margin-top: 2pt;
+  }
+}
+
+/* Chips: each skill on a soft tint. The commas stay in the text (an ATS still reads a list),
+   only too small to see. */
+.resume-sheet[data-design="edge"],
+.resume-sheet[data-design="fresh"] {
+  & .resume-skills {
+    margin-top: 4pt;
+  }
+  & .resume-group {
+    margin-right: 4pt;
+  }
+  & .resume-chip {
+    display: inline-block;
+    margin: 0 4pt 3pt 0;
+    padding: 0.5pt 6pt;
+    border-radius: 999px;
+    background: var(--doc-accent-soft);
+    color: #1b1a18;
+    font-size: 0.92em;
+  }
+  & .resume-sep {
+    font-size: 0;
+  }
+}
+
+/* Proven: small capitals over a full rule, italic places. Adapted from Jake's Resume
+   (https://github.com/jakegut/resume). Copyright (c) 2020 Jake Gutierrez. MIT licence:
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this
+   software and associated documentation files (the "Software"), to deal in the Software
+   without restriction, including without limitation the rights to use, copy, modify, merge,
+   publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+   to whom the Software is furnished to do so, subject to the following conditions: The above
+   copyright notice and this permission notice shall be included in all copies or substantial
+   portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+   FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+   HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+   USE OR OTHER DEALINGS IN THE SOFTWARE. */
+.resume-sheet[data-design="proven"] {
+  & .resume-header {
+    border-bottom: 0;
+    padding-bottom: 0;
+    margin-bottom: 6pt;
+  }
+  & .resume-name {
+    font-size: var(--doc-name-size);
+  }
+  & .resume-headline {
+    font-weight: 400;
+    font-style: italic;
+  }
+  & .resume-heading {
+    font-variant: small-caps;
+    text-transform: none;
+    letter-spacing: 0.04em;
+    font-size: 1.2em;
+    font-weight: 400;
+    border-bottom: 1px solid #1b1a18;
+  }
+  & .resume-meta {
+    font-style: italic;
+  }
+}
+
+/* Banner: the header on a full-width band of the accent, the name in white. */
+.resume-sheet[data-design="banner"] {
+  & .resume-header {
+    margin: calc(var(--doc-margin) * -1) calc(var(--doc-margin) * -1) 16pt;
+    padding: 26pt var(--doc-margin) 18pt;
+    background: var(--doc-accent);
+    border: 0;
+    print-color-adjust: exact;
+  }
+  & .resume-name,
+  & .resume-headline {
+    color: #fff;
+  }
+  & .resume-line {
+    color: rgb(255 255 255 / 0.86);
+  }
+  & .resume-heading {
+    position: relative;
+    padding-bottom: 4pt;
+    &::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 28pt;
+      height: 2.5pt;
+      border-radius: 2pt;
+      background: var(--doc-accent);
+    }
+  }
+  & .resume-meta {
+    color: var(--doc-accent);
+    font-weight: 600;
+  }
+}
+
+/* Edge: a bar of the accent down the left edge; headings led by a small square. */
+.resume-sheet[data-design="edge"] {
+  border-left: 12pt solid var(--doc-accent);
+  print-color-adjust: exact;
+  & .resume-header {
+    border: 0;
+  }
+  & .resume-heading {
+    display: flex;
+    align-items: center;
+    gap: 6pt;
+    &::before {
+      content: "";
+      width: 6pt;
+      height: 6pt;
+      border-radius: 1.5pt;
+      background: var(--doc-accent);
+    }
+  }
+}
+
+/* Timeline: each role's place and dates in a rail on its left, a dot where the role starts. */
+.resume-sheet[data-design="timeline"] {
+  & .resume-item.has-role {
+    display: grid;
+    grid-template-columns: 1.25in 1fr;
+    column-gap: 16pt;
+    margin-top: 0;
+    padding-bottom: 6pt;
+  }
+  & .resume-item.has-role .resume-role {
+    display: contents;
+  }
+  & .resume-item.has-role .resume-entry {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 5pt;
+  }
+  & .resume-item.has-role .resume-meta {
+    position: relative;
+    grid-column: 1;
+    grid-row: 1 / span 30;
+    padding: 6pt 12pt 0 0;
+    border-right: 2pt solid var(--doc-accent-soft);
+    color: var(--doc-accent);
+    font-size: 0.88em;
+    text-align: right;
+    &::after {
+      content: "";
+      position: absolute;
+      top: 8pt;
+      right: -5.5pt;
+      width: 7pt;
+      height: 7pt;
+      border: 1.5pt solid var(--doc-accent);
+      border-radius: 50%;
+      background: #fff;
+    }
+  }
+  & .resume-item.has-role > :not(.resume-role) {
+    grid-column: 2;
+  }
+  & .resume-item:not(.has-role) {
+    padding-left: calc(1.25in + 16pt);
+  }
+}
+
+/* Executive: centred, a double rule under the header, headings between two lines. */
+.resume-sheet[data-design="executive"] {
+  & .resume-header {
+    border-bottom: 3pt double var(--doc-accent);
+  }
+  & .resume-heading {
+    display: flex;
+    align-items: center;
+    gap: 10pt;
+    text-align: center;
+    &::before,
+    &::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--doc-accent);
+    }
+  }
+  & .resume-meta {
+    font-style: italic;
+  }
+}
+
+/* Fresh: headings as coral labels, each role's dates as a tag. */
+.resume-sheet[data-design="fresh"] {
+  & .resume-header {
+    border: 0;
+    position: relative;
+    padding-bottom: 12pt;
+    &::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 44pt;
+      height: 3.5pt;
+      border-radius: 3pt;
+      background: var(--doc-accent);
+    }
+  }
+  & .resume-heading {
+    display: inline-block;
+    padding: 1pt 9pt;
+    border: 0;
+    border-radius: 999px;
+    background: var(--doc-accent);
+    color: #fff;
+    print-color-adjust: exact;
+  }
+  & .resume-meta {
+    padding: 0 6pt;
+    border-radius: 999px;
+    background: var(--doc-accent-soft);
+    color: var(--doc-accent);
+    font-weight: 600;
+  }
+}

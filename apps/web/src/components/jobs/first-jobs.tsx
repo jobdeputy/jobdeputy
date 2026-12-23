@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
 import { linkError, refusal } from '@/components/jobs/find-errors.ts';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
@@ -21,10 +21,11 @@ const text = copy.matchesPage.firstJobs;
 
 /**
  * Keep this job: starts a search of that one job (one of the day's searches), followed as `latest`.
- * One at a time: none while the deputy is at work. Shared by Matches' first jobs and (#851) the
- * jobs under Find jobs' box.
+ * One at a time: none while the deputy is at work. Shared by Matches' first jobs and (#875) the
+ * jobs under Find jobs' box. `upToDate`: Matches has been read since `latest` ended, so a job still
+ * missing isn't on its way.
  */
-export function useKeepJob(latest: Crawl | null) {
+export function useKeepJob(latest: Crawl | null, upToDate: boolean) {
   const api = useApi();
   const queries = useQueryClient();
   /** The link of the job being sent. */
@@ -32,12 +33,15 @@ export function useKeepJob(latest: Crawl | null) {
   /** The job asked for last, and its search. */
   const [asked, setAsked] = useState<{ job: FirstJob; crawlId: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The link of the job kept last: what came of it is said in its row (`KeepNote`). */
+  const [pressed, setPressed] = useState<string | null>(null);
   const working = latest !== null && isCrawling(latest);
 
   async function keep(job: FirstJob) {
     if (sending !== null || working) return;
     const { queryKey } = latestCrawlQuery(api);
     setSending(job.jobUrl);
+    setPressed(job.jobUrl);
     setProblem(null);
     setAsked(null);
     try {
@@ -66,7 +70,53 @@ export function useKeepJob(latest: Crawl | null) {
     }
   }
 
-  return { sending, asked, problem, working, keep };
+  const mine = asked !== null && asked.crawlId === latest?.crawlId ? asked.job : null;
+  // Its search ended and, Matches read again, it brought no job: why.
+  const unread =
+    latest !== null &&
+    ((latest.status === 'failed' && latest.error?.code !== 'not_found') ||
+      isStalled(latest) ||
+      latest.extraction?.outcome === 'no_readable_jobs');
+  /** The job being read now. */
+  const reading = mine && working ? mine : null;
+  /** What to say of a job whose search ended, where it isn't in Matches (`{title}`). */
+  const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;
+
+  return { sending, asked, problem, working, mine, reading, ended, pressed, keep };
+}
+
+/**
+ * What came of keeping `job`, in its own row: being read, turned away, or not kept. Its two live
+ * regions are there from the press on, so the words are read out when they come. Nothing in the
+ * other rows.
+ */
+export function KeepNote({
+  keeping: { pressed, reading, problem, ended },
+  job,
+  have = false,
+  readingText = text.reading,
+}: {
+  keeping: ReturnType<typeof useKeepJob>;
+  job: FirstJob;
+  /** The person has it now: it was kept after all. */
+  have?: boolean;
+  readingText?: string;
+}) {
+  if (pressed !== job.jobUrl) return null;
+  const wrong = problem ?? (have ? null : ended);
+  return (
+    <>
+      <p role="status" className="m-0 basis-full text-sm text-ink-soft empty:hidden">
+        {reading ? fill(readingText, { title: job.title }) : null}
+      </p>
+      <p
+        role="alert"
+        className="m-0 basis-full text-sm font-[650] text-danger-ink empty:hidden [overflow-wrap:anywhere]"
+      >
+        {wrong ? fill(wrong, { title: job.title }) : null}
+      </p>
+    </>
+  );
 }
 
 /**
@@ -85,7 +135,8 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
   const first = useFirstJobs(none);
   // A query turned off still gives what it last read.
   const jobs = none ? (first.data ?? []) : [];
-  const { sending, asked, problem, working, keep } = useKeepJob(latest);
+  const keeping = useKeepJob(latest, upToDate);
+  const { sending, working, keep } = keeping;
   const list = useRef<HTMLUListElement>(null);
   const shown = jobs.length > 0;
   // Pressed from the keyboard, Add keeps the focus; when Matches takes this section's place, the
@@ -99,15 +150,6 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
     };
   }, [shown]);
   if (!shown) return null;
-
-  const mine = asked !== null && asked.crawlId === latest?.crawlId ? asked.job : null;
-  // Its search ended and, Matches read again, this is still here: it brought no job.
-  const unread =
-    latest !== null &&
-    ((latest.status === 'failed' && latest.error?.code !== 'not_found') ||
-      isStalled(latest) ||
-      latest.extraction?.outcome === 'no_readable_jobs');
-  const ended = mine && !working && upToDate ? (unread ? text.failed : text.notKept) : null;
 
   return (
     <Section
@@ -123,16 +165,11 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
             job={job}
             sending={sending === job.jobUrl}
             blocked={working || (sending !== null && sending !== job.jobUrl)}
+            note={<KeepNote keeping={keeping} job={job} />}
             onAdd={() => void keep(job)}
           />
         ))}
       </ul>
-      <p role="status" className="m-0 mt-4 text-sm text-ink-soft empty:hidden">
-        {mine && working ? fill(text.reading, { title: mine.title }) : null}
-      </p>
-      <p role="alert" className="m-0 mt-4 text-sm font-[650] text-danger-ink empty:hidden">
-        {problem ?? (ended && mine ? fill(ended, { title: mine.title }) : null)}
-      </p>
     </Section>
   );
 }
@@ -141,14 +178,17 @@ export function JobItem({
   job,
   sending,
   blocked,
-  kept = false,
+  have,
+  note,
   onAdd,
 }: {
   job: FirstJob;
   sending: boolean;
   blocked: boolean;
-  /** #851: kept already: the button says so (it stays, so a focus on it does too). */
-  kept?: boolean;
+  /** #875: the person has it already: the button says so (it stays, so a focus on it does too). */
+  have?: 'kept' | 'applied' | undefined;
+  /** #875: what came of keeping it, in its own row (a long list's end is out of sight). */
+  note?: ReactNode;
   onAdd: () => void;
 }) {
   const posted = postedDay(job);
@@ -180,15 +220,16 @@ export function JobItem({
         variant="outline"
         pending={sending}
         pendingLabel={text.adding}
-        aria-disabled={blocked || kept}
-        aria-label={fill(kept ? text.keptLabel : text.addLabel, {
+        aria-disabled={blocked || have !== undefined}
+        aria-label={fill(have ? text.haveLabels[have] : text.addLabel, {
           title: job.title,
           company: job.companyName,
         })}
-        onClick={kept ? undefined : onAdd}
+        onClick={have ? undefined : onAdd}
       >
-        {kept ? text.kept : text.add}
+        {have ? text.have[have] : text.add}
       </Button>
+      {note}
     </li>
   );
 }

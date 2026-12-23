@@ -5,10 +5,12 @@ import { backToTop } from '@/components/landing/site-header.tsx';
 import { GUIDES } from '@/components/public/guides.ts';
 import {
   ATS_PATH,
+  COVER_LETTER_PATH,
   CREDITS_PATH,
   GUIDE_PATHS,
   HELP_PATH,
   PRIVACY_PATH,
+  RESUME_TEMPLATES_PATH,
   SOCIAL_PAGES,
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
@@ -41,7 +43,12 @@ export function SiteFooter({
   const text = copy.footer;
   const here = usePath().replace(/\/+$/, '');
   return (
-    <footer className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted">
+    // Dark by night too: inside a night page it keeps its day colours (tokens.css data-keep-day).
+    // #602: as wide as the page at most (1440px), so a zoomed-out page keeps it under the content.
+    <footer
+      data-keep-day=""
+      className="mx-auto w-full max-w-[1440px] bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted"
+    >
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-10 px-[17px] sm:px-[clamp(21px,4vw,55px)] md:flex-row md:justify-between md:gap-12">
         <div className="grid max-w-[320px] gap-3">
           {/* The brand straight on the ink: the light mark (a paper JD, the same panda) and light words.
@@ -82,6 +89,20 @@ export function SiteFooter({
               ))}
             </FooterColumn>
           ) : null}
+          {/* Product, then the free tools in the middle, the guides last (#602). */}
+          {sections ? (
+            <FooterColumn title={text.tools.title} label={text.tools.label}>
+              <FooterLink href={ATS_PATH} compact>
+                {text.atsChecker}
+              </FooterLink>
+              <FooterLink href={COVER_LETTER_PATH} compact>
+                {text.coverLetter}
+              </FooterLink>
+              <FooterLink href={RESUME_TEMPLATES_PATH} compact>
+                {text.resumeTemplates}
+              </FooterLink>
+            </FooterColumn>
+          ) : null}
           {sections ? (
             <FooterColumn title={copy.guides.footer.title} label={copy.guides.footer.label}>
               {GUIDE_PATHS.map((path) => (
@@ -89,26 +110,6 @@ export function SiteFooter({
                   {GUIDES[path].footerName}
                 </FooterLink>
               ))}
-            </FooterColumn>
-          ) : null}
-          {sections ? (
-            <FooterColumn title={text.tools.title} label={text.tools.label}>
-              <FooterLink href={ATS_PATH} compact>
-                {text.atsChecker}
-              </FooterLink>
-              <ul className="grid">
-                {text.soon.items.map((name) => (
-                  <li
-                    key={name}
-                    className="flex min-h-8 items-center gap-2 text-[0.8125rem] font-[620] text-white/80"
-                  >
-                    {name}
-                    <span className="rounded-full border border-white/20 px-1.5 py-px text-[0.625rem] font-bold tracking-[0.04em] text-on-ink-muted uppercase">
-                      {text.soon.tag}
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </FooterColumn>
           ) : null}
         </div>
