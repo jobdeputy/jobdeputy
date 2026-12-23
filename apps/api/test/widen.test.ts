@@ -536,6 +536,8 @@ describe('words that name no work, alone (#963)', () => {
     expect(widened('best software engineer jobs', ['US'])).toBe('software engineer jobs');
     expect(widened('best paying software engineer jobs')).toBe('software engineer jobs');
     expect(widened('top paid data analyst roles')).toBe('data analyst roles');
-    expect(widened('best buy jobs', ['US'])).toBeUndefined();
+    expect(widened('top data analyst jobs in Seattle')).toBe('data analyst jobs in Seattle');
+    for (const employer of ['best buy jobs', 'Best Western jobs', 'Great Clips jobs'])
+      expect(widened(employer, ['US'])).toBeUndefined();
   });
 });

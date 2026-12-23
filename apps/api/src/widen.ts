@@ -180,12 +180,9 @@ const ASKING: readonly (readonly [RegExp, string])[] = [
   ],
   [/\b(jobs?|roles?|positions?|openings?)(?: (?:currently|now))? available\b/gi, '$1'],
   [/^(?:an? )?(?:jobs?|roles?|positions?|work|career) as (?:an? )?/i, ''],
-  // #963: "best software engineer jobs". Not "Best Buy jobs" or "top secret jobs".
-  [
-    /^(?:the )?(?:best|top|good|great|all|any) (?!(?:buy|secret|golf|paying|paid)\b)(?=(?:\S+ ){1,6}(?:jobs?|roles?|positions?|openings?)\b)/i,
-    '',
-  ],
 ];
+/** #963: "best software engineer jobs", before a job known here: "Best Western jobs" is an employer's. */
+const BEST = /^(?:the )?(?:best|top|good|great|all|any) (.{1,80}?)((?: (?:in|near) .{1,80})?)$/i;
 /** #956: who hires students from abroad sponsors visas; not the work of an adviser to them. */
 const HIRES_ABROAD =
   /\b(?:(?:that|which|who|is|are|willing to|open to|can|will) ){0,4}(?:hir(?:e|es|ing)|accept(?:s|ing)?|open to|open for|welcom(?:e|es|ing)|(?<=(?:^|\b(?:jobs?|roles?|positions?|openings?|internships?|work) (?:(?:that|which|is|are) ){0,2}))for) (?:international|foreign|overseas) (?:students?|candidates?|applicants?|workers?|graduates?|grads?)\b(?! (?:advis|coordinat|recruit|service|office|program|admission|affairs|support|success)\w*)/gi;
@@ -293,6 +290,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
       : 'visa sponsorship',
   );
   for (const [words, left] of ASKING) line = line.replace(words, left);
+  line = line.replace(BEST, (said, job: string, where: string) =>
+    isFullJob(job) ? `${job}${where}` : said,
+  );
   line = line.replace(WITHIN, 'near');
   take(POSTED);
   take(STUDENT_VISA);
