@@ -349,7 +349,10 @@ const isNoField = (word: string): boolean => titleWords(word).every((w) => NO_FI
 function whoDoes(query: string): string | undefined {
   const [role = '', ...employer] = query.split(/ at /i);
   if (/ of /i.test(role)) return undefined;
-  const words = withoutLinks(role).toLowerCase().split(' ');
+  // "Full-stack" is "full stack".
+  const words = withoutLinks(role)
+    .toLowerCase()
+    .split(/[\s-]+/);
   const last = words.findLastIndex((word) => !isNoField(word));
   // "Full" is no field in "full time", and is one in "full stack".
   for (let from = 0; from < last; from += 1) {

@@ -649,6 +649,9 @@ describe('the catalog search (#608)', () => {
     const found = async (query: string) => ids(await search({ country: 'US', query }));
     // "Full" is no field in "full time" only.
     expect(await found('full stack development')).toEqual(['1']);
+    expect(await found('full-stack development')).toEqual(['1']);
+    expect(await found('full-time data science')).toEqual([]);
+    expect(await found('entry-level full-stack development')).toEqual([]);
     // A level or a kind of contract after the work, and an employer.
     expect(await found('software engineering intern')).toEqual(['2']);
     expect(await found('data science internship')).toEqual([]);
