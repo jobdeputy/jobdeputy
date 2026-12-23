@@ -88,19 +88,21 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     );
   });
 
-  test('Search: Also search here with its large US employers', async ({ page }) => {
+  test('Search: More places to look with its large US employers', async ({ page }) => {
     const large = page.getByRole('region', { name: 'Large US employers' });
     await showWithReadsHeld(
       page,
       async (walked) => {
         await walked
           .getByRole('navigation', { name: 'Jobs' })
-          .getByRole('link', { name: 'Search' })
+          .getByRole('link', { name: 'Find jobs' })
           .click();
         await searchShown(walked);
       },
       async () => {
-        await expect(page.getByRole('heading', { level: 2, name: 'Find jobs' })).toBeVisible();
+        await expect(
+          page.getByRole('heading', { level: 2, name: 'From a company’s careers page' }),
+        ).toBeVisible();
         // One read's time (the fake's 200 ms), and a little: the history and Matches are read,
         // and the large employers' read, which waits for Matches, is on its way. The walk's
         // other waits are over here.

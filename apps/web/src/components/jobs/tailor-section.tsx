@@ -249,7 +249,7 @@ export function TailorSection({
             {text.startingLine}
           </p>
         )}
-        {/* Said only (the score shows beside Job fit): the run seen at work here ended ready. */}
+        {/* Said only (the score shows under the fit): the run seen at work here ended ready. */}
         {!working && !failed && !startingShown && justReady && (
           <p className="m-0">
             {justReady.score === null
@@ -314,7 +314,7 @@ export function TailorSection({
           onGone={() => requestAnimationFrame(() => heading.current?.focus())}
           onSettled={() => {
             void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
-            // Matches' Résumé match column: the jobs' match is the draft's now.
+            // Matches' Résumé covers column: the jobs' match is the draft's now.
             void queries.invalidateQueries({ queryKey: matchesKey });
           }}
         />
@@ -423,7 +423,9 @@ export function RunsLeft({ job }: { job: JobSummary }) {
   return (
     <p className="m-0 text-sm text-muted-foreground">
       {left > 0
-        ? fill(text.allowance, { left: String(left), perMonth: String(allowance.perMonth) })
+        ? left === 1
+          ? text.allowanceOne
+          : fill(text.allowance, { left: String(left) })
         : fill(text.allowanceNone, {
             perMonth: String(allowance.perMonth),
             date: momentHere(allowance.nextAt),
@@ -856,8 +858,8 @@ function MoreMenu({
 }
 
 /**
- * #121: the Résumé match box, beside Job fit at the top of the pane: the newest ready version's
- * ATS match for this job (80% is ready), with the base résumé's under it. It reads the same list
+ * How much of the job the tailored résumé covers, under the fit at the top of the pane (#847): the
+ * newest ready version's ATS match for this job (80% is ready), with the base résumé's under it. It reads the same list
  * as the résumé card below (one query), which says why there is no number yet and how to get one.
  */
 export function ResumeMatch({ job }: { job: JobSummary }) {
@@ -884,6 +886,12 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
     const { used, perMonth } = list.data.allowance;
     line = used >= perMonth ? text.scoreNoRuns : text.scoreNotYet;
   } else if (!score) line = text.notIncludedShort;
+  // #847: one sentence names the box: what the résumé covers, or why there is no number.
+  let title: string = text.scoreUnread;
+  if (tailored !== null)
+    title = fill(skillsOnly ? text.scoreSkills : text.score, { score: String(tailored) });
+  else if (ready) title = text.scoreUnscored;
+  else if (list.data) title = text.scoreNotTailored;
   return (
     <section
       aria-labelledby={id}
@@ -897,23 +905,14 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
             : 'border-orange-soft bg-paper',
       )}
     >
-      {/* Ink-soft, not muted: muted text is below 4.5:1 on the green wash. */}
-      <h3 id={id} className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase">
-        {skillsOnly ? text.scoreSkillsLabel : text.scoreLabel}
+      <h3 id={id} className="m-0 text-base font-[700]">
+        {title}
       </h3>
       {list.isPending ? (
         <Skeleton kind="lines" rows={2} />
       ) : score ? (
         <>
-          <p
-            className={cn(
-              'm-0 font-display leading-none font-medium tracking-[-0.03em]',
-              tailored === null ? 'text-base' : 'text-[1.75rem]',
-            )}
-          >
-            {tailored === null ? text.scoreNone : fill(text.score, { score: String(tailored) })}
-          </p>
-          {/* #165: unscored, one line says why instead of a base score. */}
+          {/* Ink-soft, not muted: muted text is below 4.5:1 on the green wash. #165: unscored, one line says why instead of a base score. */}
           {tailored !== null && (
             <p className="m-0 text-sm text-ink-soft">
               {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
@@ -937,12 +936,7 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
           )}
         </>
       ) : (
-        <>
-          <p className="m-0 font-display text-[1.75rem] leading-none font-medium text-ink-soft">
-            <span aria-hidden="true">{text.scoreDash}</span>
-          </p>
-          <p className="m-0 text-sm text-ink-soft">{line}</p>
-        </>
+        <p className="m-0 text-sm text-ink-soft">{line}</p>
       )}
     </section>
   );

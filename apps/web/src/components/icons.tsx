@@ -112,7 +112,7 @@ export function LinkIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** #498: a magnifier: Search's Also search here (other sites' own search). */
+/** #498: a magnifier: Search's More places to look (other sites' own search). */
 export function SearchIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <LineIcon className={className}>
@@ -138,6 +138,15 @@ export function AlertIcon({ className = 'size-5' }: { className?: string }) {
     <LineIcon className={className}>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 7.5V13M12 16.5h.01" />
+    </LineIcon>
+  );
+}
+
+/** Sign out: an arrow leaving through a door. */
+export function SignOutIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5" />
     </LineIcon>
   );
 }

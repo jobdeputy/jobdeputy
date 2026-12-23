@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createClassifier, FIELD_PACKS, isCountryPlace } from '../src/classify/index.js';
 import {
   askedPlace,
+  askedPlaces,
   countryInText,
   type FilterJob,
   type FilterProfile,
   type FilterRole,
   type FilterSearch,
   filterJob,
+  isInPlace,
+  jobFilter,
   levelFit,
   OTHER_NAMES,
   payMeets,
@@ -220,7 +223,7 @@ describe('code filter: titles', () => {
     ['Software development manager', 'Software Manager'],
     ['Software development engineer', 'Business Development Engineer'],
     ['DevOps engineer', 'Software Developer'],
-    ['Cybersecurity engineer', 'Security Engineer'],
+    ['Cybersecurity architect', 'Security Architect'],
     ['Systems administrator', 'Office Admin'],
     ['Systems engineer', 'Engineering Manager, Payment System'],
     ['Systems engineer', 'Product Manager, Billing System - Engineering'],
@@ -503,6 +506,38 @@ describe('code filter: level', () => {
     ['Store manager', 'Store Manager, Grocery Co-op', ['senior'], true],
     ['Project manager', 'Construction Project Manager Co-Op (2027)', ['senior'], false],
   ] as const)('#767: for a %s, reads the level of %s for %j', (title, found, levels, kept) => {
+    expect(verdict(job(found), p([...levels], title))).toBe(
+      kept ? 'candidate title_match' : 'not_relevant seniority',
+    );
+  });
+
+  it.each([
+    ['Director of Engineering', 'Senior Director of Engineering', ['director'], true],
+    ['Director of Engineering', 'Senior Director of Engineering', ['junior'], false],
+    ['Vice President of Engineering', 'Senior Vice President, Engineering', ['executive'], true],
+    ['Technical Lead', 'Senior Technical Lead', ['lead'], true],
+    ['Engineering Manager', 'Engineering Manager II', ['manager'], true],
+    ['Engineering Manager', 'Engineering Manager Intern', ['manager'], false],
+    ['Marketing Manager', 'Associate Marketing Manager, New Grad', ['manager'], false],
+    ['Head of Engineering', 'Senior Engineer, Robot Head', ['director'], false],
+    ['Chief of Staff', 'Chief of Staff Intern', ['executive'], false],
+    ['Recruiting Manager', 'Senior Recruiting Manager, Intern Programs', ['manager'], true],
+    ['Product Manager', 'Product Manager Internship Program', ['senior'], false],
+    [
+      'Recruiting Coordinator',
+      'Recruiting Coordinator Intern, Program Operations',
+      ['senior'],
+      false,
+    ],
+    ['Software Engineer', 'Software Engineer, Intern Program', ['senior'], false],
+    ['Program Manager', 'Intern, Program Manager', ['senior'], false],
+    ['Software Engineer', 'Software Engineer Internship, Programming', ['senior'], false],
+    ['Software Engineer', 'Software Engineer, Early Career Programming', ['senior'], false],
+    ['Technical Lead', 'Technical Lead, New Grad', ['lead'], false],
+    ['Director of Engineering', 'Associate Director of Engineering', ['director'], true],
+    ['Product Manager', 'Product Manager II', ['manager'], false],
+    ['Software Engineer', 'Senior Software Engineer', ['director'], false],
+  ] as const)('#804: for a %s, reads the level of %s for %j', (title, found, levels, kept) => {
     expect(verdict(job(found), p([...levels], title))).toBe(
       kept ? 'candidate title_match' : 'not_relevant seniority',
     );
@@ -921,6 +956,203 @@ describe('code filter: a saved city (#770)', () => {
   });
 });
 
+describe('a saved area (#819)', () => {
+  const state = (place: object, city: string, region: string, asRole = false) => {
+    const locations = [{ country: 'US', ...place }];
+    const search = {
+      locations: asRole ? [{ country: 'US', city: 'Miami', region: 'FL' }] : locations,
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+    };
+    const role = {
+      roleId: 'r',
+      title: 'Data Engineer',
+      altTitles: [],
+      seniority: [],
+      exclude: [],
+      priority: 50,
+      ...(asRole ? { locations } : {}),
+    };
+    return jobFilter({ roles: [role], skills: [], search })({
+      title: 'Data Engineer',
+      locations: [{ text: `${city}, ${region}`, city, region, country: 'US' }],
+    }).state;
+  };
+  it.each([
+    [{ city: 'Bay Area', region: 'CA' }, 'San Francisco', 'CA'],
+    [{ city: 'San Francisco Bay Area' }, 'Mountain View', 'CA'],
+    [{ city: 'Greater Seattle Area' }, 'Bellevue', 'WA'],
+    [{ city: 'New York City Metropolitan Area' }, 'New York', 'NY'],
+    [{ city: 'Dallas-Fort Worth Metroplex', region: 'TX' }, 'Plano', 'TX'],
+    [{ city: 'Washington DC-Baltimore Area' }, 'Arlington', 'VA'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'DC' }, 'Baltimore', 'MD'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'MD' }, 'Arlington', 'VA'],
+    [{ city: 'LA', region: 'CA' }, 'Los Angeles', 'CA'],
+    [{ city: 'Northern Virginia', region: 'VA' }, 'Herndon', 'VA'],
+    [{ city: 'New England' }, 'Boston', 'MA'],
+    [{ city: 'Downtown Seattle', region: 'WA' }, 'Seattle', 'WA'],
+  ])('%j keeps a job in %s, %s', (place, city, region) => {
+    expect(state(place, city, region)).toBe('candidate');
+    expect(state(place, city, region, true)).toBe('candidate');
+  });
+  it.each([
+    [{ city: 'Bay Area', region: 'CA' }, 'Los Angeles', 'CA'],
+    [{ city: 'Greater Seattle', region: 'WA' }, 'Spokane', 'WA'],
+    [{ city: 'Seattle', region: 'WA' }, 'Bellevue', 'WA'],
+    [{ city: 'Washington DC-Baltimore Area' }, 'Seattle', 'WA'],
+    [{ city: 'Washington DC-Baltimore Area', region: 'WA' }, 'Baltimore', 'MD'],
+  ])('%j drops a job in %s, %s', (place, city, region) => {
+    expect(state(place, city, region)).toBe('not_relevant');
+    expect(state(place, city, region, true)).toBe('not_relevant');
+  });
+});
+
+describe('askedPlaces (#811)', () => {
+  const finds = (text: string, city: string, region: string) =>
+    askedPlaces(text, 'US').some((place) =>
+      isInPlace({ text: `${city}, ${region}`, city, region, country: 'US' }, place),
+    );
+  it.each([
+    ['SF', 'San Francisco', 'CA'],
+    ['SF, CA', 'San Francisco', 'CA'],
+    ['Bay Area', 'San Francisco', 'CA'],
+    ['the Bay Area', 'Mountain View', 'CA'],
+    ['San Francisco Bay Area, CA', 'Oakland', 'CA'],
+    ['Silicon Valley', 'Sunnyvale', 'CA'],
+    ['Greater Seattle', 'Bellevue', 'WA'],
+    ['Seattle metro area', 'Seattle', 'WA'],
+    ['near Seattle, WA', 'Redmond', 'WA'],
+    ['in Seattle', 'Seattle', 'WA'],
+    ['DFW', 'Plano', 'TX'],
+    ['Dallas-Fort Worth area', 'Fort Worth', 'TX'],
+    ['RTP', 'Durham', 'NC'],
+    ['Greater New York', 'New York', 'NY'],
+    ['Atlanta metro', 'Atlanta', 'GA'],
+    ['in Texas', 'Austin', 'TX'],
+    ['Seattle, WA area', 'Bellevue', 'WA'],
+    ['Boston, MA metro area', 'Cambridge', 'MA'],
+    ['SF, CA area', 'San Francisco', 'CA'],
+    ['LA area', 'Los Angeles', 'CA'],
+    ['Greater LA', 'Los Angeles', 'CA'],
+    ['NY metro', 'New York', 'NY'],
+    ['near LA', 'Los Angeles', 'CA'],
+    ['near SF', 'Oakland', 'CA'],
+    ['in TX', 'Austin', 'TX'],
+    ['in LA', 'New Orleans', 'LA'],
+    ['LA, CA', 'Los Angeles', 'CA'],
+    ['LA area, CA', 'Los Angeles', 'CA'],
+    ['Greater LA, CA', 'Los Angeles', 'CA'],
+    ['LA, CA area', 'Los Angeles', 'CA'],
+    ['NY metro, NY', 'New York', 'NY'],
+    ['near ME', 'Portland', 'ME'],
+    ['in LA, CA', 'Los Angeles', 'CA'],
+    ['in NY, NY', 'New York', 'NY'],
+    ['Seattle, Washington area', 'Bellevue', 'WA'],
+    ['Boston, Massachusetts metro area', 'Cambridge', 'MA'],
+    ['Austin, Texas area', 'Austin', 'TX'],
+    ['Downtown Seattle', 'Seattle', 'WA'],
+    ['downtown Austin, TX', 'Austin', 'TX'],
+    ['in downtown LA, CA', 'Los Angeles', 'CA'],
+    ['downtown LA', 'Los Angeles', 'CA'],
+    ['Northern Virginia', 'Herndon', 'VA'],
+    ['NoVA', 'Reston', 'VA'],
+    ['DMV', 'Washington', 'DC'],
+    ['DMV area', 'Bethesda', 'MD'],
+    ['DC area', 'Arlington', 'VA'],
+    ['Washington DC area', 'McLean', 'VA'],
+    ['Washington, DC area', 'Bethesda', 'MD'],
+    ['Greater Washington, DC', 'Arlington', 'VA'],
+    ['near Washington, D.C.', 'Reston', 'VA'],
+    ['Washington D.C. area', 'Arlington', 'VA'],
+    ['D.C. area', 'Bethesda', 'MD'],
+    ['LA, CA area', 'Long Beach', 'CA'],
+    ['Greater LA', 'Long Beach', 'CA'],
+    ['Greater Los Angeles', 'El Segundo', 'CA'],
+    ['Orange County, CA', 'Irvine', 'CA'],
+    ['SoCal', 'San Diego', 'CA'],
+    ['Southern California', 'Torrance', 'CA'],
+    ['Northern California', 'Sacramento', 'CA'],
+    ['South Bay', 'San Jose', 'CA'],
+    ['the East Bay', 'Oakland', 'CA'],
+    ['South Florida', 'Fort Lauderdale', 'FL'],
+    ['Tampa Bay', 'St. Petersburg', 'FL'],
+    ['New England', 'Hartford', 'CT'],
+    ['the Pacific Northwest', 'Portland', 'OR'],
+    ['PNW', 'Seattle', 'WA'],
+    ['West Coast', 'Los Angeles', 'CA'],
+    ['the Midwest', 'Columbus', 'OH'],
+    ['East Coast', 'Atlanta', 'GA'],
+  ])('"%s" finds a job in %s, %s', (text, city, region) => {
+    expect(finds(text, city, region)).toBe(true);
+  });
+
+  it.each([
+    ['Seattle', 'Bellevue', 'WA'],
+    ['in Seattle', 'Bellevue', 'WA'],
+    ['San Francisco', 'Oakland', 'CA'],
+    ['Bay Area', 'Newark', 'NJ'],
+    ['Bay Area', 'Dublin', 'OH'],
+    ['DFW', 'Arlington', 'VA'],
+    ['Silicon Valley', 'San Francisco', 'CA'],
+    ['Seattle area, OR', 'Seattle', 'WA'],
+    ['LA', 'Los Angeles', 'CA'],
+    ['near LA', 'New Orleans', 'LA'],
+    ['NY metro', 'Buffalo', 'NY'],
+    ['NY metro, NY', 'Buffalo', 'NY'],
+    ['near me', 'Portland', 'ME'],
+    ['around me', 'Portland', 'ME'],
+    ['Near Me', 'Portland', 'ME'],
+    ['Downtown Seattle', 'Bellevue', 'WA'],
+    ['downtown LA', 'New Orleans', 'LA'],
+    ['Central Texas', 'Dallas', 'TX'],
+    ['Northern Virginia', 'Richmond', 'VA'],
+    ['DMV', 'Baltimore', 'MD'],
+    ['Orange County, FL', 'Irvine', 'CA'],
+    ['Los Angeles', 'Long Beach', 'CA'],
+    ['LA, CA', 'Long Beach', 'CA'],
+    ['in LA, CA', 'Pasadena', 'CA'],
+    ['Washington area, WA', 'Arlington', 'VA'],
+    ['Washington, DC', 'Arlington', 'VA'],
+    ['SoCal', 'San Francisco', 'CA'],
+    ['South Florida', 'Tampa', 'FL'],
+    ['Pacific Northwest', 'Boise', 'ID'],
+    ['West Coast', 'Las Vegas', 'NV'],
+  ])('"%s" finds no job in %s, %s', (text, city, region) => {
+    expect(finds(text, city, region)).toBe(false);
+  });
+
+  it('reads no street of an office as a city (#831)', () => {
+    const inPlace = (place: string, text: string, region: string, city?: string) =>
+      askedPlaces(place, 'US').some((one) =>
+        isInPlace({ text, region, country: 'US', ...(city ? { city } : {}) }, one),
+      );
+    const office = 'San Francisco Office (Fremont St)';
+    expect(inPlace('East Bay', office, 'California', 'San Francisco')).toBe(false);
+    expect(inPlace('San Francisco', office, 'California', 'San Francisco')).toBe(true);
+    // The bracket names the city.
+    expect(inPlace('East Bay', 'Bay Area Office (Fremont)', 'California', 'Bay Area')).toBe(true);
+    expect(inPlace('East Bay', 'HQ (Oakland, 100 Main St)', 'California', 'HQ')).toBe(true);
+    expect(inPlace('Boston', 'Main Office (Boston High St)', 'Massachusetts')).toBe(true);
+  });
+
+  it('reads any other place as `askedPlace` does, and US areas only in the US', () => {
+    for (const text of ['Seattle, WA', 'Texas', 'NYC', 'Austin TX', 'USA'])
+      expect(askedPlaces(text, 'US')).toEqual([askedPlace(text, 'US')]);
+    expect(askedPlaces('SF', 'GB')).toEqual([askedPlace('SF', 'GB')]);
+    expect(askedPlaces('Greater London', 'GB')).toContainEqual({ country: 'GB', city: 'London' });
+    // #833
+    for (const part of [
+      'Central London',
+      'City of London',
+      'the City of London',
+      'East London, UK',
+    ])
+      expect(askedPlaces(part, 'GB'), part).toContainEqual({ country: 'GB', city: 'London' });
+  });
+});
+
 describe('askedPlace (#772)', () => {
   it.each([
     ['Seattle, WA, USA', { city: 'Seattle', region: 'WA' }],
@@ -1048,6 +1280,32 @@ describe('code filter: a saved region (#619)', () => {
   });
 });
 
+describe('a hyphen in a word to leave out (#807)', () => {
+  it.each([
+    ['part-time', 'Behavior Technician, Part Time', true],
+    ['part-time', 'Part-Time Behavior Technician', true],
+    ['part time', 'Part-Time Behavior Technician', true],
+    ['on-site', 'DevOps Engineer (100% Onsite)', true],
+    ['on-site', 'DevOps Engineer (On Site)', true],
+    ['co-op', 'Software Engineer Co-op', true],
+    ['senior part-time nurse', 'Senior Part-Time Nurse', true],
+    ['senior part-time nurse', 'Senior Part Time Nurse', true],
+    ['non-profit part-time', 'Non-Profit Part-Time Coordinator', true],
+    ['part-time', 'Engineer, Real Time Parts', false],
+    ['on-site', 'Site Reliability Engineer', false],
+  ])('leaving out %j hides %j: %s', (word, title, hidden) => {
+    const p = profile({ roles: [], search: search({ excludeKeywords: [word] }) });
+    expect(filterJob(job(title), p).state).toBe(hidden ? 'not_relevant' : 'candidate');
+  });
+
+  it('reads a role’s own words to leave out the same way, and names the word as saved', () => {
+    const p = profile({ roles: [role({ exclude: ['Part-Time'] })] });
+    expect(verdict(job('Backend Engineer, Part Time'), p)).toBe(
+      'not_relevant excluded_word:part-time',
+    );
+  });
+});
+
 describe('a role’s other names (#794)', () => {
   const asked = (title: string, over: Partial<FilterRole> = {}) =>
     profile({ roles: [role({ title, ...over })] });
@@ -1061,10 +1319,203 @@ describe('a role’s other names (#794)', () => {
     ['QA Engineer', 'SDET', true],
     ['UX Designer', 'Senior Product Designer', true],
     ['Data Analyst', 'BI Analyst', true],
+    ['UX/UI Designer', 'Product Designer', true],
+    ['Cyber Security Engineer', 'Application Security Engineer', true],
+    ['Security Engineer', 'Cybersecurity Engineer', true],
+    ['Cybersecurity Analyst', 'Security Analyst', true],
+    ['SOC Analyst', 'Security Analyst', true],
+    ['AI/ML Engineer', 'Senior Machine Learning Engineer', true],
+    ['ML/AI Engineer', 'AI Engineer', true],
+    ['Machine Learning Engineer', 'AI Engineer', false],
+    ['Data Science', 'Data Scientist', true],
+    ['Data Science Manager', 'Data Scientist', false],
+    ['Product Management', 'Product Manager', true],
+    ['Program Management', 'Technical Program Manager', true],
+    // #843
+    ['Software Development', 'Senior Software Engineer', true],
+    ['Senior Software Development', 'Senior Software Engineer', true],
+    ['Software Development Manager', 'Software Engineer', false],
+    ['Business Development', 'Software Developer', false],
+    ['Full-Stack Development', 'Full Stack Engineer', true],
+    ['Front End Development', 'Frontend Engineer', true],
+    ['Backend Development', 'Back-end Developer', true],
+    ['Web Development', 'Web Developer', true],
+    ['Mobile Development', 'iOS Engineer', true],
+    ['UX Design', 'Senior Product Designer', true],
+    ['UI/UX Design', 'UX Designer', true],
+    ['Product Design', 'Product Designer', true],
+    ['Project Management', 'IT Project Manager', true],
+    ['Risk Management', 'Project Manager', false],
+    ['Data Analysis', 'Data Analyst', true],
+    ['Business Analysis', 'Business Analyst', true],
+    ['System Administration', 'Systems Administrator', true],
+    ['Systems Administration', 'System Administrator', true],
+    ['Database Administration', 'Database Administrator', true],
+    ['Network Administration', 'Network Administrator', true],
+    // #860
+    ['Help Desk Technician', 'IT Support Specialist II', true],
+    ['IT Support Specialist', 'Helpdesk Technician', true],
+    ['Helpdesk Technician', 'IT Support Specialist', true],
+    ['IT Helpdesk Technician', 'IT Support Specialist', true],
+    ['Business Intelligence Developer', 'BI Analyst', true],
+    ['Service Desk Analyst', 'IT Support Technician', true],
+    ['Desktop Support', 'IT Support Engineer', true],
+    ['Desktop Support Technician', 'Help Desk Analyst', true],
+    ['Help Desk Technician', 'Network Technician', false],
+    ['IT Support Engineer', 'Customer Support Engineer', false],
+    ['QA Tester', 'Senior QA Engineer', true],
+    ['QA Analyst', 'QA Engineer', true],
+    ['Software Tester', 'QA Engineer', true],
+    ['QA Tester', 'Software Engineer, Test Platforms', false],
+    ['Manual Tester', 'QA Tester', true],
+    ['Manual Tester', 'Test Automation Engineer', false],
+    ['Automation Tester', 'Test Automation Engineer', true],
+    ['QA Automation Engineer', 'Senior Test Automation Engineer', true],
+    ['Information Security Analyst', 'Security Analyst', true],
+    ['Penetration Tester', 'Offensive Security Engineer', true],
+    ['Pentester', 'Offensive Security Engineer', true],
+    ['Front End Web Developer', 'Senior Frontend Engineer', true],
+    ['BI Developer', 'Business Intelligence Analyst', true],
+    ['Power BI Developer', 'BI Engineer', true],
+    // #867
+    ['Program Manager', 'Programme Manager', true],
+    ['Programme Manager', 'Senior Technical Program Manager', true],
+    ['Programme Management', 'Program Manager', true],
+    ['Programme Manager', 'Project Manager', false],
+    ['Data Center Technician', 'Data Centre Technician', true],
+    ['Data Centre Engineer', 'Data Center Engineer', true],
+    ['Data Modeler', 'Senior Data Modeller', true],
+    ['Data Modeller', 'Data Modeler', true],
+    ['Optimization Scientist', 'Optimisation Scientist', true],
+    ['Service Desk Analyst', 'Service Desk Engineer', true],
+    ['Computer Engineer', 'Software Engineer', false],
     ['DevOps Engineer', 'Platform Engineer', false],
     ['AWS DevOps Engineer', 'Site Reliability Engineer', false],
   ])('%j finds %j: %s', (title, posted, found) => {
     expect(filterJob(job(posted), asked(title)).state).toBe(found ? 'candidate' : 'not_relevant');
+  });
+
+  it('reads the grade after another name of the role (#860)', () => {
+    const senior = asked('IT Support Specialist', { seniority: ['senior'] });
+    for (const title of [
+      'IT Support Technician I',
+      'Desktop Support Technician I',
+      'Desktop Support Analyst I',
+    ])
+      expect(filterJob(job(title), senior).reasons, title).toEqual(['seniority']);
+    expect(filterJob(job('Senior Desktop Support Technician'), senior).state).toBe('candidate');
+  });
+
+  it('finds a role as employers write it (#829)', () => {
+    for (const [title, posted] of [
+      ['Dot Net Developer', 'Senior .NET Developer'],
+      ['Dotnet Developer', '.NET Developer'],
+      ['Pentester', 'Penetration Tester'],
+      ['DevRel', 'Developer Relations'],
+      ['Database Admin', 'SQL Database Administrator'],
+      ['Database Admins', 'Database Administrator'],
+      ['Network Administrator', 'Network Admin'],
+    ] as const) {
+      const found = filterJob(job(posted), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    expect(filterJob(job('Network Engineer'), asked('Network Admin')).state).toBe('not_relevant');
+    expect(filterJob(job('Database Administrator'), asked('Admin Assistant')).state).toBe(
+      'not_relevant',
+    );
+    for (const title of ['Admin', 'Senior Admin', 'Admins'])
+      expect(filterJob(job('Database Administrator'), asked(title)).state, title).toBe(
+        'not_relevant',
+      );
+    // An excluded "admin" hides no administrator.
+    expect(
+      filterJob(job('Database Administrator'), {
+        ...asked('Database Admin'),
+        roles: asked('Database Admin').roles.map((r) => ({ ...r, exclude: ['admin'] })),
+      }).state,
+    ).toBe('candidate');
+  });
+
+  it('keeps for "Nurses" what it keeps for "Nurse" (#825)', () => {
+    for (const [title, posted] of [
+      ['Registered Nurses', 'Registered Nurse'],
+      ['Solutions Architects', 'Solution Architect, Retail'],
+      ['Account Executives', 'Account Executive'],
+      ['Registered Nurses jobs', 'Registered Nurse'],
+      ['Sales representatives', 'Sales Representative'],
+      ['QA Testers', 'QA Tester'],
+      ['Registered Nurses', 'Registered Nurses, Night Shift'],
+    ] as const) {
+      const found = filterJob(job(posted), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    for (const [title, posted] of [
+      ['Sales Operations', 'Sales Operation Clerk'],
+      ['Team Leads', 'Team Member'],
+      ['Registered Nurses', 'Nurse Recruiter'],
+    ] as const)
+      expect(filterJob(job(posted), asked(title)).state, title).toBe('not_relevant');
+    // What the person leaves out is read as they wrote it.
+    expect(
+      filterJob(job('Data Recruiter'), {
+        ...asked('Data Recruiter'),
+        roles: asked('Data Recruiter').roles.map((r) => ({ ...r, exclude: ['recruiters'] })),
+      }).state,
+    ).toBe('candidate');
+  });
+
+  it('reads "jobs" or "roles" at the end of a saved role as no part of it (#821)', () => {
+    for (const title of [
+      'Data Engineer jobs',
+      'Data Engineer Roles',
+      'data engineer job openings',
+    ]) {
+      const found = filterJob(job('Data Engineer'), asked(title));
+      expect(found.state, title).toBe('candidate');
+      expect(found.wordsOnly, title).toBeUndefined();
+    }
+    expect(filterJob(job('Agile Coach'), asked('Job Coach')).state).toBe('not_relevant');
+    expect(filterJob(job('Job Coach'), asked('Job Coach')).state).toBe('candidate');
+    // No job is named: not every job at that level, or of that kind.
+    for (const words of [
+      'Senior',
+      'Entry-level',
+      'Mid level',
+      'Lead',
+      'Graduate',
+      'Intern',
+      'Director',
+      'VP',
+      'Early career',
+      'Co-op',
+      'Remote',
+      'Work from home',
+      'Part-time',
+      'Full time',
+      'Remote contract',
+      'New grad',
+      'Summer',
+    ])
+      expect(filterJob(job(`Accountant, ${words}`), asked(`${words} jobs`)).state, words).toBe(
+        'not_relevant',
+      );
+    expect(filterJob(job('Hospice Nurse'), asked('Nurse jobs')).state).toBe('candidate');
+    expect(filterJob(job('Product Manager'), asked('Product Manager roles')).state).toBe(
+      'candidate',
+    );
+    expect(filterJob(job('Data Engineer'), asked('Remote data engineer jobs')).state).toBe(
+      filterJob(job('Data Engineer'), asked('Remote data engineer')).state,
+    );
+    // The level at its end is still read.
+    const fit = (title: string, posted: string) =>
+      levelFit(asked(title))(job(posted), filterJob(job(posted), asked(title)));
+    for (const posted of ['Software Engineer II', 'Senior Software Engineer'])
+      expect(fit('Software Engineer 2 jobs', posted), posted).toBe(
+        fit('Software Engineer 2', posted),
+      );
+    expect(fit('Software Engineer 2 jobs', 'Senior Software Engineer')).not.toBe('asked');
   });
 
   it('puts a job with the role’s own name first', () => {
@@ -1084,8 +1535,11 @@ describe('a role’s other names (#794)', () => {
       const { field, family } = classify({ title });
       return `${field} ${family}`;
     };
-    for (const [title, others] of OTHER_NAMES)
+    for (const [title, others] of OTHER_NAMES) {
+      // A title of no known family has every launched file read (`poolParts`): none is missed.
+      if (at(title) === 'unclassified undefined') continue;
       expect(others.map(at), title).toEqual(others.map(() => at(title)));
+    }
   });
 });
 

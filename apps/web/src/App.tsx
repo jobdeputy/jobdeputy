@@ -25,7 +25,11 @@ import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
 import { BotPage } from '@/components/public/bot-page.tsx';
 import { CreditsPage } from '@/components/public/credits-page.tsx';
-import { ClaudeGuidePage } from '@/components/public/guide-page.tsx';
+import {
+  ClaudeGuidePage,
+  CodingAppsGuidePage,
+  GuidePage,
+} from '@/components/public/guide-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { pageHead } from '@/components/public/page-head.ts';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
@@ -35,6 +39,8 @@ import {
   BOT_PATH,
   CREDITS_PATH,
   GUIDE_CLAUDE_PATH,
+  GUIDE_CODING_APPS_PATH,
+  GUIDE_TAILORING_PATH,
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
@@ -269,7 +275,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // The app's pages, once the profile and their code are read and the set-up is done.
   const pages = !settingUp && profile.data !== undefined && code.data !== undefined;
   // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
-  // quiet header and no footer, so the app's full footer never flashes before the set-up. Nor the
+  // quiet header and no footer, so the app's own never flashes before the set-up. Nor the
   // set-up's own footer before its code: its Help opens there.
   const opening =
     !consent && (profile.data === undefined || (settingUp && code.data === undefined));
@@ -547,6 +553,10 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <CreditsPage key="credits" />
     ) : page === GUIDE_CLAUDE_PATH ? (
       <ClaudeGuidePage key="guide-claude" />
+    ) : page === GUIDE_CODING_APPS_PATH ? (
+      <CodingAppsGuidePage key="guide-coding-apps" />
+    ) : page === GUIDE_TAILORING_PATH ? (
+      <GuidePage key="guide-tailoring" guide={copy.guides.tailoring} />
     ) : (
       <HelpPage key="help" />
     );

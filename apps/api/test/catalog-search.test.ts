@@ -351,8 +351,57 @@ describe('the catalog search (#608)', () => {
     if (both.roles[0]) both.roles[0].priority = 90;
     const { jobs } = await search({ country: 'US', wanted: both });
     expect(jobs.map((job) => job.jobUrl.split('/').pop())).toEqual(['2', '3', '1']);
-    // Words of their own: the newest first, as before.
-    expect(await ids('data engineer')).toEqual(['2', '3', '1']);
+    // Words of their own: side by side first (#817), then the newest.
+    expect(await ids('data engineer')).toEqual(['1', '2', '3']);
+  });
+
+  it('puts titles with the words side by side first, in either wording (#817)', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Network Engineer, Data Center', ...at(20) }),
+          line('2', { title: 'Data Engineer', ...at(11) }),
+          line('3', { title: 'Data Developer II', ...at(12) }),
+          line('4', { title: 'Accountant', companyName: 'Data Engineer Co', ...at(21) }),
+          line('5', { title: 'Sr. Data Engineering Lead', ...at(10) }),
+          line('6', { title: 'Engineer, Data', ...at(13) }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('data engineer')).toEqual(['3', '2', '5', '1', '6', '4']);
+    expect(await found('data engineer jobs')).toEqual(['3', '2', '5', '1', '6', '4']);
+    // Pages hold the same order.
+    const { jobs } = await search({ country: 'US', query: 'data engineer', offset: 2, limit: 2 });
+    expect(ids({ jobs })).toEqual(['5', '1']);
+  });
+
+  it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Registered Nurse', ...at(10) }),
+          line('2', { title: 'Hospice RN', ...at(12) }),
+          line('3', { title: 'Sysadmin', ...at(10) }),
+          line('4', { title: 'Systems Administrator', ...at(12) }),
+          line('5', { title: 'Nurse, Registered', ...at(20) }),
+          line('6', { title: 'VP, Engineering Operations', ...at(10) }),
+          line('7', { title: 'Vice President of Engineering', ...at(12) }),
+          line('8', { title: 'Director of Engineering', ...at(12) }),
+          line('9', { title: 'Director, Engineering Programs', ...at(10) }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('registered nurse')).toEqual(['2', '1', '5']);
+    for (const query of ['sysadmin', 'systems administrator', 'sysadmin jobs'])
+      expect(await found(query), query).toEqual(['4', '3']);
+    for (const query of ['vp engineering', 'vp of engineering'])
+      expect(await found(query), query).toEqual(['7', '6']);
+    for (const query of ['director engineering', 'director of engineering'])
+      expect(await found(query), query).toEqual(['8', '9']);
   });
 
   it('finds a job by the other spelling of its title', async () => {
@@ -381,6 +430,9 @@ describe('the catalog search (#608)', () => {
     for (const query of ['system administrator', 'sysadmin', 'sys admin'])
       expect(await ids(query)).toEqual(expect.arrayContaining(['1', '2', '3', '4']));
     expect(await ids('sysadmin')).toEqual(['1', '2', '3', '4']);
+    // "jobs" at the end asks for nothing more, in this spelling too (#809).
+    for (const query of ['sysadmin jobs', 'sysadmin job openings', 'Sysadmin roles '])
+      expect(await ids(query), query).toEqual(['1', '2', '3', '4']);
     expect(await ids('cybersecurity')).toEqual(['12', '5', '6']);
     expect(await ids('cisco systems cybersecurity')).toEqual(['12']);
     for (const query of ['cybersecurity engineer', 'cyber security engineer'])
@@ -401,6 +453,412 @@ describe('the catalog search (#608)', () => {
       '3',
       '4',
     ]);
+  });
+
+  it('finds a job by a phrase, and by the short form of its words (#813)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', companyName: 'Databricks' }),
+          line('2', { title: 'Vice President, Engineering' }),
+          line('3', { title: 'VP of Engineering' }),
+          line('4', { title: 'UX Designer' }),
+          line('5', { title: 'Information Security Analyst' }),
+          line('6', { title: 'AppSec Lead' }),
+          line('7', { title: 'MLOps Lead' }),
+          line('8', { title: 'Machine Learning Ops Developer' }),
+          line('9', { title: 'User Interface/Experience Developer' }),
+          line('10', { title: 'Network Technician', companyName: 'AT&T' }),
+          line('11', { title: 'Network Technician', companyName: 'T-Mobile' }),
+          line('12', { title: 'Network Technician', companyName: 'Infosec Global' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of [
+      'engineer at databricks',
+      'a software engineer at Databricks',
+      'jobs at databricks',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    for (const query of ['vp engineering', 'vp of engineering', 'vice president of engineering'])
+      expect(await found(query), query).toEqual(['2', '3']);
+    expect(await found('user experience designer')).toEqual(['4']);
+    expect(await found('infosec analyst')).toEqual(['5']);
+    expect(await found('application security lead')).toEqual(['6']);
+    expect(await found('ml ops lead')).toEqual(['7']);
+    expect(await found('mlops engineer')).toEqual(['8']);
+    expect(await found('ml ops engineer')).toEqual(['8']);
+    expect(await found('user experience engineer')).toEqual(['9']);
+    for (const query of [
+      'engineer jobs at Databricks?',
+      '(jobs at Databricks)',
+      'Databricks - jobs!',
+      'databricks,jobs',
+      'databricks jobs/roles',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    expect(await found('technician at AT&T')).toEqual(['10']);
+    expect(await found('technician at Infosec Global')).toEqual(['12']);
+    for (const query of [
+      'job openings at Databricks',
+      'software engineer job openings at Databricks',
+    ])
+      expect(await found(query), query).toEqual(['1']);
+    for (const query of ['for', 'jobs for', 'the']) expect(await found(query), query).toEqual([]);
+  });
+
+  it('finds the jobs of an area by its name (#811)', async () => {
+    const at = (id: string, city: string, region: string) =>
+      line(id, { locations: [{ text: `${city}, ${region}`, city, region, country: 'US' }] });
+    const { search } = searcher(
+      published({
+        software: [
+          at('1', 'San Francisco', 'CA'),
+          at('2', 'Palo Alto', 'CA'),
+          at('3', 'Bellevue', 'WA'),
+          at('4', 'Seattle', 'WA'),
+          line('5', { locations: [{ text: 'SF Bay Area', region: 'CA', country: 'US' }] }),
+        ],
+      }),
+    );
+    const found = async (place: string) => ids(await search({ country: 'US', place })).sort();
+    expect(await found('Bay Area')).toEqual(['1', '2', '5']);
+    expect(await found('SF')).toEqual(['1', '5']);
+    expect(await found('Greater Seattle')).toEqual(['3', '4']);
+    expect(await found('Seattle')).toEqual(['4']);
+  });
+
+  it('finds a job by its words written another way (#809)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', postedAt: '2026-12-05T00:00:00Z' }),
+          line('2', { title: 'Software Developer', postedAt: '2026-12-01T00:00:00Z' }),
+          line('3', { title: 'Frontend Engineer' }),
+          line('4', { title: 'Front-End Developer' }),
+          line('5', { title: 'Back End Engineer' }),
+          line('6', { title: 'C++ Programmer' }),
+          line('7', { title: 'QA Analyst' }),
+          line('8', { title: 'Product Manager' }),
+          line('9', { title: 'Data Analyst, Developer Relations' }),
+          line('10', { title: 'Analyst, Systematic Trading' }),
+        ],
+        cloud: [line('11', { title: 'DevOps Lead', family: 'cloud' })],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // Either wording is the role: the newest first (#817).
+    expect(await found('software developer')).toEqual(['1', '2']);
+    for (const query of [
+      'software engineers',
+      'software engineer jobs',
+      'software developer roles',
+    ])
+      expect((await found(query)).sort(), query).toEqual(['1', '2']);
+    for (const query of ['front end', 'frontend', 'front-end developers', 'frontend engineer'])
+      expect((await found(query)).sort(), query).toEqual(['3', '4']);
+    expect(await found('backend engineer')).toEqual(['5']);
+    expect(await found('cpp')).toEqual(['6']);
+    expect(await found('quality assurance')).toEqual(['7']);
+    expect(await found('product managers')).toEqual(['8']);
+    for (const query of ['dev ops', 'dev-ops', 'devops jobs'])
+      expect(await found(query), query).toEqual(['11']);
+    // One word stays what it says, and a plural finds no longer word.
+    for (const query of ['developer', 'developers'])
+      expect((await found(query)).sort(), query).toEqual(['2', '4', '9']);
+    expect((await found('engineer')).sort()).toEqual(['1', '3', '5']);
+    expect(await found('systems analyst')).toEqual([]);
+    expect(await found('jobs')).toEqual([]);
+    expect(
+      ids(
+        await search({
+          country: 'US',
+          query: 'software engineers',
+          wanted: wants({ excludeKeywords: ['developer relations', 'software'] }),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('finds the same jobs for "architects" as for "architect" (#823)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Solutions Architect' }),
+          line('2', { title: 'Solution Architect, Retail' }),
+          line('3', { title: 'Cybersecurity Engineer' }),
+          line('4', { title: 'Security Engineering Manager' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of [
+      'solutions architect',
+      'Solutions Architects',
+      'solutions architects jobs',
+    ])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['security engineer', 'security engineers'])
+      expect(await found(query), query).toEqual(['3', '4']);
+  });
+
+  it('finds who does the work by the name of the work (#840)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer' }),
+          line('2', { title: 'Director, Software Engineering' }),
+          line('3', { title: 'Data Scientist' }),
+          line('4', { title: 'Head of Data Science' }),
+          line('5', { title: 'Senior Product Manager' }),
+          line('6', { title: 'Product Management Intern' }),
+          line('7', { title: 'Risk Manager' }),
+          line('8', { title: 'Systems Administrator' }),
+          line('9', { title: 'Software Development Manager' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // The titles with the words asked for come first.
+    expect(await found('software engineering')).toEqual(['2', '1']);
+    expect(await found('Data Science jobs')).toEqual(['4', '3']);
+    expect(await found('product management')).toEqual(['6', '5']);
+    expect(await found('senior product management')).toEqual(['5']);
+    expect((await found('software development')).sort()).toEqual(['1', '2', '9']);
+    expect(await found('system administration')).toEqual(['8']);
+    for (const query of ['risk management', 'head of software engineering'])
+      expect(await found(query), query).toEqual([]);
+  });
+
+  it('reads who does the work as a search of its own (#840)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Full Stack Developer' }),
+          line('2', { title: 'Software Engineer Intern' }),
+          line('3', { title: 'Data Engineer', firstSeenAt: '2026-01-01T00:00:00.000Z' }),
+          line('4', { title: 'Network Engineer, Data Center' }),
+          line('5', { title: 'System Administrator' }),
+          line('6', { title: 'Data Scientist', companyName: 'Databricks' }),
+          line('7', { title: 'Data Scientist', companyName: 'Acme' }),
+          line('8', { title: 'Software Engineering Manager' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // "Full" is no field in "full time" only.
+    expect(await found('full stack development')).toEqual(['1']);
+    expect(await found('full-stack development')).toEqual(['1']);
+    expect(await found('full-time data science')).toEqual([]);
+    expect(await found('entry-level full-stack development')).toEqual([]);
+    // A level or a kind of contract after the work, and an employer.
+    expect(await found('software engineering intern')).toEqual(['2']);
+    expect(await found('data science internship')).toEqual([]);
+    expect(await found('data science at Databricks')).toEqual(['6']);
+    // The words side by side come first, though the other is newer.
+    expect(await found('data engineering')).toEqual(['3', '4']);
+    // In every spelling: the filter reads "system" as "systems".
+    expect(await found('systems administration')).toEqual(['5']);
+    // More is asked for than the work.
+    expect(await found('software engineering manager')).toEqual(['8']);
+  });
+
+  it('finds British and American spellings by either (#867)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Technical Programme Manager' }),
+          line('2', { title: 'Technical Program Manager' }),
+          line('3', { title: 'Data Centre Technician' }),
+          line('4', { title: 'Data Center Technician' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of ['programme manager', 'program manager', 'technical programme managers'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['data centre technician', 'data center'])
+      expect(await found(query), query).toEqual(['3', '4']);
+  });
+
+  it('finds a role posted under another name (#864)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Help Desk Technician' }),
+          line('2', { title: 'IT Support Specialist' }),
+          line('3', { title: 'Senior IT Support Engineer' }),
+          line('4', { title: 'Network Technician' }),
+          line('5', { title: 'Product Designer' }),
+          line('6', { title: 'UX Designer' }),
+          line('7', { title: 'AI Engineer' }),
+          line('8', { title: 'Offensive Security Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string, excludeKeywords: string[] = []) =>
+      ids(
+        await search({
+          country: 'US',
+          query,
+          wanted: {
+            roles: [],
+            skills: [],
+            search: {
+              locations: [],
+              workplace: [],
+              employmentTypes: [],
+              seniority: [],
+              excludeKeywords,
+            },
+          },
+        }),
+      );
+    // The title with the words asked for comes first.
+    for (const query of [
+      'help desk technician',
+      'Helpdesk Technicians',
+      'help desk technician jobs',
+    ])
+      expect(await found(query), query).toEqual(['1', '2', '3']);
+    expect(await found('senior help desk technician')).toEqual(['3']);
+    expect(await found('help desk technician', ['engineer'])).toEqual(['1', '2']);
+    expect(await found('UX designer')).toEqual(['6', '5']);
+    expect(await found('AI/ML engineer')).toEqual(['7']);
+    expect(await found('pentester')).toEqual(['8']);
+    // More than the role is asked for, or no such role.
+    expect(await found('help desk technician Boeing')).toEqual([]);
+    expect(await found('network technician')).toEqual(['4']);
+  });
+
+  it('finds an employer however its name is typed (#835)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', companyName: 'CoreWeave' }),
+          line('2', { title: 'Product Manager', companyName: 'CoreWeave' }),
+          line('3', { title: 'Data Engineer', companyName: 'Oscar Health' }),
+          line('4', { title: 'Core Engineer, Weave', companyName: 'Acme' }),
+          line('5', { title: 'Head of Data', companyName: 'OpenAI' }),
+          line('6', { title: 'Software Engineer', companyName: 'Oscar' }),
+          line('7', { title: 'Data Analyst', companyName: 'DoorDash USA' }),
+          line('8', { title: 'Software Engineer', companyName: 'Check Point Software' }),
+          line('9', { title: 'Sales Engineer', companyName: 'Check Point Software' }),
+          line('10', { title: 'PLC Technician', companyName: 'Acme' }),
+          line('11', { title: 'Platform Engineer', companyName: 'AST SpaceMobile' }),
+          line('12', { title: 'Data Analyst', companyName: 'The Home Depot' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    expect(await found('core weave')).toEqual(['1', '2', '4']);
+    for (const query of ['CoreWeave', 'coreweave careers', 'CoreWeave Inc', 'CoreWeave, Inc.'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['software developer at Core Weave', 'Core Weave software engineers'])
+      expect(await found(query), query).toEqual(['1']);
+    expect(await found('oscarhealth')).toEqual(['3']);
+    // "Core Engineer, Weave" has all three words itself.
+    expect(await found('Core Weave developer')).toEqual(['1', '4']);
+    for (const query of ['AST Space Mobile', 'platform engineer at AST Space Mobile'])
+      expect(await found(query), query).toEqual(['11']);
+    expect(await found('checkpoint software engineer')).toEqual(['8']);
+    expect(await found('checkpoint software')).toEqual(['8', '9']);
+    expect(await found('plc jobs')).toEqual(['10']);
+    expect(await found('oscarhealth data engineer')).toEqual(['3']);
+    for (const query of ['homedepot', 'thehomedepot careers', 'homedepot data analyst'])
+      expect(await found(query), query).toEqual(['12']);
+    expect(await found('Core Weave, Inc.')).toEqual(['1', '2', '4']);
+    for (const query of [
+      'Door Dash USA jobs',
+      'Door Dash USA data analyst',
+      'Door Dash Inc analyst',
+    ])
+      expect(await found(query), query).toEqual(['7']);
+    // Not every "Head of ...".
+    for (const query of ['head of careers', 'Head of Careers jobs'])
+      expect(await found(query), query).toEqual([]);
+    for (const query of ['door dash usa', 'Data Analyst, Door Dash USA'])
+      expect(await found(query), query).toEqual(['7']);
+    expect(await found('open ai')).toEqual(['5']);
+    expect(await found('open ai engineer')).toEqual([]);
+  });
+
+  it('finds a technology, a tester and a grade however they are written (#827)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Engineer (Go)' }),
+          line('2', { title: 'Go-to-Market Engineer' }),
+          line('3', { title: 'Senior .NET Developer' }),
+          line('4', { title: 'Backend Engineer, Node.js' }),
+          line('5', { title: 'Penetration Tester' }),
+          line('6', { title: 'Developer Relations Manager' }),
+          line('7', { title: 'Data Scientist II' }),
+          line('8', { title: 'Data Scientist 2' }),
+          line('9', { title: 'Data Scientist III' }),
+          line('10', { title: 'Golang Developer' }),
+          line('11', { title: 'Network Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of ['golang developer', 'golang engineer', 'Golang Developers'])
+      expect(await found(query), query).toEqual(['1', '10']);
+    for (const query of ['dot net developer', 'dotnet developer', '.net engineer'])
+      expect(await found(query), query).toEqual(['3']);
+    for (const query of ['node js developer', 'nodejs engineer', 'node.js developer'])
+      expect(await found(query), query).toEqual(['4']);
+    for (const query of ['pentester', 'pen tester', 'penetration tester'])
+      expect(await found(query), query).toEqual(['5']);
+    expect(await found('devrel')).toEqual(['6']);
+    for (const query of ['data scientist 2', 'data scientist ii'])
+      expect(await found(query), query).toEqual(['7', '8']);
+    expect(await found('data scientist 3')).toEqual(['9']);
+  });
+
+  it('adds no other work when it reads the words another way (#809)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Mechanical Engineer' }),
+          line('2', { title: 'Senior Software Developer' }),
+          line('3', { title: 'Software Engineer, Payment System' }),
+          line('4', { title: 'Systems Engineer' }),
+          line('5', { title: 'Internal Finance Manager' }),
+          line('6', { title: 'Finance Intern' }),
+          line('7', { title: 'Job Developer' }),
+          line('8', { title: 'Agile Coach' }),
+          line('9', { title: 'Mechanical Engineer II' }),
+          line('10', { title: 'Associate Mechanical Engineer, New Grad' }),
+          line('11', { title: 'Civil Engineer (Remote)' }),
+          line('12', { title: 'Fullstack Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of [
+      'senior developer',
+      'senior developers',
+      'snr developer',
+      'sr developer jobs',
+    ])
+      expect(await found(query), query).toEqual(['2']);
+    for (const query of ['systems engineer', 'systems engineers'])
+      expect(await found(query), query).toEqual(['4']);
+    expect(await found('finance internship')).toEqual(['6']);
+    expect(await found('finance internships')).toEqual(['6']);
+    expect(await found('internship')).toEqual(['6']);
+    for (const query of [
+      'developer ii',
+      'associate developer',
+      'remote developer',
+      'new grad developer',
+    ])
+      expect(await found(query), query).toEqual([]);
+    expect(await found('full stack developer')).toEqual(['12']);
+    expect(await found('job developer')).toEqual(['7']);
+    expect(await found('job coach')).toEqual([]);
   });
 
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {
@@ -497,6 +955,31 @@ describe('the catalog search (#608)', () => {
       }
     },
   );
+
+  it.each([
+    ['InfoSec', 'Information Security'],
+    ['AppSec', 'Application Security'],
+    ['UX', 'User Experience'],
+    ['MLOps', 'ML Ops'],
+    ['QA', 'Quality Assurance'],
+    ['Frontend', 'Front End'],
+    ['DevOps', 'Dev Ops'],
+  ])('leaves out "%s" when "%s" is excluded, and the reverse', async (short, long) => {
+    for (const [title, excluded] of [
+      [short, long],
+      [long, short],
+    ] as const) {
+      const { search } = searcher(
+        published({ software: [line('1', { title: `${title} Engineer` })] }),
+      );
+      for (const query of [`${short} engineer`, `${long} engineer`]) {
+        const found = async (excludeKeywords: string[]) =>
+          ids(await search({ country: 'US', query, wanted: wants({ excludeKeywords }) }));
+        expect(await found([]), query).toEqual(['1']);
+        expect(await found([excluded]), query).toEqual([]);
+      }
+    }
+  });
 
   it('writes out short forms as whole words only', () => {
     expect(titleWords('Sr. ML/AI Engineer, Fullstack')).toEqual([

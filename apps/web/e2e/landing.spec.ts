@@ -309,7 +309,8 @@ test.describe('landing page', () => {
     const twinkling = await page
       .locator('span.rounded-full.bg-paper')
       .evaluateAll(
-        (els) => els.filter((el) => getComputedStyle(el).animationName.includes('film-twinkle')).length,
+        (els) =>
+          els.filter((el) => getComputedStyle(el).animationName.includes('film-twinkle')).length,
       );
     expect(twinkling).toBe(0);
   });

@@ -25,7 +25,7 @@ const SCREENS = 4;
 const SHORTLISTED = SCREENS - 1;
 
 /**
- * The app's screens in turn, played while the section is on screen: Applications, Job fit and
+ * The app's screens in turn, played while the section is on screen: Applications, Jobs for you and
  * Email each slide away off the page as the next comes in; then "Shortlisted at top companies"
  * rises over the last one. It holds, then starts again. Under reduced motion it shows the last
  * screen, still. The screens are decorative: screen readers get the heading and one sentence.

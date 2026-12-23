@@ -235,13 +235,13 @@ describe('the Connect page (#122)', () => {
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    fireEvent.click(nav.getByRole('link', { name: 'Assistants' }));
+    fireEvent.click(nav.getByRole('link', { name: 'AI assistants' }));
     const title = await screen.findByRole('heading', {
       level: 1,
       name: 'Use JobDeputy from your assistant.',
     });
     expect(document.activeElement).toBe(title);
     expect(window.location.pathname).toBe('/settings/connect');
-    expect(document.title).toBe('Assistants · JobDeputy');
+    expect(document.title).toBe('AI assistants · JobDeputy');
   });
 });

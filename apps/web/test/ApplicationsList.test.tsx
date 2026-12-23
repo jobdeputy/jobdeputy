@@ -76,7 +76,7 @@ describe('Applications (#52 PR D)', () => {
     const { api } = await setUp([]);
     renderPage(api);
     expect(await screen.findByText('No applications yet')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Matches' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Go to Jobs for you' }).getAttribute('href')).toBe(
       '/matches',
     );
   });
@@ -176,7 +176,7 @@ describe('Applications (#52 PR D)', () => {
       resumeDocumentId: null,
     });
     // Only what changed was sent; the row is read again and says so.
-    await waitFor(() => expect(table().getByText('Not recorded')).toBeTruthy());
+    await waitFor(() => expect(table().getByText('Not saved')).toBeTruthy());
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -302,7 +302,7 @@ describe('Applications (#52 PR D)', () => {
     const { api } = await setUp([BACKEND]);
     renderPage(api);
     await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
-    expect(table().getByText('Not recorded')).toBeTruthy();
+    expect(table().getByText('Not saved')).toBeTruthy();
   });
 
   it('saves a stage chosen, says so, and keeps the row in its place', async () => {
@@ -599,9 +599,11 @@ describe('a row opens its job (#121 slice 7)', () => {
     expect(title.getAttribute('aria-expanded')).toBe('true');
     // Applied already: its header says when, in place of applying.
     expect(pane.getByText('You applied on Nov 25, 2026.')).toBeTruthy();
-    expect(pane.queryByRole('link', { name: 'Manual apply' })).toBeNull();
+    expect(pane.queryByRole('link', { name: 'Apply on the employer’s site' })).toBeNull();
     // The same pane as in Matches: the score block, the résumé and letter, the posting.
-    expect(pane.getByRole('region', { name: 'Résumé match' })).toBeTruthy();
+    expect(
+      pane.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
+    ).toBeTruthy();
     expect(await pane.findByRole('region', { name: 'Your résumé for Acme' })).toBeTruthy();
     expect(pane.getByRole('region', { name: 'Cover letter' })).toBeTruthy();
     expect(pane.getByText('Back to Applications')).toBeTruthy();

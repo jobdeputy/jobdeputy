@@ -84,7 +84,7 @@ An address counts as **works** when, reopened directly, it listed jobs in India 
 
 Infosys refused our bot (#560) and Optum's terms forbid scraping: both are links only, as every one here is. Some counts are loose keyword matches (Wipro 2,840, HCLTech 5,333). Not linked:
 
-- **Wrong country** (no address filters India; the person would pick it on the page): Tech Mahindra, Cisco, Virtusa, CGI, LTIMindtree, UST, Coforge, Quest Global, UBS, GlobalLogic, Kyndryl.
+- **Wrong country** (no address filters India; the person would pick it on the page): Tech Mahindra, Cisco, Virtusa, CGI, LTIMindtree, UST, Coforge, Quest Global, UBS, GlobalLogic, Kyndryl (Cisco and GlobalLogic were linked later, below).
 - **No list found**: Mphasis, Jio Platforms, Persistent Systems, L&T Technology Services, Zomato / Eternal (it hires by referral only).
 - **Blocked**: Capgemini (results never loaded; to check in a person's own browser).
 - **Workday, not opened**: Accenture, Genpact, DXC Technology, Citi, Deutsche Bank, State Street and Qualcomm, already linked at their Workday sites.
@@ -195,3 +195,39 @@ Infosys refused our bot (#560) and Optum's terms forbid scraping: both are links
 | 98 | ValueLabs | ~6,000 global (estimate) | estimate, no source found | own | new link |
 | 99 | Synopsys | ~6,000 (estimate) | estimate, no source found | avature | new link |
 | 100 | Target | ~5,700 in India | YourStory, Aug 2026 | workday | **linked** |
+
+## 2026-12-22: 5 more India addresses
+
+L&T Technology Services (rank 33), Nokia (51), KPIT (60), EPAM (72) and Synopsys (99), all linked in the US already, were opened at an India address the same way, one load each, with "software engineer", and seen to list India's jobs, so India has 59 links:
+
+| Rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 33 | L&T Technology Services | 9, in Bangalore | its jobs site with `optionsFacetsDD_country=IN` |
+| 51 | Nokia | 82, in India | `location=India` |
+| 60 | KPIT | jobs in Pune and Bangalore | `country=India`, its word `software` |
+| 72 | EPAM | jobs in Hyderabad, Bengaluru and Pune | its `/jobs/india` path |
+| 99 | Synopsys | 67 | its search, with "India" after the keywords (no country filter in the address) |
+
+Then Cisco (69) and Siemens (70): neither address has a country filter that works, but their own search finds India's jobs with "India" after the keywords (Cisco: 170 for "software engineer India", all in India by its country filter; Siemens: 252, in Noida and elsewhere). Both are linked that way, so India has 61 links. Cisco's UK search works the same way (20 for "software engineer United Kingdom"), so it is linked for the UK too (UK rank 51).
+
+## 2026-12-22: 4 more India addresses
+
+GlobalLogic (rank 49), Amdocs (59), Fujitsu (75) and Société Générale (77) were opened the same way, each with "software engineer" in the address exactly as JobDeputy builds it, and seen to list India's jobs, so India has 65 links:
+
+| Rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 49 | GlobalLogic | jobs in Chennai and Hyderabad | its US search with `location[]=india` |
+| 59 | Amdocs | 3, all in India | its search with `location=India` |
+| 75 | Fujitsu | 42 | its global site, `locationsearch=IN`, as its UK one |
+| 77 | Société Générale | 40, in India | its search's India location filter |
+
+Tried again and still not linked: CGI (its list ignores a country in the address; the filter is a form post), Tech Mahindra (its search is a form post), YASH Technologies (its country filter mixes in US jobs), Capgemini (results never load), Cyient and Honeywell (their sites refused the browser), Quest Global (no country filter). Kyndryl is on Workday and was not opened.
+
+Then two lists of India's jobs that take no keywords (each showed the same jobs with any), linked as the UK's GCHQ and CACI UK are, so India has 67 links:
+
+| Rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 63 | Tata Elxsi | its openings, in Bangalore, Pune, Chennai and Trivandrum | its job openings page |
+| 97 | Sopra Steria | 85 jobs, in Noida and elsewhere in India | its India careers site's job list |
+
+Nagarro's job search was opened too, but whether its country filter works could not be read from the page, so it is not linked.

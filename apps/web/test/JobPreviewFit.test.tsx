@@ -40,7 +40,8 @@ function show(job: JobSummary) {
 describe('a job’s fit, capped by its ATS match (#170)', () => {
   it('says the AI’s score, what it was lowered to, and why', () => {
     show(summary({ score: 49, reasons: ['Same role'], cap: { from: 85, match: 4 } }));
-    expect(screen.getByText('Stretch')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Fit: stretch' })).toBeTruthy();
+    expect(screen.getByText('49 of 100')).toBeTruthy();
     expect(
       screen.getByText(
         'Scored 85 of 100 against your roles, lowered to 49: your résumé has 4% of this job’s keywords.',
@@ -48,9 +49,10 @@ describe('a job’s fit, capped by its ATS match (#170)', () => {
     ).toBeTruthy();
   });
 
-  it('says only the score when nothing lowered it', () => {
+  it('leads with the fit in words, its number a detail (#847), when nothing lowered it', () => {
     show(summary({ score: 85, reasons: [] }));
-    expect(screen.getByText('Strong fit')).toBeTruthy();
-    expect(screen.getByText('Out of 100, against your roles.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Fit: strong' })).toBeTruthy();
+    expect(screen.getByText('85 of 100')).toBeTruthy();
+    expect(screen.getByText('How well this job fits what you are looking for.')).toBeTruthy();
   });
 });

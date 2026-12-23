@@ -25,6 +25,10 @@ import type { AbroadEmployer, ListedEmployer } from './employer-countries.js';
  * seen to list US jobs. Neither address takes keywords (HTC's is its US list), so the person searches there.
  * CitiusTech's careers page links to its job list (which listed a US job that day); the list's own
  * address carries a token, so the link is the careers page, one click from Open Roles.
+ * #558, #559: Cisco's UK and India addresses, its search with the country after the keywords (the
+ * address has no country filter that works), were opened the same way on 2026-12-22.
+ * #559: L&T Technology Services', Nokia's, KPIT's, EPAM's and Synopsys' India addresses were opened
+ * the same way on 2026-12-22 and seen to list India's jobs (Synopsys' search takes "India" after the keywords).
  * #557: L&T Technology Services, Apexon, ERP Analysts, Synopsys, Denken Solutions and Infomatics were
  * opened the same way on 2026-12-22, each address as written here, and seen to list US jobs. L&T's
  * and Synopsys' take the keywords with the United States; the other four are small boards of US
@@ -183,6 +187,16 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'Cisco',
     url: 'https://careers.cisco.com/global/en/search-results',
     search: { keywords: 'keywords' },
+    abroad: {
+      GB: {
+        url: 'https://careers.cisco.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20United%20Kingdom' },
+      },
+      IN: {
+        url: 'https://careers.cisco.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20India' },
+      },
+    },
     weight: 673,
   },
   { company: 'Tech Mahindra', url: 'https://careers.techmahindra.com/', search: {}, weight: 652 },
@@ -512,6 +526,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'L&T Technology Services',
     url: 'https://jobs.ltts.com/search/',
     search: { keywords: 'q', with: { optionsFacetsDD_country: 'US' }, plus: true },
+    abroad: {
+      IN: {
+        url: 'https://jobs.ltts.com/search/',
+        search: { keywords: 'q', with: { optionsFacetsDD_country: 'IN' }, plus: true },
+      },
+    },
     weight: 108,
   },
   {
@@ -548,6 +568,9 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'EPAM',
     url: 'https://careers.epam.com/en/jobs/united_states_of_america',
     search: { keywords: 'query' },
+    abroad: {
+      IN: { url: 'https://careers.epam.com/en/jobs/india', search: { keywords: 'query' } },
+    },
     weight: 88,
   },
   {
@@ -582,6 +605,13 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     url: 'https://www.globallogic.com/career-search-page/',
     search: { keywords: 'keywords', with: { 'location%5B%5D': 'united-states' } },
     weight: 74,
+    abroad: {
+      // #559: the same search with India as its location, opened on 2026-12-22 (Chennai, Hyderabad).
+      IN: {
+        url: 'https://www.globallogic.com/career-search-page/',
+        search: { keywords: 'keywords', with: { 'location%5B%5D': 'india' } },
+      },
+    },
   },
   {
     company: 'Akamai',
@@ -593,6 +623,12 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'Synopsys',
     url: 'https://synopsys.avature.net/careers/SearchJobs',
     search: { inPath: '/{words}', with: { '2001': '21399', listFilterMode: '1' } },
+    abroad: {
+      IN: {
+        url: 'https://synopsys.avature.net/careers/SearchJobs',
+        search: { inPath: '/{words}%20India' },
+      },
+    },
     weight: 73,
   },
   {
@@ -617,12 +653,24 @@ export const EMPLOYER_SITES: readonly (ListedEmployer &
     company: 'KPIT',
     url: 'https://www.kpit.com/job-listing/',
     search: { with: { search: 'software', country: 'United States' }, plus: true },
+    abroad: {
+      IN: {
+        url: 'https://www.kpit.com/job-listing/',
+        search: { with: { search: 'software', country: 'India' }, plus: true },
+      },
+    },
     weight: 64,
   },
   {
     company: 'Nokia',
     url: 'https://jobs.nokia.com/en/sites/CX_1/jobs',
     search: { keywords: 'keyword', with: { location: 'United States' } },
+    abroad: {
+      IN: {
+        url: 'https://jobs.nokia.com/en/sites/CX_1/jobs',
+        search: { keywords: 'keyword', with: { location: 'India' } },
+      },
+    },
     weight: 62,
   },
   {
@@ -750,6 +798,11 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://www.jobs.global.fujitsu.com/search/',
         search: { keywords: 'q', with: { locationsearch: 'GB' } },
+      },
+      // #559: the same search for India (42 for "software engineer" on 2026-12-22).
+      IN: {
+        url: 'https://www.jobs.global.fujitsu.com/search/',
+        search: { keywords: 'q', with: { locationsearch: 'IN' } },
       },
     },
   },
@@ -1042,6 +1095,70 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       GB: {
         url: 'https://jobs.ea.com/en_US/careers/SearchJobs',
         search: { inPath: '/{words}%20United%20Kingdom' },
+      },
+    },
+  },
+  // #559: opened in a browser on 2026-12-22; its search takes no country, but "India" after the
+  // keywords gives India's jobs (252 for "software engineer India", in Noida and elsewhere).
+  {
+    company: 'Siemens',
+    abroad: {
+      IN: {
+        url: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs',
+        search: { inPath: '/{words}%20India' },
+      },
+    },
+  },
+  // #558, 2026-12-22: Thales' search finds the UK's jobs with "United Kingdom" after the
+  // keywords (87 for "software engineer United Kingdom", in Reading, Belfast, Glasgow and
+  // Crawley), as Cisco's does; BBC's search with the UK as its location (4 for "software
+  // engineer", in London, Glasgow, Cardiff and Salford).
+  {
+    company: 'Thales UK',
+    abroad: {
+      GB: {
+        url: 'https://careers.thalesgroup.com/global/en/search-results',
+        search: { inPath: '?keywords={words}%20United%20Kingdom' },
+      },
+    },
+  },
+  {
+    company: 'BBC',
+    abroad: {
+      GB: {
+        url: 'https://careers.bbc.co.uk/search/',
+        search: { keywords: 'q', with: { locationsearch: 'United Kingdom' } },
+      },
+    },
+  },
+  // #559, 2026-12-22: Société Générale's search with its India location filter (54 for
+  // "software"), and Amdocs' with India as the location (8 for "software", all in India).
+  {
+    company: 'Société Générale',
+    abroad: {
+      IN: {
+        url: 'https://careers.societegenerale.com/en/search',
+        search: { keywords: 'query', with: { 'refinementList%5BjobLocation%5D%5B0%5D': 'India' } },
+      },
+    },
+  },
+  // #559, 2026-12-22: two lists of India's jobs that take no keywords (each showed the same
+  // jobs with any): Tata Elxsi's openings (in Bangalore, Pune, Chennai and Trivandrum) and
+  // Sopra Steria's India site (85 jobs, in Noida and elsewhere in India).
+  {
+    company: 'Tata Elxsi',
+    abroad: { IN: { url: 'https://www.tataelxsi.com/careers/job-openings', search: {} } },
+  },
+  {
+    company: 'Sopra Steria',
+    abroad: { IN: { url: 'https://careers.soprasteria.in/jobs', search: {} } },
+  },
+  {
+    company: 'Amdocs',
+    abroad: {
+      IN: {
+        url: 'https://jobs.amdocs.com/careers',
+        search: { keywords: 'query', with: { location: 'India' } },
       },
     },
   },

@@ -116,7 +116,7 @@ export function overview(
     step('Find jobs: give JobDeputy a company’s careers page or a GitHub list.', 'search');
   }
   if (matches && matches.length > 0 && applied && applied.length === 0) {
-    step('Review the matches, tailor a résumé, and apply.', 'matches');
+    step('Review the jobs in Jobs for you, tailor a résumé, and apply.', 'matches');
   }
   if ((byStage.interviewing ?? 0) > 0)
     step('Prepare for the interviews under way.', 'applications');

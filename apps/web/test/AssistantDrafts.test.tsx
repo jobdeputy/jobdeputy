@@ -115,7 +115,7 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     });
     const draft = within(card);
     expect(draft.getByText(/^Drafted .*only you know it’s all true/)).toBeTruthy();
-    expect(draft.getByText('Résumé match for this job: 91%.')).toBeTruthy();
+    expect(draft.getByText('It covers 91% of what this job asks for.')).toBeTruthy();
     expect(draft.getByRole('button', { name: 'Preview Claude’s draft résumé' })).toBeTruthy();
     expect(draft.getByRole('button', { name: 'Download Claude’s draft résumé' })).toBeTruthy();
     expect(draft.getByRole('button', { name: 'Use this draft (Claude’s résumé)' })).toBeTruthy();
@@ -125,9 +125,15 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
       true,
     );
     expect(sent.some((r) => r.includes('/me/tailorings?') && !r.includes('drafts='))).toBe(true);
-    // The Résumé match box points at it: a way to a number.
-    const match = within(screen.getByRole('region', { name: 'Résumé match' }));
-    expect(match.getByText('Use the draft below, or tailor your résumé, to see it.')).toBeTruthy();
+    // The box under the fit points at it: a way to a number.
+    const match = within(
+      screen.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
+    );
+    expect(
+      match.getByText(
+        'Use the draft below, or tailor your résumé, to see how much of this job it covers.',
+      ),
+    ).toBeTruthy();
   });
 
   it("#611: labels a draft's skills score as skills only, in its card and once used", async () => {
@@ -154,17 +160,19 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     });
     expect(
       within(card).getByText(
-        'Skills match for this job: 91%. Skills only, not the full résumé match.',
+        'Skills match for this job: 91%. Skills only, not everything the job asks for.',
       ),
     ).toBeTruthy();
-    expect(within(card).queryByText('Résumé match for this job: 91%.')).toBeNull();
+    expect(within(card).queryByText('It covers 91% of what this job asks for.')).toBeNull();
     fireEvent.click(within(card).getByRole('button', { name: /^Use this draft/ }));
     // Once used, the match box names it a skills match, never held to the 80% line.
-    const match = within(await screen.findByRole('region', { name: 'Skills match' }));
-    expect(await match.findByText('91%')).toBeTruthy();
+    const match = within(await screen.findByRole('region', { name: /^Skills match/ }));
+    expect(await match.findByText(/ 91%/)).toBeTruthy();
     expect(match.getByText(/^Skills only: no AI has read this job yet/)).toBeTruthy();
     expect(match.queryByText('Ready to apply: 80% or more.')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Résumé match' })).toBeNull();
+    expect(
+      screen.queryByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
+    ).toBeNull();
   });
 
   it('never offers a draft older than the person’s own version, ready or being made', async () => {
@@ -197,8 +205,10 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     expect(await resume.findByText(/^Drafted by Claude .*You chose it\.$/)).toBeTruthy();
     expect(resume.getByRole('button', { name: 'More for this résumé' })).toBeTruthy();
     expect(resume.queryByRole('button', { name: 'Tailor résumé' })).toBeNull();
-    const match = within(screen.getByRole('region', { name: 'Résumé match' }));
-    expect(await match.findByText('91%')).toBeTruthy();
+    const match = within(
+      screen.getByRole('region', { name: /^Your résumé( covers .*)?$|^Résumé not/ }),
+    );
+    expect(await match.findByText(/ 91%/)).toBeTruthy();
     // Its button has gone: focus is on the section's heading, not lost to the page.
     await waitFor(() =>
       expect(document.activeElement).toBe(

@@ -19,7 +19,7 @@ const LINK_CLASS =
 
 /**
  * #125: the résumé and cover letter a job had when it was marked applied, each a PDF download
- * (fresh 5-minute links, read on click), or "Not recorded" when it had neither; and Change,
+ * (fresh 5-minute links, read on click), or "Not saved" when it had neither; and Change,
  * to say what it was really sent with (`SentWithSheet`).
  */
 export function SentWith({

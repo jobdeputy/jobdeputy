@@ -52,7 +52,7 @@ function fill(values: Partial<Record<'title' | 'company' | 'text' | 'link', stri
 }
 const add = () => fireEvent.click(screen.getByRole('button', { name: text.submit }));
 
-describe('Bring a job (#385)', () => {
+describe('Add a job you found (#385)', () => {
   it('says what is missing beside each field, and sends nothing', async () => {
     const { api } = renderForm();
     fill({ link: 'not a link' });
@@ -73,7 +73,7 @@ describe('Bring a job (#385)', () => {
     expect(await screen.findByText(text.saving)).toBeTruthy();
     expect(box(text.titleLabel)).toHaveProperty('value', '');
     api.next();
-    expect(await screen.findByText('Saved “Backend Engineer”. It’s in Matches.')).toBeTruthy();
+    expect(await screen.findByText('Saved “Backend Engineer”. It’s in Jobs for you.')).toBeTruthy();
     const open = screen.getByRole('link', { name: text.open });
     expect(open.getAttribute('href')).toMatch(/^\/matches\/[0-9a-f]{32}$/);
   });
@@ -87,7 +87,7 @@ describe('Bring a job (#385)', () => {
     add();
     expect(await screen.findByText(text.saving)).toBeTruthy();
     api.next();
-    expect(await screen.findByText('Saved “Backend Engineer”. It’s in Matches.')).toBeTruthy();
+    expect(await screen.findByText('Saved “Backend Engineer”. It’s in Jobs for you.')).toBeTruthy();
     await waitFor(() => expect(matchesReads()).toBe(1));
     api.next();
     await waitFor(() => expect(matchesReads()).toBe(2));

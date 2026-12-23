@@ -2026,7 +2026,7 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
         locations: [{ text: job.place }],
         ...(job.workplace ? { workplace: job.workplace } : {}),
         jobUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${postingId(i)}`,
-        // The first job's board has an application page of its own (Manual apply opens it).
+        // The first job's board has an application page of its own (Apply on the employer’s site opens it).
         ...(i === 0
           ? { applyUrl: `${url.origin}${url.pathname.replace(/\/$/, '')}/jobs/${i + 1}/apply` }
           : {}),

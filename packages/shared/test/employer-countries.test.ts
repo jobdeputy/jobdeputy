@@ -51,7 +51,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(gb).toHaveLength(55);
+    expect(gb).toHaveLength(58);
     expect(gb.slice(0, 4)).toEqual(['BT', 'PwC', 'Barclays', 'NatWest Group']);
   });
 
@@ -76,7 +76,7 @@ describe('the employers linked per country (#558)', () => {
         .sort(([, a], [, b]) => a - b)
         .map(([company]) => company),
     );
-    expect(india).toHaveLength(54);
+    expect(india).toHaveLength(67);
     expect(india.slice(0, 4).map((e) => e.company)).toEqual([
       'Tata Consultancy Services',
       'Accenture',
@@ -203,7 +203,7 @@ describe('the UK addresses opened in a browser (#558)', () => {
     );
     // Every one with a UK address keeps a US link of its own, unlike the UK's.
     const withGb = EMPLOYER_SITES.filter((e) => e.abroad?.GB).map((e) => e.company);
-    expect(withGb).toHaveLength(16);
+    expect(withGb).toHaveLength(17);
     for (const company of withGb) expect(usLinks[company], company).not.toBe(CHECKED_GB[company]);
     expect(usLinks.PwC).toBe(
       'https://jobs-us.pwc.com/us/en/search-results?keywords=software%20engineer',
@@ -290,7 +290,7 @@ describe('13 more UK addresses opened in a browser (#558, batch 3)', () => {
       expect(given[company], company).toBe(url);
       expect(GB_EMPLOYERS[company], company).toBe(rank);
     }
-    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(55);
+    expect(Object.keys(GB_EMPLOYERS)).toHaveLength(58);
   });
 
   it('puts them among the UK list by rank', () => {
@@ -492,7 +492,7 @@ describe('the India addresses opened in a browser (#559)', () => {
     );
     const us = Object.fromEntries(built(employersFor('US', ALL)));
     const withIn = EMPLOYER_SITES.filter((e) => e.abroad?.IN).map((e) => e.company);
-    expect(withIn).toHaveLength(20);
+    expect(withIn).toHaveLength(27);
     // An employer linked only outside the US is still not linked in the US.
     for (const { company } of ABROAD_SITES) {
       if (!SITES_IN_US.has(company)) expect(us[company], company).toBeUndefined();
@@ -621,7 +621,9 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
     const before = ALL.filter((e) => !added.has(e.company));
     const beforeAbroad: AbroadEmployer[] = [
       ...ABROAD_SITES,
-      ...EMPLOYER_SITES.filter((e) => added.has(e.company) && e.abroad).map((e) => ({
+      ...EMPLOYER_SITES.filter(
+        (e) => added.has(e.company) && e.abroad && !INDIA_559.has(e.company),
+      ).map((e) => ({
         company: e.company,
         abroad: e.abroad ?? {},
       })),
@@ -633,9 +635,14 @@ describe('the 20 US addresses opened in a browser (#557)', () => {
         l.url,
       ]);
     for (const country of ['GB', 'IN'] as const) {
-      expect(built(employersFor(country, ALL, ABROAD_SITES)), country).toEqual(
-        built(employersFor(country, before, beforeAbroad)),
+      // The later addresses aside (#559's India ones, Cisco's UK and India ones, Siemens' and others).
+      const now = built(employersFor(country, ALL, ABROAD_SITES)).filter(
+        ([company]) => !INDIA_559.has(company as string),
       );
+      const then = built(employersFor(country, before, beforeAbroad)).filter(
+        ([company]) => !INDIA_559.has(company as string),
+      );
+      expect(now, country).toEqual(then);
     }
     expect(Object.fromEntries(built(employersFor('GB', ALL, ABROAD_SITES))).KPMG).toBe(
       'https://experienced.kpmgcareers.co.uk/search/?q=software%20engineer',
@@ -845,5 +852,193 @@ describe('5 more UK addresses opened in a browser (#558, batch 4)', () => {
       )[0]?.url;
     expect(page('Tesco')).toBe('https://careers.tesco.com/en_GB/careers/SearchJobs');
     expect(page('Electronic Arts')).toBe('https://jobs.ea.com/en_US/careers/SearchJobs');
+  });
+});
+
+/** #559: India addresses for 5 US employers, opened the same way on 2026-12-22, at their India rank. */
+const INDIA_559_CHECKED: Readonly<Record<string, readonly [number, string]>> = {
+  'L&T Technology Services': [
+    33,
+    'https://jobs.ltts.com/search/?q=software+engineer&optionsFacetsDD_country=IN',
+  ],
+  Nokia: [
+    51,
+    'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=India',
+  ],
+  KPIT: [60, 'https://www.kpit.com/job-listing/?search=software&country=India'],
+  EPAM: [72, 'https://careers.epam.com/en/jobs/india?query=software%20engineer'],
+  Synopsys: [99, 'https://synopsys.avature.net/careers/SearchJobs/software%20engineer%20India'],
+};
+const INDIA_559 = new Set([
+  ...Object.keys(INDIA_559_CHECKED),
+  'Cisco',
+  'Siemens',
+  'GlobalLogic',
+  'Fujitsu',
+  'Société Générale',
+  'Amdocs',
+  'Thales UK',
+  'BBC',
+  'Tata Elxsi',
+  'Sopra Steria',
+]);
+
+describe('5 India addresses opened in a browser (#559)', () => {
+  const india = employersFor('IN', ALL, ABROAD_SITES);
+
+  it('gives each one for India, as it was opened, at its India rank', () => {
+    const given = Object.fromEntries(
+      largeEmployerBridges(india, { keywords: 'software engineer' }).map((l) => [l.company, l.url]),
+    );
+    for (const [company, [rank, url]] of Object.entries(INDIA_559_CHECKED)) {
+      expect(given[company], company).toBe(url);
+      expect(IN_EMPLOYERS[company], company).toBe(rank);
+    }
+  });
+
+  it('leaves their US addresses as they were', () => {
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect(us.Nokia).toBe(
+      'https://jobs.nokia.com/en/sites/CX_1/jobs?keyword=software%20engineer&location=United%20States',
+    );
+    expect(us.EPAM).toBe(
+      'https://careers.epam.com/en/jobs/united_states_of_america?query=software%20engineer',
+    );
+    expect(us.Synopsys).toBe(
+      'https://synopsys.avature.net/careers/SearchJobs/software%20engineer?2001=21399&listFilterMode=1',
+    );
+  });
+});
+
+/** #558, #559: Cisco's UK and India searches and Siemens' India one, opened on 2026-12-22. */
+describe('Cisco in the UK and India, Siemens in India: the country after the keywords', () => {
+  const links = (country: 'GB' | 'IN', keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(
+        employersFor(country, ALL, ABROAD_SITES),
+        keywords ? { keywords } : {},
+      ).map((l) => [l.company, l.url]),
+    );
+
+  it('gives each as it was opened, at its rank', () => {
+    expect(links('GB', 'software engineer').Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer%20United%20Kingdom',
+    );
+    expect(links('IN', 'software engineer').Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer%20India',
+    );
+    expect(links('IN', 'software engineer').Siemens).toBe(
+      'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/software%20engineer%20India',
+    );
+    expect([GB_EMPLOYERS.Cisco, IN_EMPLOYERS.Cisco, IN_EMPLOYERS.Siemens]).toEqual([51, 69, 70]);
+  });
+
+  it('opens the whole list with no keywords, and leaves Cisco’s US search as it was', () => {
+    expect(links('GB').Cisco).toBe('https://careers.cisco.com/global/en/search-results');
+    expect(links('IN').Siemens).toBe('https://jobs.siemens.com/en_US/externaljobs/SearchJobs');
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect(us.Cisco).toBe(
+      'https://careers.cisco.com/global/en/search-results?keywords=software%20engineer',
+    );
+    expect(us.Siemens).toBeUndefined();
+  });
+});
+
+/** #559: four more India addresses, opened in a browser on 2026-12-22. */
+describe('GlobalLogic, Fujitsu, Société Générale and Amdocs in India', () => {
+  const links = (country: 'US' | 'GB' | 'IN', keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(
+        employersFor(country, ALL, country === 'US' ? undefined : ABROAD_SITES),
+        keywords ? { keywords } : {},
+      ).map((l) => [l.company, l.url]),
+    );
+
+  it('gives each as it was opened, at its India rank', () => {
+    const india = links('IN', 'software engineer');
+    expect(india.GlobalLogic).toBe(
+      'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=india',
+    );
+    expect(india.Fujitsu).toBe(
+      'https://www.jobs.global.fujitsu.com/search/?q=software%20engineer&locationsearch=IN',
+    );
+    expect(india['Société Générale']).toBe(
+      'https://careers.societegenerale.com/en/search?query=software%20engineer&refinementList%5BjobLocation%5D%5B0%5D=India',
+    );
+    expect(india.Amdocs).toBe(
+      'https://jobs.amdocs.com/careers?query=software%20engineer&location=India',
+    );
+    expect(
+      ['GlobalLogic', 'Amdocs', 'Fujitsu', 'Société Générale'].map((c) => IN_EMPLOYERS[c]),
+    ).toEqual([49, 59, 75, 77]);
+  });
+
+  it('leaves their US and UK addresses as they were', () => {
+    expect(links('US', 'software engineer').GlobalLogic).toBe(
+      'https://www.globallogic.com/career-search-page/?keywords=software%20engineer&location%5B%5D=united-states',
+    );
+    expect(links('GB', 'software engineer').Fujitsu).toBe(
+      'https://www.jobs.global.fujitsu.com/search/?q=software%20engineer&locationsearch=GB',
+    );
+    expect(links('US', 'software engineer').Amdocs).toBeUndefined();
+  });
+});
+
+/** #558: Thales UK and BBC, opened in a browser on 2026-12-22. */
+describe('Thales UK and BBC in the UK', () => {
+  const links = (keywords?: string) =>
+    Object.fromEntries(
+      largeEmployerBridges(employersFor('GB', ALL, ABROAD_SITES), keywords ? { keywords } : {}).map(
+        (l) => [l.company, l.url],
+      ),
+    );
+
+  it('gives each as it was opened, at its UK rank', () => {
+    const uk = links('software engineer');
+    expect(uk['Thales UK']).toBe(
+      'https://careers.thalesgroup.com/global/en/search-results?keywords=software%20engineer%20United%20Kingdom',
+    );
+    expect(uk.BBC).toBe(
+      'https://careers.bbc.co.uk/search/?q=software%20engineer&locationsearch=United%20Kingdom',
+    );
+    expect([GB_EMPLOYERS['Thales UK'], GB_EMPLOYERS.BBC]).toEqual([40, 36]);
+  });
+
+  it('opens the whole list with no keywords, and neither is linked in the US', () => {
+    expect(links()['Thales UK']).toBe('https://careers.thalesgroup.com/global/en/search-results');
+    const us = Object.fromEntries(
+      largeEmployerBridges(employersFor('US', ALL), { keywords: 'software engineer' }).map((l) => [
+        l.company,
+        l.url,
+      ]),
+    );
+    expect([us['Thales UK'], us.BBC]).toEqual([undefined, undefined]);
+  });
+});
+
+/** #559: Tata Elxsi's and Sopra Steria's lists of India's jobs, opened on 2026-12-22. */
+describe('Tata Elxsi and Sopra Steria in India: lists that take no keywords', () => {
+  it('opens each list as it was opened, with or without keywords, at its India rank', () => {
+    for (const keywords of ['software engineer', undefined]) {
+      const india = Object.fromEntries(
+        largeEmployerBridges(
+          employersFor('IN', ALL, ABROAD_SITES),
+          keywords ? { keywords } : {},
+        ).map((l) => [l.company, l.url]),
+      );
+      expect(india['Tata Elxsi']).toBe('https://www.tataelxsi.com/careers/job-openings');
+      expect(india['Sopra Steria']).toBe('https://careers.soprasteria.in/jobs');
+    }
+    expect([IN_EMPLOYERS['Tata Elxsi'], IN_EMPLOYERS['Sopra Steria']]).toEqual([63, 97]);
   });
 });

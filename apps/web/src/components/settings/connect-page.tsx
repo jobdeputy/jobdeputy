@@ -290,7 +290,7 @@ function Examples() {
  * A value to paste elsewhere: shown whole in a labelled read-only field, with Copy. A
  * refused clipboard says so, and the text can still be selected.
  */
-function Value({
+export function Value({
   label,
   value,
   say,

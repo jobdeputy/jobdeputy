@@ -50,7 +50,7 @@ describe('the consent page (#238)', () => {
     expect(screen.getByText('Signs in through claude.ai.')).toBeTruthy();
     // Claude's grant is its own: no shared note.
     expect(screen.queryByText(/This one connection is shared/)).toBeNull();
-    expect(box('See your matches and searches').checked).toBe(true);
+    expect(box('See your jobs and searches').checked).toBe(true);
     expect(box('See your applications').checked).toBe(true);
     // Nothing it didn't ask for.
     expect(box('Run new job searches').checked).toBe(false);
@@ -152,7 +152,7 @@ describe('the consent page (#238)', () => {
       level: 1,
       name: 'Allow Claude to use JobDeputy for you?',
     });
-    fireEvent.click(box('See your matches and searches'));
+    fireEvent.click(box('See your jobs and searches'));
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
     expect((await screen.findByText('Tick at least one, or cancel.')).getAttribute('role')).toBe(
       'alert',
@@ -251,7 +251,7 @@ describe('connected assistants on the Assistants page (#238)', () => {
     const card = await within(region).findByRole('article', { name: 'Claude' });
     const may = (name: string) => within(card).getByRole<HTMLInputElement>('checkbox', { name });
     expect(may('See your profile and search settings').checked).toBe(true);
-    expect(may('See your matches and searches').checked).toBe(true);
+    expect(may('See your jobs and searches').checked).toBe(true);
     expect(may('Run new job searches').checked).toBe(false);
     expect(card.textContent).toMatch(/Last used .* · Disconnects if unused by /);
     // Nothing changed: nothing to save.
@@ -259,7 +259,7 @@ describe('connected assistants on the Assistants page (#238)', () => {
       within(card).getByRole<HTMLButtonElement>('button', { name: 'Save changes' }).disabled,
     ).toBe(true);
 
-    fireEvent.click(may('See your matches and searches'));
+    fireEvent.click(may('See your jobs and searches'));
     fireEvent.click(within(card).getByRole('button', { name: 'Save changes' }));
     await waitFor(async () =>
       expect((await grantsOf(api)).grants[0]?.scopes).toEqual(['profile:read']),
@@ -311,7 +311,7 @@ describe('connected assistants on the Assistants page (#238)', () => {
     await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['jobs:read'] });
     const region = await openAssistants(api, auth);
     const card = await within(region).findByRole('article', { name: 'Claude' });
-    fireEvent.click(within(card).getByRole('checkbox', { name: 'See your matches and searches' }));
+    fireEvent.click(within(card).getByRole('checkbox', { name: 'See your jobs and searches' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Save changes' }));
     expect((await within(card).findByRole('alert')).textContent).toBe(
       'Leave at least one ticked, or disconnect it.',

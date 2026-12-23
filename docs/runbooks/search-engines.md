@@ -28,9 +28,9 @@ What a crawler gets is decided in the code: the public pages' own files (`apps/w
 
 ## Guide pages
 
-The site's guides answer what people search for (#788), one page each, listed in the footer's *Guides* column and in the sitemap. The first is `/job-search-with-claude`.
+The site's guides answer what people search for (#788), one page each, listed in the footer's *Guides* column and in the sitemap. So far: `/job-search-with-claude`, `/job-search-with-cursor-vscode-codex` and `/tailor-resume-with-ai`.
 
-**A new guide** needs: its words in `copy.guides` (`apps/web/src/copy/en.ts`), its address in `GUIDE_PATHS` (`apps/web/src/components/public/public-paths.ts`), an entry in `GUIDES` (`guides.ts`), its title and description in `pageHead` (`page-head.ts`), its page in `App.tsx`'s `PublicPage`, and a row in `apps/web/e2e/screens.ts` and `apps/web/e2e/prerender.spec.ts`. The build then writes its file, the sitemap lists it and the footer links it. Keep its claims the same as the privacy policy's and the help page's.
+**A new guide** needs: its words in `copy.guides` (`apps/web/src/copy/en.ts`), its address in `GUIDE_PATHS` (`apps/web/src/components/public/public-paths.ts`), an entry in `GUIDES` (`guides.ts`), its page in `App.tsx`'s `PublicPage`, and a row in `apps/web/e2e/screens.ts` and `apps/web/e2e/prerender.spec.ts`. The build then writes its file, the sitemap lists it and the footer links it. Keep its claims the same as the privacy policy's and the help page's.
 
 ## The repository on GitHub
 
@@ -49,3 +49,18 @@ Each of our pages links the others, so a person who finds one finds the rest and
 | Instagram | <https://www.instagram.com/jobdeputy> | *Edit profile*: the bio names the website as text. The profile's link field can only be changed in Instagram's phone app |
 
 **A new page** gets a row here and its address in every place the last column names.
+
+## MCP directories
+
+People look for MCP servers in directories (#789). Ours is remote only (`https://api.jobdeputy.com/mcp`, with sign-in), and accounts are by invitation, so every entry says so.
+
+| Directory | How we are listed |
+|---|---|
+| [Official MCP Registry](https://registry.modelcontextprotocol.io) | As `io.github.jobdeputy/jobdeputy`, from `server.json` at the repository's root, published by the **MCP Registry** workflow |
+| Glama, PulseMCP | They read the official Registry; nothing to send |
+| mcpservers.org | Its web form |
+| Claude's connector directory | The maintainer's own submission: [claude-directory-listing.md](claude-directory-listing.md) (#244) |
+
+Not used: `punkpeye/awesome-remote-mcp-servers` refuses invitation-only servers (send it once sign-up opens), and mcp.so lists for money only.
+
+**To change the Registry entry:** a published version can never be changed, so edit `server.json` *and* give it a new `version` in the same pull request. Once it is on `main`, start the **MCP Registry** workflow from `main`: first as it is (it only checks the file), then with **Publish** ticked. The workflow signs in with GitHub's own token, which proves the `io.github.jobdeputy` namespace; there is no secret. `infra/test/mcp-registry.test.ts` keeps the entry on prod's address.

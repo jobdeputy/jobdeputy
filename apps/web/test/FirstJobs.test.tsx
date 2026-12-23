@@ -39,7 +39,7 @@ function open(api: FakeApi, queries = memory()) {
 
 const TITLE = 'Open jobs that fit';
 const section = async () => within(await screen.findByRole('region', { name: TITLE }));
-const ADD = 'Add to Matches: Backend engineer at Tailspin Toys';
+const ADD = 'Keep this job: Backend engineer at Tailspin Toys';
 const URL = 'https://jobs.lever.co/tailspin/0b1c2d3e-0000-4000-8000-000000000002';
 const posts = (api: FakeApi) =>
   vi.mocked(api.request).mock.calls.filter(([m, path]) => m === 'POST' && path === '/me/crawls');
@@ -120,7 +120,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
   });
 
   const CLOSED =
-    'Backend engineer wasn’t added: it may have closed, or it doesn’t fit your settings. Its posting says more.';
+    'Backend engineer wasn’t kept: it may have closed, or it doesn’t fit your settings. Its posting says more.';
   const UNREAD = 'Backend engineer couldn’t be read just now. You can still open its posting.';
   const crawl = (over: object) => ({
     crawlId: 'c1',
@@ -180,7 +180,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
         : undefined,
     );
     open(api);
-    await screen.findByText('No matches yet');
+    await screen.findByText('No jobs yet');
     const asked = (start: string) =>
       vi.mocked(api.request).mock.calls.some(([, path]) => path.startsWith(start));
     await waitFor(() => expect(asked('/me/applications?')).toBe(true));
@@ -205,7 +205,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
         pages: [{ jobs: applied }],
       }),
     );
-    await screen.findByText('No matches yet');
+    await screen.findByText('No jobs yet');
     expect(screen.queryByRole('region', { name: TITLE })).toBeNull();
   });
 
@@ -241,7 +241,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
       method === 'GET' && path === '/me/first-jobs' ? answer() : undefined,
     );
     open(api);
-    await screen.findByText('No matches yet');
+    await screen.findByText('No jobs yet');
     await waitFor(() =>
       expect(vi.mocked(api.request).mock.calls.some(([, p]) => p === '/me/first-jobs')).toBe(true),
     );

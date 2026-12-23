@@ -35,8 +35,19 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #784: 13 counts a remote place beside the workplace (`isOpenRemotely`).
  * #792: 14 reads "Staff+" as staff.
  * #794: 15 finds a role by its other names (`OTHER_NAMES`).
+ * #804: 16 counts a role's own "Director" beside "Senior" (`ownLevels`).
+ * #807: 17 finds a phrase however its hyphens are written. #813: 18 reads "infosec", "appsec" and
+ * "MLOps" written out. #819: 19 reads a saved area as its cities (`withAreas`).
+ * #821: 20 finds more roles by their other names, and reads "Data Engineer jobs" as the role.
+ * #825: 21 reads "Registered Nurses" as "Registered Nurse" too.
+ * #829: 22 reads "Database Admin" and "Dot Net Developer" as employers write them (`WRITTEN_AS`).
+ * #831: 23 reads more saved areas as their cities or states.
+ * #833: 24 reads a saved part of a city ("Central London") as the city.
+ * #843: 25 reads more kinds of work as who does them ("Software Development").
+ * #860: 26 reads more roles by their other names ("Help Desk Technician").
+ * #867: 27 reads British spellings as American ones ("Programme Manager").
  */
-export const FILTER_VERSION = 15;
+export const FILTER_VERSION = 27;
 
 export type Seniority =
   | 'intern'
@@ -243,6 +254,9 @@ const CANONICAL: Record<string, string> = {
   ui: 'user interface',
   ux: 'user experience',
   vp: 'vice president',
+  infosec: 'information security',
+  appsec: 'application security',
+  mlops: 'machine learning ops',
   internship: 'intern',
   trainee: 'intern',
   analytics: 'analyst',
@@ -447,6 +461,15 @@ const SHORT_FORMS: readonly ShortForm[] = [
   },
   // #764: words written two ways, and more short forms.
   { short: /\bhomecare\b/gi, long: 'home care' },
+  // #867: British spellings.
+  { short: /\bprogramme\b/gi, long: 'program' },
+  { short: /\bprogrammes\b/gi, long: 'programs' },
+  { short: /\bcentre\b/gi, long: 'center' },
+  { short: /\bcentres\b/gi, long: 'centers' },
+  { short: /\bmodeller\b/gi, long: 'modeler' },
+  { short: /\bmodelling\b/gi, long: 'modeling' },
+  { short: /\boptimisation\b/gi, long: 'optimization' },
+  { short: /\borganisation\b/gi, long: 'organization' },
   { short: /\bhelpdesk\b/gi, long: 'help desk' },
   { short: /\bgo[\s-]to[\s-]market\b/gi, long: 'gtm' },
   {
@@ -510,6 +533,8 @@ const JOINED = new RegExp(
   'gi',
 );
 
+/** Where a title's parts end: "Software Engineer, Backend", "Engineer (AI)", "Engineer - Data". */
+const TITLE_PARTS = /[,;:|()[\]–—]|\s-\s?|\s?-\s/;
 /**
  * Whether a short form means something else here: read in the title's first part when it is there
  * ("Staff TPM, Developer Platform" is no developer), else in all of it ("Engineer - SDR").
@@ -651,6 +676,7 @@ const RUNS_PROGRAMS = new Set(
 const COOPERATIVE = new Set(
   'store stores shop grocery food foods bank housing credit market retail'.split(' '),
 );
+const PROGRAM = /^program(?:me)?s?$/;
 /** "Data Entry" is no entry level, nor are "Re-Entry Vehicles". */
 const ENTRY_OF = new Set('data order field re'.split(' '));
 
@@ -666,12 +692,21 @@ function levelAt(words: string[], at: number): Seniority[] | undefined {
   const ofTheRole = LEVEL_OF_THE_ROLE[/^grads?$/.test(word) ? 'graduate' : word];
   // "Software Engineer, Graduate Program" is a graduate's job; its "Manager" runs it.
   const program = (after: string) =>
-    /^program(?:me)?s?$/.test(after) && !words.some((w) => RUNS_PROGRAMS.has(w));
+    PROGRAM.test(after) && !words.some((w) => RUNS_PROGRAMS.has(w));
   if (Object.hasOwn(LEVEL_OF, word) && ofTheRole?.has(next) && !program(next)) return undefined;
   switch (word) {
+    // Who runs intern programs, several of them, is no intern. A "Product Manager Internship
+    // Program" is one.
+    case 'intern':
+    case 'interns':
+    case 'internship':
+    case 'internships':
+      return /^program(?:me)?s$/.test(next) && words.slice(0, at).some((w) => RUNS_PROGRAMS.has(w))
+        ? undefined
+        : entryOf(LEVEL_OF, word);
     case 'early':
       if (next !== 'career') return undefined;
-      return /^program/.test(words[at + 2] ?? '') && !program(words[at + 2] ?? '')
+      return PROGRAM.test(words[at + 2] ?? '') && !program(words[at + 2] ?? '')
         ? undefined
         : ['junior'];
     // `tokens` gives "Co-op" as "coop", "co" and "op".
@@ -726,22 +761,41 @@ function levelsSaid(jobWords: string[], roleWords: Set<string>): Seniority[][] {
 /** Levels the job title states. */
 function jobLevels(jobWords: string[], roleWords: Set<string>): Set<Seniority> {
   const levels = new Set(levelsSaid(jobWords, roleWords).flat());
-  if (managerToo([...levels], roleWords, jobWords)) levels.add('manager');
+  for (const own of ownLevels([...levels], roleWords, jobWords)) levels.add(own);
   return levels;
 }
 /**
- * #767: a "Senior Engineering Manager" is a manager too, as the role's own word says. Not a
- * "Senior Product Manager", who manages no people.
+ * #804: a role's own words that lead people: a "Senior Director" is a director. Not "head", which may
+ * be a robot\'s.
  */
+const LEADS = new Set('director president chief lead'.split(' '));
+/** Beside one of these, or a grade alone ("II"), a manager manages people: not a "New Grad". */
 const MANAGER_GRADES: readonly Seniority[] = ['senior', 'lead', 'principal'];
-const managerToo = (
+/**
+ * #767, #804: the levels the role's own words say beside another level: a "Senior Engineering
+ * Manager" is a manager too, and so is an "Engineering Manager II". Not a "Senior Product Manager",
+ * who manages no people. None when the title says no other level: it is then not read at all.
+ */
+function ownLevels(
   levels: readonly Seniority[],
   roleWords: Set<string>,
   jobWords: string[],
-): boolean =>
-  roleWords.has('manager') &&
-  !NOT_PEOPLE_MANAGERS.some((words) => containsPhrase(jobWords, [...words, 'manager'])) &&
-  levels.some((level) => MANAGER_GRADES.includes(level));
+): Seniority[] {
+  if (levels.length === 0) return [];
+  // A level word, not only a grade ("II").
+  const worded = jobWords.some((word, at) => !roleWords.has(word) && levelAt(jobWords, at));
+  // A "Chief of Staff Intern" is no executive, nor a "Technical Lead, New Grad" a lead.
+  if (levels.includes('intern') || (worded && levels.every((level) => level === 'junior')))
+    return [];
+  const own = jobWords.flatMap((word, at) =>
+    LEADS.has(word) && roleWords.has(word) ? (levelAt(jobWords, at) ?? []) : [],
+  );
+  const manages =
+    roleWords.has('manager') &&
+    (!worded || levels.some((level) => MANAGER_GRADES.includes(level))) &&
+    !NOT_PEOPLE_MANAGERS.some((words) => containsPhrase(jobWords, [...words, 'manager']));
+  return manages ? [...own, 'manager'] : own;
+}
 
 // --- Places ---
 
@@ -922,12 +976,18 @@ function namesBeforeState(text: string, city: string, boroughs: boolean): boolea
     });
 }
 
+/** #831: an office's street alone, no city: "San Francisco Office (Fremont St)". Read so only
+ * when the job says its city apart: the bracket may be all that names it. */
+const STREET = /\([^(),;:/–—-]* (?:st|street|ave|avenue|blvd|rd|road)\.?\)/gi;
+
 /** Whether a job's place is in the city: its words name it, and nothing says another place. */
 function cityMatch(
-  location: FilterJob['locations'][number],
+  at: FilterJob['locations'][number],
   place: FilterPlace & { city: string },
   country: string | undefined,
 ): Tri {
+  const location =
+    at.city && at.text.includes('(') ? { ...at, text: at.text.replace(STREET, ' ') } : at;
   const elsewhere: Tri = country === place.country ? 'no' : 'unknown';
   const { country: _, city: __, region: ___, ...words } = location;
   const city = cityKey(
@@ -1022,6 +1082,197 @@ export function askedPlace(text: string, country: string): FilterPlace {
     : { country, region, city: parts.slice(0, -1).join(' ') };
 }
 
+const cities = (region: string, names: string): FilterPlace[] =>
+  names.split('|').map((city) => ({ country: 'US', region, city }));
+const SILICON_VALLEY = cities(
+  'CA',
+  'San Jose|Santa Clara|Sunnyvale|Mountain View|Palo Alto|Cupertino|Menlo Park|Milpitas|Los Gatos|Los Altos|Campbell|Redwood City',
+);
+const BAY_AREA = [
+  ...cities(
+    'CA',
+    'San Francisco|Bay Area|South San Francisco|Oakland|Berkeley|Emeryville|San Mateo|Foster City|Burlingame|San Bruno|San Carlos|Belmont|Fremont|Newark|Hayward|Pleasanton|Livermore|Dublin|San Ramon|Walnut Creek',
+  ),
+  ...SILICON_VALLEY,
+];
+const DALLAS = cities(
+  'TX',
+  'Dallas|Fort Worth|Plano|Irving|Frisco|Arlington|Richardson|Addison|Carrollton|Lewisville|Coppell|Grapevine|Southlake|Westlake|McKinney|Allen|Farmers Branch',
+);
+const TRIANGLE = cities('NC', 'Raleigh|Durham|Cary|Chapel Hill|Morrisville|Research Triangle Park');
+/** #831: more areas. The cities employers name in them, or whole states. */
+const states = (codes: string): FilterPlace[] =>
+  codes.split(' ').map((region) => ({ country: 'US', region }));
+const EAST_BAY = cities(
+  'CA',
+  'Oakland|Berkeley|Emeryville|Alameda|Fremont|Newark|Hayward|San Leandro|Pleasanton|Livermore|Dublin|San Ramon|Walnut Creek|Concord',
+);
+const ORANGE_COUNTY = cities(
+  'CA',
+  'Irvine|Costa Mesa|Santa Ana|Anaheim|Newport Beach|Huntington Beach|Tustin|Fullerton|Aliso Viejo|Lake Forest|Laguna Hills|Mission Viejo',
+);
+const LOS_ANGELES = cities(
+  'CA',
+  'Los Angeles|Santa Monica|Culver City|El Segundo|Torrance|Long Beach|Hawthorne|Pasadena|Burbank|Glendale|Manhattan Beach|Redondo Beach|Playa Vista|Venice|Beverly Hills|West Hollywood|Inglewood|Pomona',
+);
+const SOUTHERN_CALIFORNIA = [
+  ...LOS_ANGELES,
+  ...ORANGE_COUNTY,
+  ...cities(
+    'CA',
+    'San Diego|Poway|Carlsbad|La Jolla|Riverside|San Bernardino|Ontario|Santa Barbara|Thousand Oaks',
+  ),
+];
+const NORTHERN_CALIFORNIA = [
+  ...BAY_AREA,
+  ...EAST_BAY,
+  ...cities('CA', 'Sacramento|Folsom|Roseville|Santa Rosa|Santa Cruz'),
+];
+const NORTHERN_VIRGINIA = cities(
+  'VA',
+  'Arlington|Alexandria|McLean|Reston|Herndon|Tysons|Tysons Corner|Vienna|Fairfax|Falls Church|Chantilly|Ashburn|Sterling|Springfield|Leesburg|Manassas',
+);
+const DC_AREA = [
+  ...cities('DC', 'Washington'),
+  ...cities(
+    'MD',
+    'Bethesda|Rockville|Silver Spring|Gaithersburg|College Park|Greenbelt|Germantown',
+  ),
+  ...NORTHERN_VIRGINIA,
+];
+const SOUTH_FLORIDA = cities(
+  'FL',
+  'Miami|Fort Lauderdale|West Palm Beach|Palm Beach|Boca Raton|Coral Gables|Doral|Aventura|Hollywood|Sunrise|Plantation|Miramar|Delray Beach',
+);
+const TAMPA_BAY = cities('FL', 'Tampa|St. Petersburg|Clearwater');
+const NEW_ENGLAND = 'ME NH VT MA RI CT';
+const PACIFIC_NORTHWEST = 'WA OR';
+
+/** #811: US areas and short names people type, as the cities they mean. "LA" stays Louisiana. */
+const US_AREAS: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['sf', cities('CA', 'San Francisco')],
+  ['bay area', BAY_AREA],
+  ['sf bay area', BAY_AREA],
+  ['san francisco bay area', BAY_AREA],
+  ['silicon valley', SILICON_VALLEY],
+  ['dfw', DALLAS],
+  ['dallas fort worth', DALLAS],
+  ['research triangle', TRIANGLE],
+  ['research triangle park', TRIANGLE],
+  ['rtp', TRIANGLE],
+  [
+    'washington dc baltimore',
+    [
+      ...cities('DC', 'Washington'),
+      ...cities('MD', 'Baltimore|Bethesda|Rockville|Silver Spring|Columbia|Gaithersburg'),
+      ...cities('VA', 'Arlington|Alexandria|McLean|Reston|Herndon|Tysons|Fairfax|Chantilly'),
+    ],
+  ],
+  ['twin cities', cities('MN', 'Minneapolis|St. Paul|Bloomington|Eden Prairie')],
+  ['chicagoland', cities('IL', 'Chicago')],
+  ['philly', cities('PA', 'Philadelphia')],
+  ['vegas', cities('NV', 'Las Vegas')],
+  // #831
+  ['south bay', SILICON_VALLEY],
+  ['east bay', EAST_BAY],
+  ['orange county', ORANGE_COUNTY],
+  ['southern california', SOUTHERN_CALIFORNIA],
+  ['socal', SOUTHERN_CALIFORNIA],
+  ['northern california', NORTHERN_CALIFORNIA],
+  ['norcal', NORTHERN_CALIFORNIA],
+  ['northern virginia', NORTHERN_VIRGINIA],
+  ['nova', NORTHERN_VIRGINIA],
+  ['dmv', DC_AREA],
+  ['south florida', SOUTH_FLORIDA],
+  ['tampa bay', TAMPA_BAY],
+  ['silicon slopes', cities('UT', 'Lehi|Salt Lake City|Provo|Orem|Draper|Sandy|American Fork')],
+  ['new england', states(NEW_ENGLAND)],
+  ['pacific northwest', states(PACIFIC_NORTHWEST)],
+  ['pnw', states(PACIFIC_NORTHWEST)],
+  ['west coast', states('CA OR WA')],
+  ['midwest', states('IL IN IA KS MI MN MO NE ND OH SD WI')],
+  ['east coast', states(`${NEW_ENGLAND} NY NJ PA DE MD DC VA NC SC GA FL`)],
+]);
+/** The cities around these, for "Greater Seattle" and "Boston area". */
+const US_AROUND: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['seattle', cities('WA', 'Seattle|Bellevue|Redmond|Kirkland|Bothell|Renton')],
+  ['boston', cities('MA', 'Boston|Cambridge|Somerville|Waltham|Burlington|Newton|Watertown')],
+  ['san francisco', BAY_AREA],
+  ['sf', BAY_AREA],
+  ['dallas', DALLAS],
+  ['los angeles', LOS_ANGELES],
+  ['washington dc', DC_AREA],
+  ['washington d c', DC_AREA],
+  // "Washington, DC area"; with another state, it is not meant.
+  ['washington', DC_AREA],
+  ['miami', SOUTH_FLORIDA],
+  ['tampa', TAMPA_BAY],
+]);
+/** With "greater", "near" or "area" these codes are the city: "LA area", "NY metro". */
+const US_AROUND_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['la', LOS_ANGELES],
+  ['dc', DC_AREA],
+  ['d c', DC_AREA],
+  ['ny', cities('NY', 'New York')],
+]);
+/** With their state alone, only the city: "LA, CA". */
+const US_CODE: ReadonlyMap<string, FilterPlace[]> = new Map([
+  ['la', cities('CA', 'Los Angeles')],
+  ['ny', cities('NY', 'New York')],
+]);
+const NEAR = /^(?:in|near|around|greater|the) /i;
+/** #833: a part of a city is the city. Only London's: "Central Texas" is no Texas. */
+const PART = /^(?:downtown |(?:central|inner|outer|north|south|east|west|city of) (?=london\b))/i;
+/** At the end, or before the state: "Seattle area, WA". */
+const AREA = / (?:(?:metro|metropolitan) area|metroplex|metro|area)(?=,|$)/i;
+
+/** #811: `askedPlace`, and for an area ("Bay Area", "Greater Seattle, WA") the cities in it. */
+export function askedPlaces(text: string, country: string): FilterPlace[] {
+  const asIs = askedPlace(text, country);
+  let typed = oneSpaced(text);
+  let around = false;
+  let part = false;
+  for (;;) {
+    const read = askedPlace(typed, country);
+    const key = placeKey(read.city ?? typed);
+    const state = read.city === undefined ? undefined : read.region;
+    // "LA" alone is Louisiana; "LA area" and "LA, CA" are the city.
+    const code = around
+      ? US_AROUND_CODE.get(key)
+      : part || state !== undefined
+        ? US_CODE.get(key)
+        : undefined;
+    const area = code ?? (around ? US_AROUND.get(key) : undefined) ?? US_AREAS.get(key) ?? [];
+    // The state says which area is meant, not which part: "Washington DC-Baltimore Area, DC".
+    const isMeant =
+      country === 'US' &&
+      area.some(
+        ({ region = '' }) =>
+          state === undefined || readRegion('US', region) === readRegion('US', state),
+      );
+    if (isMeant) return [asIs, ...area];
+    // One word at a time: "the Bay Area" is the Bay Area.
+    const before = [NEAR, PART].find((words) => words.test(typed)) ?? AREA;
+    const shorter = typed.replace(before, '');
+    // "Near me" is not Maine; "near ME" is.
+    if (/^me$/i.test(shorter) && shorter !== 'ME') return [asIs];
+    if (shorter === typed) return typed === oneSpaced(text) ? [asIs] : [asIs, read];
+    // "In Seattle" is the city; "near Seattle" and "Seattle area" are around it.
+    part ||= before === PART;
+    around ||= before !== PART && !/^(?:in|the) /i.test(typed);
+    typed = shorter;
+  }
+}
+
+/** #819: saved places, and for an area saved as a city ("Bay Area, CA") the cities in it. */
+const withAreas = (places: FilterPlace[]): FilterPlace[] =>
+  places.flatMap((place) => {
+    if (place.city === undefined) return [place];
+    const text = [place.city, ...(place.region ? [place.region] : [])].join(', ');
+    // The first is the text as it is: the saved place itself.
+    return [place, ...askedPlaces(text, place.country).slice(1)];
+  });
+
 /** #772: whether a job's place is surely in the place asked for; unclear is no, unlike a setting. */
 export function isInPlace(location: FilterJob['locations'][number], place: FilterPlace): boolean {
   if (placeMatch(location, place, false) !== 'yes') return false;
@@ -1029,6 +1280,33 @@ export function isInPlace(location: FilterJob['locations'][number], place: Filte
   const region = regionMatch(location, place.country, place.region);
   // One city in two states: the state asked for is the one meant.
   return IN_TWO_STATES.has(placeKey(place.city)) ? region === 'yes' : region !== 'unknown';
+}
+
+/**
+ * Whether a job's place is in any of the places wanted. Many jobs share a place, and an area is
+ * dozens of cities, so each is compared once per list of places. A list is made once for each
+ * filter (`jobFilter`) and never changed; what is kept goes with it, and is emptied when full.
+ */
+const compared = new WeakMap<FilterPlace[], Map<string, Tri>>();
+const COMPARED_KEPT = 5_000;
+function inAnyPlace(
+  location: FilterJob['locations'][number],
+  places: FilterPlace[],
+  remote: boolean,
+): Tri {
+  let known = compared.get(places);
+  if (!known) {
+    known = new Map();
+    compared.set(places, known);
+  }
+  const key = `${remote}${JSON.stringify(location)}`;
+  const before = known.get(key);
+  if (before !== undefined) return before;
+  const all = places.map((place) => placeMatch(location, place, remote));
+  const result = all.includes('yes') ? 'yes' : all.includes('unknown') ? 'unknown' : 'no';
+  if (known.size >= COMPARED_KEPT) known.clear();
+  known.set(key, result);
+  return result;
 }
 
 /** `no` only when every place the job names is known to be outside every place the user wants. */
@@ -1040,11 +1318,9 @@ function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
   if (remote && places.some((place) => isOpenRemotely(where, [place.country]))) return 'yes';
   let unknown = false;
   for (const location of job.locations) {
-    for (const place of places) {
-      const result = placeMatch(location, place, remote);
-      if (result === 'yes') return 'yes';
-      if (result === 'unknown') unknown = true;
-    }
+    const result = inAnyPlace(location, places, remote);
+    if (result === 'yes') return 'yes';
+    if (result === 'unknown') unknown = true;
   }
   return unknown ? 'unknown' : 'no';
 }
@@ -1170,16 +1446,22 @@ function jobTypes({ title, employmentType }: FilterJob): string[] {
 /** Words to look for, read once for all the jobs a filter is asked about. */
 interface Phrase {
   text: string;
-  words: string[];
+  /** #807: its words, in each way its hyphens are written: "part-time" is "part time" too. */
+  ways: string[][];
   /** In each of `SPELLINGS`, for a job found by one. */
-  spelled: string[][];
+  spelled: string[][][];
 }
+/** As written too: a title's "Senior Part-Time Nurse" has the joined word between the others. */
+const waysOf = (text: string): string[][] => [...new Set([text, ...bothWays(text)])].map(tokens);
 const phrases = (texts: readonly string[]): Phrase[] =>
   texts.map((text) => ({
     text,
-    words: tokens(text),
-    spelled: SPELLINGS.map((spell) => tokens(spell(text))),
+    ways: waysOf(text),
+    spelled: SPELLINGS.map((spell) => waysOf(spell(text))),
   }));
+/** Whether a title's words have a phrase, in any of its ways. */
+const says = (words: string[], ways: readonly string[][]): boolean =>
+  ways.some((way) => containsPhrase(words, way));
 const excludedWord = ({ text }: Phrase): FilterReason => `excluded_word:${text.toLowerCase()}`;
 
 interface Candidate {
@@ -1228,6 +1510,27 @@ const levelsAsked = (seniority: Seniority[], title: string): Seniority[][] =>
     ? seniority.map((level) => [level])
     : levelsSaid(tokens(title), new Set(titleWords(title)));
 
+/** #860: one job under many names, each of them the others' too. */
+const IT_SUPPORT = [
+  'IT Support Specialist',
+  'IT Support Technician',
+  'IT Support Engineer',
+  'IT Support Analyst',
+  'Help Desk Technician',
+  'Help Desk Analyst',
+  'Help Desk Specialist',
+  'IT Help Desk Technician',
+  'IT Help Desk Analyst',
+  'IT Help Desk Specialist',
+  'Service Desk Analyst',
+  'Service Desk Technician',
+  'Service Desk Engineer',
+  'Desktop Support Technician',
+  'Desktop Support Specialist',
+  'Desktop Support Engineer',
+  'Desktop Support Analyst',
+];
+
 /**
  * #794: what else employers call the same job. Only names of one family of the catalog, so the daily
  * picks read the files they are in (`poolParts`), and only for a role that is this title: "Platform
@@ -1240,12 +1543,101 @@ export const OTHER_NAMES: readonly (readonly [string, readonly string[]])[] = [
   ['QA Engineer', ['Software Test Engineer']],
   ['UX Designer', ['Product Designer', 'UI Designer']],
   ['Data Analyst', ['BI Analyst']],
+  ['UI/UX Designer', ['UX Designer', 'UI Designer', 'Product Designer']],
+  ['Cybersecurity Engineer', ['Security Engineer']],
+  ['Cybersecurity Analyst', ['Security Analyst']],
+  ['SOC Analyst', ['Security Analyst']],
+  ['AI/ML Engineer', ['Machine Learning Engineer', 'AI Engineer']],
+  ['Data Science', ['Data Scientist']],
+  ['Product Management', ['Product Manager']],
+  ['Program Management', ['Program Manager']],
+  // #843: more kinds of work, as who does them.
+  ['Project Management', ['Project Manager']],
+  ['Software Development', ['Software Developer']],
+  ['Web Development', ['Web Developer']],
+  ['Frontend Development', ['Frontend Developer']],
+  ['Backend Development', ['Backend Developer']],
+  ['Full Stack Development', ['Full Stack Developer']],
+  ['Mobile Development', ['Mobile Developer', 'iOS Engineer', 'Android Engineer']],
+  ['Product Design', ['Product Designer']],
+  ['UX Design', ['UX Designer', 'Product Designer', 'UI Designer']],
+  ['UI/UX Design', ['UX Designer', 'UI Designer', 'Product Designer']],
+  ['Data Analysis', ['Data Analyst', 'BI Analyst']],
+  ['Business Analysis', ['Business Analyst']],
+  ['System Administration', ['System Administrator']],
+  ['Systems Administration', ['System Administrator']],
+  ['Database Administration', ['Database Administrator']],
+  ['Network Administration', ['Network Administrator']],
+  // #860: IT support, testing and security work goes by many names.
+  ...IT_SUPPORT.map((title) => [title, IT_SUPPORT.filter((other) => other !== title)] as const),
+  // Not the others' name: a grade is read only after the role's words ("… Technician I").
+  ['Desktop Support', IT_SUPPORT],
+  ['QA Tester', ['QA Engineer']],
+  ['QA Analyst', ['QA Engineer']],
+  ['Software Tester', ['QA Engineer']],
+  ['Manual Tester', ['QA Tester', 'QA Analyst']],
+  ['Automation Tester', ['Test Automation Engineer', 'QA Automation Engineer']],
+  ['QA Automation Engineer', ['Test Automation Engineer']],
+  ['Information Security Analyst', ['Security Analyst']],
+  ['Penetration Tester', ['Offensive Security Engineer']],
+  ['Front End Web Developer', ['Frontend Developer']],
+  ['BI Developer', ['BI Engineer', 'BI Analyst']],
+  ['Power BI Developer', ['BI Developer', 'BI Engineer', 'BI Analyst']],
 ];
-const titleOf = (title: string): string => titleWords(respelled(title)).sort().join(' ');
+/** Its short forms written out: "Helpdesk" is "Help Desk", and "BI" "Business Intelligence". */
+const titleOf = (title: string): string =>
+  titleWords(writtenOut(respelled(title)))
+    .sort()
+    .join(' ');
 const NAMED_TOO = new Map(OTHER_NAMES.map(([title, others]) => [titleOf(title), others]));
+/** #864: whether employers call this very role something else too. */
+export const hasOtherNames = (title: string): boolean =>
+  withSingular(title)
+    .flatMap(withOtherForms)
+    .some((form) => NAMED_TOO.has(titleOf(form)));
 const alsoCalled = (titles: string[]): string[] => [
   ...new Set([...titles, ...titles.flatMap((title) => NAMED_TOO.get(titleOf(title)) ?? [])]),
 ];
+
+/** "Data Engineer jobs", as people type it, is the role "Data Engineer". Only at the end. */
+const NO_ROLE = new Set('job jobs role roles position positions opening openings'.split(' '));
+/** Only after a word that names a job, and its grade: "Senior roles" and "Remote jobs" stay as they are typed. */
+const NAMES_JOB =
+  /(?:^|\s)(?:engineer|developer|programmer|analyst|scientist|researcher|designer|architect|administrator|admin|technician|specialist|consultant|tester|recruiter|accountant|nurse|(?:product|program|project|account) manager)s?(?: (?:[1-5]|i{1,3}|iv|v))?$/i;
+function roleTitle(title: string): string {
+  const words = title.split(/\s+/).filter(Boolean);
+  const end = words.findLastIndex((word) => !NO_ROLE.has(word.toLowerCase()));
+  const role = words.slice(0, end + 1).join(' ');
+  return NAMES_JOB.test(role) ? role : title;
+}
+
+/**
+ * #825: "Registered Nurses" is the role "Registered Nurse" too. A list, as "Sales Operations" is no
+ * "operation", and without the words that name a level: "Team Leads" would ask only for "team".
+ */
+const SEVERAL =
+  /\b(accountant|admin|administrator|advisor|architect|assistant|consultant|coordinator|driver|electrician|executive|master|mechanic|nurse|owner|programmer|recruiter|representative|researcher|specialist|supervisor|teacher|technician|tester|therapist|writer)s$/i;
+const withSingular = (title: string): string[] =>
+  SEVERAL.test(title) ? [title, title.replace(SEVERAL, '$1')] : [title];
+
+/** #829: what people save, and how employers write it. Only of a role: excluded words stay as typed. */
+const WRITTEN_AS: readonly (readonly [RegExp, string])[] = [
+  [/\bdot[ -]?net\b/i, '.NET'],
+  [/\bpen[ -]?tester\b/i, 'Penetration Tester'],
+  [/\bdevrel\b/i, 'Developer Relations'],
+];
+const ADMIN_AS: typeof WRITTEN_AS = [
+  [/\badmin$/i, 'Administrator'],
+  [/\badministrator$/i, 'Admin'],
+];
+function withOtherForms(title: string): string[] {
+  // Only beside its field: an "Admin" or a "Senior Admin" is office work as often.
+  const forms = titleWords(title).length > 1 ? [...WRITTEN_AS, ...ADMIN_AS] : WRITTEN_AS;
+  return [
+    title,
+    ...forms.flatMap(([form, as]) => (form.test(title) ? [title.replace(form, as)] : [])),
+  ];
+}
 
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
@@ -1253,15 +1645,19 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
   if (profile.roles.length > 0) {
     return profile.roles.map((r) => {
       const seniority = r.seniority.length > 0 ? r.seniority : (search?.seniority ?? []);
-      const titles = alsoCalled([r.title, ...r.altTitles]);
+      const own = [r.title, ...r.altTitles]
+        .map(roleTitle)
+        .flatMap(withSingular)
+        .flatMap(withOtherForms);
+      const titles = alsoCalled(own);
       return {
         roleId: r.roleId,
         titles: titles.map(titleWords),
         // Not the other names: a job that has the role's own comes first.
-        names: [r.title, ...r.altTitles].flatMap(roleNames),
+        names: own.flatMap(roleNames),
         spelled: spelledWords(titles),
         seniority,
-        asked: levelsAsked(seniority, r.title),
+        asked: levelsAsked(seniority, roleTitle(r.title)),
         places: r.locations ?? search?.locations ?? [],
         exclude: phrases(r.exclude),
         priority: r.priority,
@@ -1321,7 +1717,16 @@ export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
 }
 
 /** #619: the filter for one person, their words read once: for many jobs in one call. */
-export function jobFilter(profile: FilterProfile): (job: FilterJob) => JobFilter {
+export function jobFilter(saved: FilterProfile): (job: FilterJob) => JobFilter {
+  const profile: FilterProfile = {
+    ...saved,
+    roles: saved.roles.map((role) =>
+      role.locations ? { ...role, locations: withAreas(role.locations) } : role,
+    ),
+    ...(saved.search
+      ? { search: { ...saved.search, locations: withAreas(saved.search.locations) } }
+      : {}),
+  };
   const words: ProfileWords = {
     candidates: candidatesFrom(profile),
     excluded: phrases(profile.search?.excludeKeywords ?? []),
@@ -1353,7 +1758,7 @@ function judge(
 
   // Settings that apply to every role.
   const global: FilterReason[] = [];
-  const unwanted = excluded.find((w) => containsPhrase(jobWords, w.words));
+  const unwanted = excluded.find((w) => says(jobWords, w.ways));
   if (unwanted !== undefined) global.push(excludedWord(unwanted));
   // #784: a job typed hybrid may be remote too, in the countries of the role it matches.
   const typedOff =
@@ -1392,7 +1797,7 @@ function judge(
     if (wrongWorkplace(places)) global.push('workplace');
     if (placesMatch(job, places) === 'no') global.push('place');
     if (global.length > 0) return result('not_relevant', global);
-    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
+    const skill = skills.some((s) => says(jobWords, s.ways));
     return result('candidate', [skill ? 'skill_in_title' : 'no_target_roles', ...notes]);
   }
 
@@ -1405,13 +1810,11 @@ function judge(
     const { at } = found;
     const reasons: FilterReason[] = [];
     const word =
-      c.exclude.find((w) => containsPhrase(jobWords, w.words)) ??
+      c.exclude.find((w) => says(jobWords, w.ways)) ??
       // A job found by its other spelling: every excluded word is read in it too.
       (at === undefined
         ? undefined
-        : [...excluded, ...c.exclude].find((w) =>
-            containsPhrase(found.words, w.spelled[at] ?? []),
-          ));
+        : [...excluded, ...c.exclude].find((w) => says(found.words, w.spelled[at] ?? [])));
     if (word !== undefined) reasons.push(excludedWord(word));
     if (c.seniority.length > 0) {
       const levels = jobLevels(found.words, new Set(found.hit));
@@ -1428,7 +1831,7 @@ function judge(
   // Only from the profile (no roles): a skill in the title also counts as a match.
   if (matched.length === 0 && profile.roles.length === 0) {
     const places = search?.locations ?? [];
-    const skill = skills.some((s) => containsPhrase(jobWords, s.words));
+    const skill = skills.some((s) => says(jobWords, s.ways));
     if (skill && !wrongWorkplace(places) && placesMatch(job, places) !== 'no') {
       matched.push({
         ...candidates[0],
@@ -1508,9 +1911,10 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
       const other = said.filter((levels) => !isAsked(levels, c.asked));
       if (said.length > 0 && other.length === 0) return ['asked'];
       // A senior manager, for a person who asks for manager, as a manager whose title says no more.
-      const manager = isAsked(['manager'], c.asked);
       return [
-        other.every((levels) => manager && managerToo(levels, role, found.words))
+        other.every((levels) =>
+          ownLevels(levels, role, found.words).some((own) => isAsked([own], c.asked)),
+        )
           ? 'not_said'
           : 'other',
       ];
@@ -1519,8 +1923,6 @@ export function levelFit(profile: FilterProfile): (job: FilterJob, kept: JobFilt
   };
 }
 
-/** Where a title's parts end: "Software Engineer, Backend", "Engineer (AI)", "Engineer - Data". */
-const TITLE_PARTS = /[,;:|()[\]–—]|\s-\s?|\s?-\s/;
 /** Fields named side by side: "AI/ML Engineer", "Data & Analytics Engineer". */
 const SIDE_BY_SIDE = /\/|&|\sand\s/i;
 /** Jobs of their own, whatever field is beside them: "Senior Manager, Data Engineering". */

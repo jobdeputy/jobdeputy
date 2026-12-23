@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { dayHere, postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -25,7 +24,7 @@ const text = copy.jobsPage.preview;
 /**
  * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
  * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
- * #121: first), then one score block (Job fit and its `match`), the steps (`actions`), one
+ * #121: first), then how well it fits (one headline, #847, and its `match`), the steps (`actions`), one
  * About the job group (why it fits, the AI's reasons; its visa sponsorship, #554; the posting's own text, read when it opens
  * and cut to 10 lines when longer; Open the posting), and its `footer`. Its title takes the focus
  * when it opens, so the change is announced; closing hands the focus back (the caller's job, to
@@ -47,7 +46,7 @@ export function JobPreview({
   back?: string;
   /** #121: how to apply, in the header under the title (in Matches, ApplyActions). */
   apply?: ReactNode;
-  /** #121: the Résumé match box, beside Job fit (in Matches, ResumeMatch). */
+  /** How much of the job the résumé covers, under the fit (in Matches, ResumeMatch). */
   match?: ReactNode;
   /** What else can be done with the job (the résumé, the letter), under its fit. */
   actions?: ReactNode;
@@ -100,29 +99,24 @@ export function JobPreview({
         {apply}
       </header>
       <div className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:pb-8">
-        {/* #121: one score block, Job fit and Résumé match side by side (stacked when narrow). */}
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
+        {/* #847: how well the job fits, then how much of it the résumé covers. */}
+        <div className="grid gap-3">
           <section
             aria-labelledby="job-fit-title"
             className="grid content-start gap-1 rounded-[14px] border border-line bg-paper p-3"
           >
+            {/* #847: the one headline, in words; its number is a detail under it. */}
             <h3
               id="job-fit-title"
-              className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase"
+              className="m-0 font-display text-[1.75rem] leading-tight font-medium tracking-[-0.03em]"
             >
-              {text.fitTitle}
+              {fill(text.fitTitle, { fit: text.fitWords[fit] })}
             </h3>
-            {/* #121: a number, as Résumé match beside it, so the two read as one score block. */}
-            <p className="m-0 font-display text-[1.75rem] leading-none font-medium tracking-[-0.03em]">
-              {summary.relevance ? (
-                String(summary.relevance.score)
-              ) : (
-                <span aria-hidden="true" className="text-ink-soft">
-                  {text.fitDash}
-                </span>
-              )}
-            </p>
-            <FitLabel fit={fit} />
+            {summary.relevance && (
+              <p className="m-0 text-sm font-[650] text-ink-soft">
+                {fill(text.fitNumber, { score: String(summary.relevance.score) })}
+              </p>
+            )}
             {summary.relevance && (
               <p className="m-0 text-sm text-muted-foreground">
                 {summary.relevance.cap

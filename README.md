@@ -38,7 +38,7 @@ Add JobDeputy to your assistant once, sign in, and choose what it may do.
 | **Claude** (claude.ai, desktop) | **Customize → Plugins → Add → Add marketplace**, enter `jobdeputy/jobdeputy`, install **JobDeputy**, then connect it under **Connectors**. |
 | **Claude Code** | `/plugin install jobdeputy --marketplace jobdeputy/jobdeputy`, then `/mcp` to sign in. |
 | **OpenAI Codex, VS Code** | Add a remote MCP server: `https://api.jobdeputy.com/mcp` |
-| **Cursor, Gemini CLI, other MCP apps** | The same address, with the OAuth Client ID from **Assistants** in JobDeputy. |
+| **Cursor, Gemini CLI, other MCP apps** | The same address, with the OAuth Client ID from **AI assistants** in JobDeputy. |
 
 Then ask, for example: *"What are my best matches this week?"* or *"Tailor my résumé for the Acme job, and write a cover letter."* More in [Help](https://jobdeputy.com/help).
 

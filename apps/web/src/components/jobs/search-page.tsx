@@ -38,20 +38,20 @@ const searchText = copy.searchPage;
  * The Search tab (#52; Find jobs came from #49's Job matches page): a link in. Find jobs takes one
  * careers page or GitHub list; the deputy reads it in the background (the crawl), and the tab
  * follows the newest crawl, so one started before a reload or in another tab is followed too.
- * Then Bring a job, Also search here (#498: other sites' own search, with the person's filters),
+ * Then Add a job you found, More places to look (#498: other sites' own search, with the person's filters),
  * and the runs so far (RunHistory). The jobs found show in Matches.
  */
 export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
   const crawl = latest.data ?? null;
-  // #385: a brought job's run is followed in Bring a job; the link form shows the newest search
+  // #385: a brought job's run is followed in Add a job you found; the link form shows the newest search
   // of a link, from the runs the history below has read (no read of its own).
   const runs = useRuns(crawl?.crawlId);
   const search =
     crawl?.kind === 'paste' ? (runs.data?.find((run) => run.kind !== 'paste') ?? null) : crawl;
-  // Drawn again when the shown run's time is up (a brought one has its own, in Bring a job).
+  // Drawn again when the shown run's time is up (a brought one has its own, in Add a job you found).
   useRenderAtDeadline(search);
-  // #498 part 2: what Matches reflects, so Also search here reads it as the Matches tab does.
+  // #498 part 2: what Matches reflects, so More places to look reads it as the Matches tab does.
   const listVersion = useListVersion(latest);
   // #121: the large header welcomes a first search only. Compact until a fresh read says no run
   // was made (a list read elsewhere may be behind; a failed read says nothing), then decided

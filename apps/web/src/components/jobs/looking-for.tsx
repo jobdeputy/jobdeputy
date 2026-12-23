@@ -34,7 +34,7 @@ export function lookingForFacts(profile: Profile, search: SavedAnswers): FactRow
 }
 
 /**
- * #548: "Your deputy is looking for", on an empty Matches tab (where the app opens after the
+ * #548: "What you are looking for", on an empty Matches tab (where the app opens after the
  * set-up): the job titles, editable in place (`RolesGroup`, as in Profile), the level and the
  * country, so the first screen shows what was chosen instead of only an empty table. When the
  * shared catalog's matching is built (catalog.md, build step 3), this card is where "Searching…"

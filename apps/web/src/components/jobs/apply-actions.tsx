@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils.ts';
 const text = copy.matchesPage.apply;
 
 /**
- * Applying, in Matches' job pane (#52 PR C, locked on the issue): **Manual apply** opens the
+ * Applying, in Matches' job pane (#52 PR C, locked on the issue): **Apply on the employer’s site** opens the
  * employer's application (its apply page, else the posting) in a new tab, and asks "Did you
  * apply on the employer site?" (the prototype's check): I applied marks the job applied, and it
  * leaves Matches (`onApplied`); Not yet puts the question away. **Auto apply** shows, unavailable,
@@ -38,9 +38,9 @@ const text = copy.matchesPage.apply;
  * tab; it can only have moved on) or gone (404) leaves Matches (`onGone`). Any other failure is said below the
  * actions, and the list is read again (`onFailed`).
  *
- * #52 PR E (0013): while the job's company cools down (`coolingDownUntil`), Manual apply is
+ * #52 PR E (0013): while the job's company cools down (`coolingDownUntil`), Apply on the employer’s site is
  * unavailable, saying until when. An "I applied" refused for that (the list was out of date) says
- * so: the question goes, and if it had the focus, Manual apply takes it (its description says why
+ * so: the question goes, and if it had the focus, Apply on the employer’s site takes it (its description says why
  * and until when once the list is read again, which turns it off).
  *
  * #531: once asked (the employer's page opened), the question stays while the person is away,
@@ -167,7 +167,7 @@ export function ApplyActions({
         return;
       }
       setSaving(false);
-      // Refused for the cooldown: nothing to ask any more. Manual apply is the same element
+      // Refused for the cooldown: nothing to ask any more. Apply on the employer’s site is the same element
       // (unavailable once the list is read again): the focus, if the question had it, goes
       // there. What went wrong stays said (it is why the question goes).
       if (coolingDown(error)) {
@@ -314,7 +314,7 @@ export function ApplyActions({
       )}
       {/*
        * Always there, so a failure is read out when it comes. Outside the question: a refusal for
-       * the cooldown closes the question, and stays said until Manual apply is pressed again.
+       * the cooldown closes the question, and stays said until Apply on the employer’s site is pressed again.
        */}
       <p
         key={failure?.count ?? 0}
@@ -328,7 +328,7 @@ export function ApplyActions({
 }
 
 /**
- * Why Manual apply is off, and until when (the day here). #539: the limit sentence only when the
+ * Why Apply on the employer’s site is off, and until when (the day here). #539: the limit sentence only when the
  * limit is the reason; another job's packet still out says so.
  */
 function coolingLine(job: JobSummary, until: string, cooldown: Cooldown | undefined): string {

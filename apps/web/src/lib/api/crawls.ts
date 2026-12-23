@@ -27,7 +27,7 @@ export interface Crawl {
   /**
    * #50: `list` for a list of roles (a GitHub repository): its best companies are crawled.
    * #385: `paste` for a job the person brought (in the run history as a brought job; Search's
-   * Bring a job follows it by its ID).
+   * Add a job you found follows it by its ID).
    */
   kind?: 'list' | 'paste';
   /** #385: the brought job's ID (`kind: paste`). */
@@ -238,7 +238,7 @@ export function bringJob(api: ApiClient, job: BroughtJob): Promise<Crawl> {
 /**
  * #385: one crawl, followed by its ID every `every` ms until its job is saved and scored, or it
  * failed (a
- * brought job's run, in Bring a job). Null: nothing to follow.
+ * brought job's run, in Add a job you found). Null: nothing to follow.
  */
 export function useCrawl(crawlId: string | null, every = CRAWL_CHECK_EVERY_MS) {
   const api = useApi();
