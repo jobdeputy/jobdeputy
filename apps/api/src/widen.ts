@@ -1,8 +1,8 @@
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
-  /(?:,? ?\b(?:with|and))? ?\b\d{1,2}\+?(?: ?(?:-|–|to) ?\d{1,2}\+?)? ?(?:years?|yrs?|yoe)\b(?: of)?(?: (?:work |professional )?(?:experience|exp)\b)?/gi,
-  /,? ?\b(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
+  /(?:,? ?\b(?:with|and))?(?:,? ?\b(?:experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}\+?(?: ?(?:-|–|to) ?\d{1,2}\+?)? ?(?:years?|yrs?|yoe)\b(?: of)?(?: (?:work |professional )?(?:experience|exp)\b)?/gi,
+  /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
   /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
 ];
 const NO_EXPERIENCE =
@@ -25,14 +25,13 @@ export function widened(query: string): string | undefined {
   if (isNew) line = line.replace(NO_EXPERIENCE, ' ');
   for (const words of UNLISTED) line = line.replace(words, ' ');
   for (const [language, framework] of WRITTEN_IN) {
-    // "Java Spring Boot developer" says it already.
-    const isSaid = new RegExp(`\\b${language}\\b`, 'i').test(line);
-    let named = isSaid;
-    line = line.replace(framework, () => {
-      if (named) return ' ';
-      named = true;
-      return language;
-    });
+    line = line
+      .replace(framework, language)
+      // Said twice then: "Java Spring Boot developer", "Django or Flask developer".
+      .replace(
+        new RegExp(`\\b(${language})(?:(?: ?[,/&] ?| (?:or|and) | )${language}\\b){1,5}`, 'gi'),
+        '$1',
+      );
   }
   line = line
     .split(/\s/)
@@ -40,6 +39,13 @@ export function widened(query: string): string | undefined {
     .join(' ')
     .replace(/^,|,$/g, '')
     .trim();
+  // "Django developer or Flask developer" is one job.
+  const jobs = line.split(/ or /i);
+  line = jobs
+    .filter((job, at) => jobs.findIndex((one) => one.toLowerCase() === job.toLowerCase()) === at)
+    .join(' or ');
+  // "Startups in Seattle" names a place and no work.
+  if (/^(?:in|near|around) /i.test(line)) line = `jobs ${line}`;
   if (line === query.trim() || !/\p{L}/u.test(line)) return undefined;
   return isNew ? `entry level ${line}` : line;
 }

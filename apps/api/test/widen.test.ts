@@ -20,6 +20,17 @@ describe('widened (#925)', () => {
     ['spring developer', 'Java developer'],
     ['django flask developer', 'Python developer'],
     ['wordpress developer', 'PHP developer'],
+    ['django or flask developer', 'Python developer'],
+    ['django/flask developer', 'Python developer'],
+    ['django developer or flask developer', 'Python developer'],
+    ['java or spring boot developer', 'java developer'],
+    ['django or react developer', 'Python or react developer'],
+    ['startups in Seattle', 'jobs in Seattle'],
+    ['no experience in Seattle', 'entry level jobs in Seattle'],
+    ['software engineer experience 5 years', 'software engineer'],
+    ['software engineer minimum 5 years experience', 'software engineer'],
+    ['software engineer with at least 5 years experience', 'software engineer'],
+    ['data analyst with no degree', 'data analyst'],
   ])('reads "%s" as "%s"', (typed, wide) => {
     expect(widened(typed)).toBe(wide);
   });
