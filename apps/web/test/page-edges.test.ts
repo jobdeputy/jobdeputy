@@ -19,7 +19,10 @@ describe('page edges', () => {
       /html:has\(\[data-mode="night"\]\),\s*html:has\(\[data-mode="night"\]\) body\s*\{\s*background-color: var\(--color-paper-night\);/,
     );
     // The same colour as the night page itself.
-    const night = tokens.match(/\[data-mode="night"\] \{[^}]*--color-paper: (#[0-9a-f]{6})/)?.[1];
+    const night = tokens.match(
+      /\[data-mode="night"\][^{]*\{[^}]*--color-paper: (#[0-9a-f]{6})/,
+    )?.[1];
+    expect(night).toBeDefined();
     expect(tokens).toContain(`--color-paper-night: ${night};`);
   });
 });

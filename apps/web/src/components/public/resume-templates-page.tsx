@@ -20,6 +20,7 @@ import {
   HowSteps,
   LOG_STEP_MS,
   PrivacyNote,
+  RelatedTools,
   ResumeDrop,
   StepTitle,
   TemplateGallery,
@@ -37,10 +38,6 @@ import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumeTemplatesPage;
-type Industry = keyof typeof text.samples;
-const INDUSTRIES = Object.keys(text.samples) as Industry[];
-/** An industry's made-up sample résumé, as text. */
-const sampleText = (industry: Industry) => text.samples[industry].join('\n');
 /** A template's own made-up person, in its role (the gallery card and Use show it). */
 const roleText = (id: DesignId) => text.roleSamples[id].join('\n');
 const ROLE_BLOCKS = Object.fromEntries(
@@ -181,7 +178,6 @@ export function ResumeTemplatesPage({
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
-  const [industry, setIndustry] = useState<Industry>('software');
   const [body, setBody] = useState<string | null>(null);
   const [sample, setSample] = useState(false);
   const [working, setWorking] = useState(false);
@@ -236,9 +232,11 @@ export function ResumeTemplatesPage({
   const open = (
     event?: FormEvent<HTMLFormElement>,
     nextDesign: DesignId = design,
-    sample: string = sampleText(industry),
+    sample: string = roleText(nextDesign),
   ) => {
     event?.preventDefault();
+    // #602: only ever the person's own résumé; nothing is made from an empty page.
+    if (!resume) return;
     const fromFile = resume ? templateText(templateBlocks(resume.text)) : null;
     const next = fromFile ?? sample;
     const lines = logOf(templateBlocks(next), !fromFile, resume?.text ?? '', nextDesign);
@@ -256,10 +254,15 @@ export function ResumeTemplatesPage({
   };
   const pick = (next: DesignId) => {
     setDesign(next);
-    if (body === null) {
-      fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' });
-      open(undefined, next, roleText(next));
+    if (body !== null) return;
+    fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' });
+    if (!resume) {
+      // No résumé yet: ask for one first, at the drop box.
+      setError(text.needFile);
+      fileInput.current?.focus({ preventScroll: true });
+      return;
     }
+    open(undefined, next);
   };
   const again = () => {
     remove();
@@ -309,39 +312,32 @@ export function ResumeTemplatesPage({
             onChoose={(file) => void choose(file)}
             onRemove={remove}
           />
-          {!resume && (
-            <label className="-mt-2 flex flex-wrap items-center gap-2 text-sm font-[620]">
-              {text.industryLabel}
-              <select
-                value={industry}
-                onChange={(event) => setIndustry(event.target.value as Industry)}
-                className="min-h-10 rounded-[12px] border border-line bg-surface px-3 py-1.5 font-normal outline-none focus:border-green focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {INDUSTRIES.map((id) => (
-                  <option key={id} value={id}>
-                    {text.industries[id]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {/* #602: the six templates are shown full size below; pick one there, not twice. */}
           <div className="grid gap-1.5">
             <StepTitle n={2} done={body !== null}>
               {text.stepDesign}
             </StepTitle>
-            <Choice
-              legend={text.designLabel}
-              quietLegend
-              name={`${form}-design`}
-              value={design}
-              onChange={setDesign}
-              options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
-            />
+            {(resume || error !== text.needFile) && (
+              <p className="m-0 text-sm text-muted-foreground">
+                {resume ? text.stepDesignMine : text.stepDesignLine}
+              </p>
+            )}
           </div>
           {working && <AgentLog label={text.log.label} lines={log} still={still} />}
           <div className="grid gap-2">
-            <Button type="submit" size="lg" className="w-full" disabled={reading} pending={working}>
-              {resume ? text.makeMine : text.makeSample}
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              disabled={reading}
+              pending={working}
+              onClick={() =>
+                document
+                  .getElementById('resume-gallery')
+                  ?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+              }
+            >
+              {text.seeTemplates}
             </Button>
             <span className="text-center text-sm text-muted-foreground">{text.note}</span>
           </div>
@@ -444,6 +440,7 @@ export function ResumeTemplatesPage({
             roles={text.roles}
           />
         )}
+        {body !== null && <RelatedTools here="resume" />}
       </div>
       <DeputyThinks id="resume-templates-think" text={text} />
       <FeatureCards

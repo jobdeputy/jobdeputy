@@ -20,3 +20,22 @@ describe('the role and company a post states (#773)', () => {
     expect([draft.facts.role, draft.facts.company]).toEqual([role, company]);
   });
 });
+
+describe('a letter from the job post alone (#602)', () => {
+  const post =
+    'Acme is hiring a Machine Learning Engineer. Requirements: Python, SQL and PyTorch. You will also use Kubernetes.';
+
+  test.each(['formal', 'warm', 'short'] as const)(
+    '%s: names the role and company, claims nothing, and leaves a blank per skill asked for',
+    (tone) => {
+      const draft = draftLetter('', post, tone, t.tones[tone], t.gaps);
+      const text = draft.paragraphs.join('\n');
+      expect(text).toContain('Machine Learning Engineer');
+      expect(text).toContain('Acme');
+      expect(text).not.toMatch(/my experience matches|my résumé shows|I also bring/i);
+      expect(draft.gaps.length).toBeGreaterThanOrEqual(2);
+      expect(draft.gaps.every((gap) => gap.startsWith('[Where you’ve used'))).toBe(true);
+      expect(draft.facts.words).toBe(0);
+    },
+  );
+});

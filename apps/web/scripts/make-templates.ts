@@ -174,7 +174,6 @@ writeFileSync(
   `${JSON.stringify(
     {
       hash: templatesHash(root, [
-        copy.resumeTemplatesPage.samples,
         copy.resumeTemplatesPage.roleSamples,
         copy.coverLetterPage.sampleLetters,
       ]),

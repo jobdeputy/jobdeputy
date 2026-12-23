@@ -115,6 +115,26 @@ describe('the public pages (#304)', () => {
     expect(window.location.pathname).toBe('/help');
   });
 
+  it('sends the résumé tool’s step 2 to the full-size templates below, not a second picker (#602)', async () => {
+    window.history.replaceState(null, '', '/resume-templates');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const card = (await screen.findByText(copy.resumeTemplatesPage.stepDesign)).closest('form');
+    expect(card).not.toBeNull();
+    // No design list or sample menu in the card: the six are chosen in the gallery.
+    expect(within(card as HTMLElement).queryByRole('radio')).toBeNull();
+    expect(within(card as HTMLElement).queryByRole('combobox')).toBeNull();
+    const gallery = document.getElementById('resume-gallery');
+    expect(gallery).not.toBeNull();
+    const scroll = vi.fn();
+    (gallery as HTMLElement).scrollIntoView = scroll;
+    fireEvent.click(
+      within(card as HTMLElement).getByRole('button', {
+        name: copy.resumeTemplatesPage.seeTemplates,
+      }),
+    );
+    expect(scroll).toHaveBeenCalled();
+  });
+
   it.each(['/ats-checker', '/cover-letter', '/resume-templates'])(
     '%s follows the landing’s colour flow and ends with its closing section, signed out (#602)',
     async (path) => {
@@ -197,6 +217,44 @@ describe('the public pages (#304)', () => {
     ).closest('section');
     expect(band?.hasAttribute('data-keep-day')).toBe(true);
     localStorage.removeItem('jd-landing-mode');
+  });
+
+  it('writes a cover letter from the job post alone, then points to the other tools (#602)', async () => {
+    window.history.replaceState(null, '', '/cover-letter');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const text = copy.coverLetterPage;
+    fireEvent.change(await screen.findByRole('textbox', { name: new RegExp(text.stepJob) }), {
+      target: {
+        value: 'Acme is hiring a Machine Learning Engineer. Requirements: Python, SQL and PyTorch.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: text.make }));
+    const related = await screen.findByRole(
+      'navigation',
+      { name: copy.toolLinks.label },
+      { timeout: 8000 },
+    );
+    expect(
+      within(related)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual(['/ats-checker', '/resume-templates']);
+    localStorage.clear();
+  });
+
+  it('opens a résumé template only once a résumé is in, asking for one first (#602)', async () => {
+    window.history.replaceState(null, '', '/resume-templates');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const gallery = await waitFor(() => {
+      const found = document.getElementById('resume-gallery')?.closest('section');
+      if (!found) throw new Error('no gallery');
+      return found;
+    });
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Use Banner' }));
+    expect(await screen.findByText(copy.resumeTemplatesPage.needFile)).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: copy.resumeTemplatesPage.previewLabel }),
+    ).toBeNull();
   });
 
   it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {
@@ -374,6 +432,17 @@ describe('the footer (#304)', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'Connect your assistant.' });
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('keeps the header and footer as wide as the content when the page is zoomed out (#602)', async () => {
+    window.history.replaceState(null, '', '/privacy');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    await screen.findByRole('heading', { level: 1 });
+    // Wider than its content, a zoomed-out page centres both, never stretching them edge to edge.
+    expect(document.querySelector('header')?.className).toContain(
+      'mx-[max(12px,calc((100%-1280px)/2))]',
+    );
+    expect(document.querySelector('footer')?.className).toContain('max-w-[1440px]');
   });
 
   it('links Privacy, Terms, Help and the support address', () => {

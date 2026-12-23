@@ -45,6 +45,8 @@ export function countCoverLetter(
 export interface ToneCopy {
   /** Names the role and the company. Slots: {role}, {company}. */
   opening: string;
+  /** The same with no résumé: no claim about experience it hasn't seen. Slots: {role}, {company}. */
+  openingPost: string;
   /** The person now, from the résumé's latest title. Slot: {title}. */
   current: string;
   /** One per matched skill, with the résumé's line that shows it. Slots: {skill}, {evidence}. */
@@ -71,6 +73,8 @@ export interface GapCopy {
   role: string;
   /** Slot: {skill}. */
   skill: string;
+  /** With no résumé, one per skill the post asks for. Slot: {skill}. */
+  fromPost: string;
   name: string;
 }
 
@@ -264,6 +268,30 @@ export function draftLetter(
     words: resume.split(/\s+/).filter(Boolean).length,
     quoted: proven,
   };
+
+  // #602: with no résumé, written from the post alone: nothing claimed, a blank per skill it asks
+  // for, for the person to fill with their own experience.
+  if (facts.words === 0) {
+    const blanks = ordered
+      .slice(0, Math.max(2, shape.skills))
+      .map((k) => fillSlots(gaps.fromPost, { skill: k.term }));
+    const sentences: Record<Part, string[]> = {
+      opening: [fillSlots(tone.openingPost, slot)],
+      current: [],
+      skills: blanks.length > 0 ? blanks : [fillSlots(gaps.fromPost, { skill: slot.role })],
+      gap: [],
+      closing: [fillSlots(tone.closing, slot)],
+    };
+    const paragraphs = shape.layout
+      .map((parts) =>
+        parts
+          .flatMap((p) => sentences[p])
+          .join(' ')
+          .trim(),
+      )
+      .filter(Boolean);
+    return { facts: { ...facts, missing: null }, paragraphs, gaps: gapsIn(paragraphs) };
+  }
 
   const sentences: Record<Part, string[]> = {
     opening: [fillSlots(tone.opening, slot)],

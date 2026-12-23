@@ -12,6 +12,11 @@ import { DeputySpeech, DeputyStatus } from '@/components/deputy/deputy-speech.ts
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthMode } from '@/components/landing/auth-button.tsx';
 import { SectionHeading } from '@/components/landing/section-heading.tsx';
+import {
+  ATS_PATH,
+  COVER_LETTER_PATH,
+  RESUME_TEMPLATES_PATH,
+} from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { clearHandOvers } from '@/lib/tool-hand-over.ts';
@@ -244,9 +249,12 @@ export function ResumeDrop({
   inputRef,
   onChoose,
   onRemove,
+  small = false,
 }: {
   id: string;
   text: DropText;
+  /** #602: a slim drop box, where the résumé is optional (the cover letter). */
+  small?: boolean;
   resume: { name: string; size?: number } | null;
   reading: boolean;
   /** The scan line across the chosen file, while the deputy works on it. */
@@ -302,7 +310,8 @@ export function ResumeDrop({
           onDragLeave={() => setDragging(false)}
           onDrop={drop}
           className={cn(
-            'grid min-h-32 cursor-pointer place-content-center gap-1 rounded-[18px] border-2 border-dashed p-5 text-center focus-within:border-green focus-within:outline-2 focus-within:outline-ring hover:border-green',
+            'grid cursor-pointer place-content-center gap-1 rounded-[18px] border-2 border-dashed text-center focus-within:border-green focus-within:outline-2 focus-within:outline-ring hover:border-green',
+            small ? 'min-h-16 px-4 py-2.5' : 'min-h-32 p-5',
             dragging ? 'border-green bg-green-wash' : 'border-line bg-ink/[0.02]',
           )}
         >
@@ -315,7 +324,9 @@ export function ResumeDrop({
               </>
             )}
           </span>
-          <span className="text-sm text-muted-foreground">{text.dropHint}</span>
+          <span className={cn('text-muted-foreground', small ? 'text-xs' : 'text-sm')}>
+            {text.dropHint}
+          </span>
         </label>
       )}
       <input
@@ -616,16 +627,41 @@ export function TemplateGallery<T extends string>({
  * What the tool keeps, where and for how long, and Clear my data (agreed on #773): the page's
  * résumé, post and result are dropped, and every hand-over this tab holds (lib/tool-hand-over.ts).
  */
-export function PrivacyNote({
-  line,
-  handOver = false,
-  onClear,
-}: {
-  line: string;
-  /** The tool hands over across a sign-up (the ATS checker, the cover letter). */
-  handOver?: boolean;
-  onClear: () => void;
-}) {
+const TOOL_PATHS = { ats: ATS_PATH, letter: COVER_LETTER_PATH, resume: RESUME_TEMPLATES_PATH };
+
+/** #602: under a tool's result, the other two free tools, so finishing one leads to the next. */
+export function RelatedTools({ here }: { here: keyof typeof TOOL_PATHS }) {
+  const t = copy.toolLinks;
+  const others = (['ats', 'letter', 'resume'] as const).filter((id) => id !== here);
+  return (
+    <nav aria-label={t.label} className="mt-8 grid gap-3">
+      <p className="m-0 text-xs font-bold tracking-[0.08em] text-green-ink uppercase">{t.title}</p>
+      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
+        {others.map((id) => (
+          <li key={id}>
+            <a
+              href={TOOL_PATHS[id]}
+              className="group grid h-full gap-1 rounded-2xl border border-line-soft bg-white p-4 text-ink no-underline shadow-[0_6px_18px_rgba(55,48,36,0.06)] transition-[translate,border-color] duration-180 hover:-translate-y-px hover:border-green-line focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+            >
+              <span className="flex items-center justify-between gap-2 font-semibold">
+                {t[id].name}
+                <span
+                  aria-hidden="true"
+                  className="text-green-ink transition-transform duration-180 group-hover:translate-x-0.5"
+                >
+                  →
+                </span>
+              </span>
+              <span className="text-sm text-muted-foreground">{t[id].line}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export function PrivacyNote({ line, onClear }: { line: string; onClear: () => void }) {
   const text = copy.toolPrivacy;
   const [cleared, setCleared] = useState(false);
   return (
@@ -644,7 +680,6 @@ export function PrivacyNote({
       <p className="m-0 min-w-0 flex-1 basis-60">
         <span className="font-[680] text-ink">{text.label}: </span>
         {line}
-        {handOver && ` ${text.handOver}`}
       </p>
       <button
         type="button"

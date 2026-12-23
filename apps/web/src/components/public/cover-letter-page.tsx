@@ -16,6 +16,7 @@ import {
   LimitCard,
   LOG_STEP_MS,
   PrivacyNote,
+  RelatedTools,
   ResumeDrop,
   StepTitle,
   TemplateGallery,
@@ -127,12 +128,16 @@ function logOf(draft: Draft, toneName: string): string[] {
   const f = draft.facts;
   const log = text.log;
   return [
-    fill(log.read, { words: String(f.words) }),
+    f.words === 0 ? log.readNone : fill(log.read, { words: String(f.words) }),
     f.role ? fill(log.role, { role: f.role }) : log.roleNone,
     f.company ? fill(log.company, { company: f.company }) : log.companyNone,
-    fill(log.matched, { matched: String(f.matched.length), asked: String(f.asked) }),
-    ...(f.quoted.length > 0 ? [fill(log.quoted, { count: String(f.quoted.length) })] : []),
-    f.missing ? fill(log.gap, { skill: f.missing }) : log.noGap,
+    ...(f.words === 0
+      ? [fill(log.blanks, { count: String(draft.gaps.length) })]
+      : [
+          fill(log.matched, { matched: String(f.matched.length), asked: String(f.asked) }),
+          ...(f.quoted.length > 0 ? [fill(log.quoted, { count: String(f.quoted.length) })] : []),
+          f.missing ? fill(log.gap, { skill: f.missing }) : log.noGap,
+        ]),
     fill(log.tone, { tone: toneName }),
   ];
 }
@@ -239,7 +244,7 @@ export function CoverLetterPage({
   useEffect(() => {
     const pending = takePending();
     if (!pending) return;
-    setResume({ text: pending.resume, name: pending.resumeName });
+    if (pending.resume) setResume({ text: pending.resume, name: pending.resumeName });
     setJob(pending.job);
     if (signedIn) compose(pending.resume, pending.job);
   }, [signedIn]);
@@ -277,7 +282,8 @@ export function CoverLetterPage({
 
   const make = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!resume) return;
+    // #602: the job post is needed; the résumé makes it yours, but without one it's written from
+    // the post, with blanks.
     if (!job.trim()) {
       setError(text.jobNeeded);
       return;
@@ -292,13 +298,13 @@ export function CoverLetterPage({
       setUsed(countCoverLetter());
     }
     setLimit(false);
-    compose(resume.text, job);
+    compose(resume?.text ?? '', job);
   };
 
   const signUp = (mode: AuthMode) => {
     if (!control) return;
-    if (limit && resume) {
-      keepCoverLetterPending({ resume: resume.text, resumeName: resume.name, job });
+    if (limit) {
+      keepCoverLetterPending({ resume: resume?.text ?? '', resumeName: resume?.name ?? '', job });
       rememberReturnTo(COVER_LETTER_PATH);
     }
     control.openAuth(mode);
@@ -345,7 +351,7 @@ export function CoverLetterPage({
 
   const retone = (next: Tone) => {
     setTone(next);
-    if (resume && draft) write(resume.text, job, next);
+    if (draft) write(resume?.text ?? '', job, next);
   };
   const again = () => {
     remove();
@@ -384,6 +390,7 @@ export function CoverLetterPage({
           className="relative z-10 grid gap-5 rounded-[28px] border border-line-soft bg-white p-5 shadow-panel sm:p-7"
         >
           <ResumeDrop
+            small
             id={form}
             text={text}
             resume={resume}
@@ -400,7 +407,7 @@ export function CoverLetterPage({
             <textarea
               id={`${form}-job`}
               name="job"
-              rows={4}
+              rows={3}
               maxLength={MAX_ATS_TEXT}
               value={job}
               onChange={(e) => setJob(e.target.value)}
@@ -430,15 +437,29 @@ export function CoverLetterPage({
               }))}
             />
           </div>
+          {/* #602: the six templates are shown full size below; picked there, as on the résumé page. */}
+          <div className="grid gap-1.5">
+            <StepTitle n={4} done={!!draft}>
+              {text.stepTemplate}
+            </StepTitle>
+            <p className="m-0 text-sm text-muted-foreground">
+              {fill(text.templateNow, { design: text.designs[design].name })}{' '}
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById('cover-letter-gallery')
+                    ?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+                }
+                className="cursor-pointer rounded-xs font-semibold text-green-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+              >
+                {text.seeTemplates}
+              </button>
+            </p>
+          </div>
           {working && <AgentLog label={text.log.label} lines={log} still={still} />}
           <div className="grid gap-2">
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full"
-              disabled={!resume || reading}
-              pending={working}
-            >
+            <Button type="submit" size="lg" className="w-full" disabled={reading} pending={working}>
               {text.make}
             </Button>
             {!signedIn && (
@@ -451,7 +472,6 @@ export function CoverLetterPage({
       </ToolHero>
       <PrivacyNote
         line={copy.toolPrivacy.coverLetter}
-        handOver
         onClear={() => {
           window.clearTimeout(timer.current);
           setWorking(false);
@@ -486,7 +506,7 @@ export function CoverLetterPage({
                   <input
                     value={company}
                     onChange={(event) => setCompany(event.target.value)}
-                    onBlur={() => resume && write(resume.text, job, tone)}
+                    onBlur={() => write(resume?.text ?? '', job, tone)}
                     className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
@@ -495,7 +515,7 @@ export function CoverLetterPage({
                   <input
                     value={role}
                     onChange={(event) => setRole(event.target.value)}
-                    onBlur={() => resume && write(resume.text, job, tone)}
+                    onBlur={() => write(resume?.text ?? '', job, tone)}
                     className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
@@ -508,24 +528,17 @@ export function CoverLetterPage({
                 onChange={setDesign}
                 options={DESIGN_IDS.map((id) => ({ id, ...text.designs[id] }))}
               />
-              {paragraphs.map((paragraph, i) => (
-                <label
-                  // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs are edited in place.
-                  key={i}
-                  className="grid gap-1 text-sm font-semibold"
-                >
-                  {fill(text.editLabel, { n: String(i + 1) })}
-                  <textarea
-                    value={paragraph}
-                    rows={4}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setParagraphs((all) => all.map((p, j) => (j === i ? value : p)));
-                    }}
-                    className="rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] font-normal outline-none focus:border-green focus:bg-white"
-                  />
-                </label>
-              ))}
+              {/* #602: one editor, as on the résumé page, so the screen stays about one screen. */}
+              <label className="grid gap-1 text-sm font-semibold">
+                {text.editLabel}
+                <textarea
+                  value={paragraphs.join('\n\n')}
+                  rows={10}
+                  onChange={(event) => setParagraphs(event.target.value.split(/\n[ \t]*\n/))}
+                  className="rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] leading-relaxed font-normal outline-none focus:border-green focus:bg-white"
+                />
+                <span className="text-xs font-normal text-muted-foreground">{text.editHint}</span>
+              </label>
               <p
                 role="status"
                 className={cn(
@@ -585,6 +598,7 @@ export function CoverLetterPage({
             }}
           />
         )}
+        {draft && <RelatedTools here="letter" />}
       </div>
       <DeputyThinks id="cover-letter-think" text={text} />
       <FeatureCards

@@ -13,6 +13,7 @@ import {
   LimitCard,
   LOG_STEP_MS,
   PrivacyNote,
+  RelatedTools,
   ResumeDrop,
   StepTitle,
   ToolFaq,
@@ -1060,7 +1061,6 @@ export function AtsCheckerPage({
       </div>
       <PrivacyNote
         line={copy.toolPrivacy.ats}
-        handOver
         onClear={() => {
           window.clearTimeout(timer.current);
           setChecking(false);
@@ -1072,13 +1072,16 @@ export function AtsCheckerPage({
         {limit ? (
           <LimitCard id="ats-limit" text={text} onSignUp={signUp} />
         ) : report && resume ? (
-          <Report
-            report={report}
-            resume={resume}
-            signedIn={signedIn}
-            onAgain={again}
-            onSignUp={signUp}
-          />
+          <>
+            <Report
+              report={report}
+              resume={resume}
+              signedIn={signedIn}
+              onAgain={again}
+              onSignUp={signUp}
+            />
+            <RelatedTools here="ats" />
+          </>
         ) : (
           !checking && <Sample />
         )}

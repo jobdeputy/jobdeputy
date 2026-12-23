@@ -44,9 +44,10 @@ export function SiteFooter({
   const here = usePath().replace(/\/+$/, '');
   return (
     // Dark by night too: inside a night page it keeps its day colours (tokens.css data-keep-day).
+    // #602: as wide as the page at most (1440px), so a zoomed-out page keeps it under the content.
     <footer
       data-keep-day=""
-      className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted"
+      className="mx-auto w-full max-w-[1440px] bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted"
     >
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-10 px-[17px] sm:px-[clamp(21px,4vw,55px)] md:flex-row md:justify-between md:gap-12">
         <div className="grid max-w-[320px] gap-3">
