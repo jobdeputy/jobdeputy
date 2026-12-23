@@ -194,6 +194,16 @@ describe('readWish (#890)', () => {
     expect(understood).toEqual({ remote: true, place: 'Seattle' });
   });
 
+  it('reads a senior product manager as senior, and leaves a manager of people as typed', () => {
+    expect(readWish('senior product or project manager', ['US']).call).toEqual({
+      titles: ['product manager', 'project manager'],
+      level: 'senior',
+    });
+    expect(readWish('security or network manager', ['US']).call).toEqual({
+      titles: ['security manager', 'network manager'],
+    });
+  });
+
   it('uses what is typed in place of the saved setting of its kind', () => {
     expect(readWish('hybrid contract data analyst in Seattle', ['US']).call.ignoreSaved).toEqual([
       'places',
@@ -242,6 +252,7 @@ describe('readWish (#890)', () => {
     'software engineer and data engineer',
     'data analyst or',
     'data analyst or engineer',
+    'senior security or network manager',
     'google software engineer or data engineer',
     'staff software engineer or data engineer',
     'data analyst or senior data engineer',

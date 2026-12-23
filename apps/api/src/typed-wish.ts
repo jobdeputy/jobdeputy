@@ -94,6 +94,10 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   // later, it is one job's, which the search can't ask for.
   const senior = parts.map((part) => part?.[1] !== undefined);
   if (senior.includes(true) && !senior[0]) return undefined;
+  // A senior manager of people is a manager to the catalog, not a senior.
+  const isOfPeople = (title: string) =>
+    /\bmanager$/i.test(title) && !/\b(?:product|project|program) manager$/i.test(title);
+  if (senior[0] && titles.some(isOfPeople)) return undefined;
   return { titles, isSenior: senior[0] === true };
 }
 
