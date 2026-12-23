@@ -3,6 +3,7 @@ import { AppNav, SettingsButton } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
+import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { ReportProblem } from '@/components/report-problem.tsx';
@@ -43,13 +44,20 @@ export function SignedInLayout({
   children: ReactNode;
 }) {
   const menu = menuPath !== undefined;
+  // #910: the set-up follows day and night as the public pages do (the same choice, else the
+  // browser's setting); the app's other pages are day only until they have their night look.
+  const setUp = !report;
+  const [mode, toggleMode] = useDayNight();
+  const night = setUp && mode === 'night';
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
   return (
     <div
+      data-mode={setUp ? mode : undefined}
       className={cn(
         // Under md the menu is a bar over the window's foot: the page ends above it (#853).
         'grid min-h-dvh pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        setUp && 'text-ink',
         // #473: the set-up on the sign-in pages' background: their soft shapes on paper
         // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
         !report &&
@@ -72,7 +80,7 @@ export function SignedInLayout({
             report && 'pe-0 md:pe-2.5',
           )}
         >
-          <BrandMark />
+          <BrandMark onDark={night} />
         </span>
         <div
           className={cn(
@@ -81,6 +89,13 @@ export function SignedInLayout({
           )}
         >
           <span ref={setAside} className="contents" />
+          {/* #910: from sm up; on a phone the header stays one row (the brand and Sign out), and
+              the set-up keeps the mode chosen on the landing, or the browser's. */}
+          {setUp && (
+            <span className="contents max-sm:hidden">
+              <DayNightToggle mode={mode} onToggle={toggleMode} />
+            </span>
+          )}
           <PremiumBadge email={email} compact={report} />
           {/* #164: reachable on every page of the app (not in the set-up, #408). */}
           {report && <ReportProblem />}
