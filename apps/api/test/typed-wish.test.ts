@@ -842,3 +842,38 @@ describe('"us" and "only" (#954)', () => {
     expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
   });
 });
+
+describe("a state's code in small letters, last (#959)", () => {
+  it.each([
+    ['software engineer in ny', 'software engineer', 'NY'],
+    ['software engineer ny', 'software engineer', 'NY'],
+    ['software engineer NY', 'software engineer', 'NY'],
+    ['data analyst jobs tx', 'data analyst jobs', 'TX'],
+    ['engineering manager ca', 'engineering manager', 'CA'],
+    ['software engineer near dc', 'software engineer', 'DC'],
+    ['software engineer in ny or nj', 'software engineer', 'NY or NJ'],
+  ])('reads "%s"', (typed, query, place) => {
+    const wish = readWish(typed, ['US']);
+    expect(wish.call).toMatchObject({ query, country: 'US' });
+    expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads "Portland, OR remote" as remote in Oregon', () => {
+    expect(readWish('Portland, OR remote', ['US']).understood).toEqual({
+      remote: true,
+      place: 'Portland',
+    });
+  });
+
+  it.each(['join us', 'work in it', 'nurse in or', 'software engineer co', 'manager in hr'])(
+    'leaves "%s" as typed',
+    (typed) => {
+      expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
+    },
+  );
+
+  it('leaves them to other words for a person elsewhere', () => {
+    expect(readWish('jobs in ca', ['IN']).understood).toBeUndefined();
+    expect(readWish('auditor ca', ['IN']).understood).toBeUndefined();
+  });
+});

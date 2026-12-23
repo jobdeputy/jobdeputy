@@ -564,6 +564,23 @@ function placeAlone(
   return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
 }
 
+const ENDS_IN_CODES =
+  /^(.*?) (?:(in|near|around) )?((?:[a-z]{2}|nyc)(?:(?: or | and | ?\/ ?|, )(?:[a-z]{2}|nyc)){0,3})$/i;
+/**
+ * #959: a line that ends in states' codes, as they are written: "in ny", and after a job we know
+ * "software engineer ny or nj" too. Not "join us", which is no country.
+ */
+function codesLast(line: string, home: readonly string[]): string {
+  const [, before = '', near, last = ''] = ENDS_IN_CODES.exec(line) ?? [];
+  // The country is read for a person anywhere; the states' codes are other words elsewhere.
+  const codes = /^us$/i.test(last) ? 'US' : inCodes(last, home);
+  if (!codes) return line;
+  const isJob =
+    ONE_JOB.test(before.replace(AROUND_JOB, '')) ||
+    before.split(' ').every((word) => WORK_WORD.test(word));
+  return near || isJob ? `${before} ${near ?? 'in'} ${codes}` : line;
+}
+
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -615,7 +632,8 @@ export function readWish(
     const after = rest.slice(found.index + found[0].length).trim();
     // One of two: "in Seattle or remote", "junior to mid level". Half of it is not to be searched.
     // But "Portland, OR" is a place.
-    const isOregon = / OR$/.test(before) && endingPlaces(before, home) !== undefined;
+    const isOregon =
+      / OR$/.test(before) && (endingPlaces(before, home) ?? placeAlone(before, home)) !== undefined;
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
       /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
@@ -652,9 +670,7 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
-  // #954: "software engineer us", but not "join us".
-  if (/ us$/.test(rest) && ONE_JOB.test(rest.slice(0, -3).replace(AROUND_JOB, '')))
-    rest = `${rest.slice(0, -3)} US`;
+  rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
     rest = at.rest;
