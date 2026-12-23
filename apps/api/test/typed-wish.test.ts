@@ -807,6 +807,11 @@ describe("India's words (#953)", () => {
     );
   });
 
+  it("reads no region of the US's in India", () => {
+    expect(readWish('jobs in east coast India', ['IN']).call.country).not.toBe('US');
+    expect(readWish('jobs in Midwest USA', ['IN']).call.country).toBe('US');
+  });
+
   it('leaves the short ones as typed elsewhere: NCR is an employer', () => {
     for (const typed of ['NCR', 'software engineer ncr', 'blr', 'hyd'])
       expect(readWish(typed, ['US'])).toEqual({ call: { query: typed } });
