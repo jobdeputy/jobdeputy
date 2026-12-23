@@ -272,7 +272,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // The app's pages, once the profile and their code are read and the set-up is done.
   const pages = !settingUp && profile.data !== undefined && code.data !== undefined;
   // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
-  // quiet header and no footer, so the app's full footer never flashes before the set-up. Nor the
+  // quiet header and no footer, so the app's own never flashes before the set-up. Nor the
   // set-up's own footer before its code: its Help opens there.
   const opening =
     !consent && (profile.data === undefined || (settingUp && code.data === undefined));

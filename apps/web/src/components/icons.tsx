@@ -142,6 +142,15 @@ export function AlertIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** Sign out: an arrow leaving through a door. */
+export function SignOutIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5" />
+    </LineIcon>
+  );
+}
+
 /** A file going up: the résumé drop zone. */
 export function UploadIcon({ className = 'size-6' }: { className?: string }) {
   return (

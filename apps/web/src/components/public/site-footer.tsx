@@ -16,24 +16,22 @@ import { copy } from '@/copy/index.ts';
 import { followLink, usePath } from '@/lib/router.ts';
 
 /**
- * #304: the footer under every page, signed in or not, on ink: the header's brand and the support address on the left, the landing's
+ * #304: the footer under every public page (the signed-in ones have one quiet line, #846), on
+ * ink: the header's brand and the support address on the left, the landing's
  * Product, #788 Guides and Coming soon columns on the right (`sections`),
  * then the bottom bar: the copyright on the left, Privacy policy, Terms, Help and Credits (#376: the
  * data credits the job-title lists require) in the middle (the
  * page you are on marked, #408; the address above is how to write to us),
  * and the social logos on the right (stacked on the left on phones): LinkedIn, YouTube, GitHub and
- * Instagram, each a link to our page there, always in a new tab. From the landing page or the
- * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
- * pages they open here.
+ * Instagram, each a link to our page there, always in a new tab. The other links
+ * open here.
  */
 /** The landing sections the ATS checker has its own of: there, the footer links to its own. */
 const ATS_SECTIONS = new Set(['how-it-works', 'faq']);
 
 export function SiteFooter({
-  newTab = false,
   sections = false,
 }: {
-  newTab?: boolean;
   /**
    * The Product, Guides and Coming soon columns: `true` on the landing page (its sections, here), `'home'`
    * on the public pages (#408: the landing's sections, from there).
@@ -51,9 +49,7 @@ export function SiteFooter({
               the top, as the header's does; elsewhere it opens the home page. */}
           <a
             href="/"
-            onClick={
-              sections === true ? backToTop : newTab ? undefined : (event) => followLink(event, '/')
-            }
+            onClick={sections === true ? backToTop : (event) => followLink(event, '/')}
             className="group inline-flex min-h-11 items-center gap-2 justify-self-start rounded-[15px] bg-paper py-1 ps-1 pe-3 text-ink transition-colors duration-180 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
           >
             <BrandMark />
@@ -131,7 +127,7 @@ export function SiteFooter({
                 {name}
               </span>
             ) : (
-              <FooterLink key={href} href={href} app={!newTab} newTab={newTab}>
+              <FooterLink key={href} href={href} app>
                 {name}
               </FooterLink>
             ),
@@ -267,7 +263,6 @@ function FooterColumn({
 function FooterLink({
   href,
   app = false,
-  newTab = false,
   hint,
   compact = false,
   wrap = false,
@@ -276,8 +271,6 @@ function FooterLink({
   href: string;
   /** One of the app's own pages, opened here without reloading. */
   app?: boolean;
-  /** Opened in a new tab, which its name says. */
-  newTab?: boolean;
   /** Said after the name to a screen reader (where the link goes). */
   hint?: string;
   /** A tighter row (32px tall), for the stacked Product list. */
@@ -289,16 +282,14 @@ function FooterLink({
   wrap?: boolean;
   children: ReactNode;
 }) {
-  const said = newTab ? copy.footer.newTabHint : hint;
   return (
     <a
       href={href}
-      {...(newTab ? { target: '_blank', rel: 'noopener' } : {})}
       onClick={app ? (event) => followLink(event, href) : undefined}
       className={`inline-flex ${compact ? 'min-h-8' : 'min-h-11'} items-center text-[0.8125rem] font-[620] ${wrap ? 'py-1' : 'whitespace-nowrap'} text-white underline decoration-green-line underline-offset-3 transition-colors duration-180 hover:decoration-green focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid`}
     >
       {children}
-      {said ? <span className="sr-only"> {said}</span> : null}
+      {hint ? <span className="sr-only"> {hint}</span> : null}
     </a>
   );
 }

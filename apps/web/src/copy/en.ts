@@ -3280,10 +3280,10 @@ export const en = {
    */
   support: {
     email: 'support@jobdeputy.com',
-    /** Trial: the set-up footer's link to the support address. */
+    /** The signed-in footer's link to the support address (#846; first the set-up's). */
     contact: 'Contact support',
   },
-  /** #304: the footer under every page (the round 7 prototype's `.site-footer`). */
+  /** #304: the footer under every public page, and #846 the signed-in ones' one line of links (the round 7 prototype's `.site-footer`). */
   footer: {
     brand: 'JobDeputy',
     /** Under the footer's logo, above the support address. */

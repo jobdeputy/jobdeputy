@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SignOutIcon } from '@/components/icons.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, useAuth } from '@/lib/auth/index.ts';
@@ -11,14 +12,18 @@ import { cn } from '@/lib/utils.ts';
  * Sign out, with its wait read out (after the shared 300 ms) and its failure said: a sign-out that
  * fails leaves the session stored, so the person is still signed in and is told so. `onSignedOut`
  * runs only once it worked. The failure line sits under the button (`messageClassName` places it).
+ * `compact` (#846): on a phone only its icon shows, so the app's header stays one row; its name is
+ * still read out.
  */
 export function SignOutButton({
   onSignedOut,
   className,
+  compact = false,
   messageClassName,
 }: {
   onSignedOut: () => void;
   className?: string;
+  compact?: boolean;
   messageClassName?: string;
 }) {
   const auth = useAuth();
@@ -27,13 +32,18 @@ export function SignOutButton({
   const waiting = useDelayedPending(pending);
   const extension = useExtensionLink();
   const text = copy.signedIn;
+  const label = (words: string) =>
+    compact ? <span className="sr-only sm:not-sr-only">{words}</span> : words;
   return (
     <>
       <Button
         variant="outline"
-        className={className}
+        className={cn(
+          compact && 'size-11 p-0 max-[379px]:size-10 sm:size-auto sm:min-h-10 sm:px-4 sm:py-2',
+          className,
+        )}
         pending={pending}
-        pendingLabel={text.signingOut}
+        pendingLabel={label(text.signingOut)}
         onClick={async () => {
           if (pending) return;
           setPending(true);
@@ -54,7 +64,8 @@ export function SignOutButton({
           if (signedOut) onSignedOut();
         }}
       >
-        {text.signOut}
+        {compact && <SignOutIcon className="size-[18px] sm:hidden" />}
+        {label(text.signOut)}
       </Button>
       <p role="status" className="sr-only">
         {pending && waiting ? text.signingOut : ''}

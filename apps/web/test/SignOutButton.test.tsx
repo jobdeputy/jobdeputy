@@ -7,7 +7,7 @@ import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
 
 afterEach(cleanup);
 
-function renderSignOut(signOut?: () => Promise<void>) {
+function renderSignOut(signOut?: () => Promise<void>, compact = false) {
   const auth = createFakeAuth({ delay: 0 });
   const onSignedOut = vi.fn();
   const order: string[] = [];
@@ -24,7 +24,7 @@ function renderSignOut(signOut?: () => Promise<void>) {
   render(
     <AuthContext.Provider value={auth}>
       <ExtensionContext.Provider value={extension}>
-        <SignOutButton onSignedOut={onSignedOut} />
+        <SignOutButton onSignedOut={onSignedOut} compact={compact} />
       </ExtensionContext.Provider>
     </AuthContext.Provider>,
   );
@@ -41,6 +41,14 @@ describe('SignOutButton', () => {
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
     // #120: the extension hears it first, before the page leaves for /logout.
     expect(order).toEqual(['site-signed-out', 'signOut']);
+  });
+
+  it('keeps its name, and its wait’s, where a phone shows only its icon (#846)', async () => {
+    renderSignOut(() => new Promise(() => {}), true);
+    const button = screen.getByRole('button', { name: 'Sign out' });
+    expect(button.querySelector('svg')).toBeTruthy();
+    fireEvent.click(button);
+    expect(await screen.findByRole('button', { name: 'Signing out…' })).toBe(button);
   });
 
   it('stays signed in, and says why, when signing out fails', async () => {

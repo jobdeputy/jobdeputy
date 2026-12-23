@@ -18,6 +18,7 @@ import {
 } from '../src/components/public/public-paths.ts';
 import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { renderApp } from './render-app.tsx';
@@ -233,6 +234,42 @@ describe('the footer (#304)', () => {
     expect(
       panel.getByRole('link', { name: 'More help (opens in a new tab)' }).getAttribute('target'),
     ).toBe('_blank');
+    // The set-up's Help is that button, never a link away.
+    expect(footer.queryByRole('link', { name: /^Help/ })).toBeNull();
+  });
+
+  it('is one quiet line on the signed-in pages, its pages in new tabs, without the social logos (#846)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'ada@example.com' }), {}, api);
+    await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+    // One footer, and in it only these four links.
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getAllByRole('link')).toHaveLength(4);
+    for (const [name, href] of [
+      ['Help', '/help'],
+      ['Privacy policy', '/privacy'],
+      ['Terms', '/terms'],
+    ]) {
+      const link = footer.getByRole('link', { name: `${name} (opens in a new tab)` });
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener');
+    }
+    expect(footer.getByRole('link', { name: 'Contact support' }).getAttribute('href')).toBe(
+      'mailto:support@jobdeputy.com',
+    );
+    expect(screen.queryByRole('list', { name: 'Social media' })).toBeNull();
+  });
+
+  it.each(['/', '/help'])('is the full one on the public page %s (#846)', async (path) => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', path);
+    await renderApp(createFakeAuth());
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByRole('list', { name: 'Social media' })).toBeTruthy();
+    expect(footer.getByRole('navigation', { name: 'Product' })).toBeTruthy();
+    expect(footer.getByRole('link', { name: 'Credits' })).toBeTruthy();
   });
 
   it('shows no signed-in app on a public page', async () => {
