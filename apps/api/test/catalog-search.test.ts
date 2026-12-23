@@ -1299,6 +1299,169 @@ describe('the catalog search (#608)', () => {
     expect((await found('databricks')).slice(0, 2).sort()).toEqual(['1', '4']);
   });
 
+  it('puts the titles that state the year first, and keeps those that state none (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer, New Grad', postedAt: '2026-12-06' }),
+          line('2', { title: 'Software Engineer, New Grad 2027', postedAt: '2026-12-01' }),
+          line('3', { title: 'Software Engineer, New Grad 2026', postedAt: '2026-12-06' }),
+          line('4', { title: 'Software Engineer Intern', postedAt: '2026-12-06' }),
+          line('5', { title: 'Software Engineer Intern, Summer 2027', postedAt: '2026-12-01' }),
+          line('6', { title: 'Software Engineer Intern, Fall 2027', postedAt: '2026-12-01' }),
+          line('7', { title: 'Software Engineer Intern, Summer 2026', postedAt: '2026-12-06' }),
+          line('8', { title: 'Software Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['new grad 2027', '2027 new grad jobs', 'new grad software engineer 2027'])
+      expect(await found(query), query).toEqual(['2', '1']);
+    expect(await found('summer 2027 internship')).toEqual(['5', '4']);
+    expect(await found('software engineer intern autumn 2027')).toEqual(['6', '4']);
+    expect((await found('2027 internship')).at(-1)).toBe('4');
+    expect(await found('2027 internship')).toHaveLength(3);
+    // Either season will do, and punctuation hides nothing.
+    expect((await found('summer fall 2027 internship')).sort()).toEqual(['4', '5', '6']);
+    expect((await found('summer fall 2027 internship')).at(-1)).toBe('4');
+    expect(await found('summer 2027, software engineer intern')).toEqual(['5', '4']);
+    expect(await found('new grad (2027)')).toEqual(['2', '1']);
+    expect(await found('new grad 2027-2028')).toEqual(['2', '1']);
+    expect(await found('class of 2027 new grad')).toEqual(['2', '1']);
+    expect(await found('summer-2027 internship')).toEqual(['5', '4']);
+    // No year, or no student's search: as before.
+    expect((await found('new grad')).sort()).toEqual(['1', '2', '3']);
+    expect(await found('software engineer 2027')).not.toContain('8');
+  });
+
+  it('takes a season in a title that states no year for no start date (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Spring Boot Intern' }),
+          line('2', { title: 'Java Intern, Spring 2027' }),
+          line('3', { title: 'Java Intern' }),
+          line('4', { title: 'Data Intern', companyName: 'Spring Health' }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual([
+      '3',
+      '1',
+    ]);
+    // Nor in the search: here it is the framework, and both state it.
+    for (const query of ['java spring intern 2027', 'java spring boot intern 2027'])
+      expect(ids(await search({ country: 'US', query })), query).not.toContain('3');
+    expect(ids(await search({ country: 'US', query: 'java spring boot intern 2027' }))).toEqual([
+      '1',
+    ]);
+    expect(ids(await search({ country: 'US', query: 'intern at spring health 2027' }))).toEqual([
+      '4',
+    ]);
+    // First in the line it is the season: the job that states it, then those that state no year.
+    const spring = ids(await search({ country: 'US', query: 'spring intern 2027' }));
+    expect(spring[0]).toBe('2');
+    expect(spring).toHaveLength(4);
+  });
+
+  it('keeps a framework’s title that states the year, and a junior search’s undated jobs (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Java Spring Boot Intern 2027', level: 'intern' }),
+          line('2', { title: 'Java Intern, Spring 2027', level: 'intern' }),
+          line('3', { title: 'Software Engineer', level: 'junior' }),
+          line('4', { title: 'Software Engineer 2026', level: 'junior' }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'java intern summer 2027' }))).toEqual(['1']);
+    // "Early career software engineer 2027": the level is read before the search.
+    expect(
+      ids(await search({ country: 'US', query: 'software engineer 2027', level: 'junior' })),
+    ).toEqual(['3']);
+  });
+
+  it('finds the season wherever it stands, and drops the words that lead to it (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer Intern', companyName: 'Google' }),
+          line('2', { title: 'Software Engineer Intern, Google Cloud', companyName: 'Acme' }),
+          line('3', { title: 'Software Engineer Co-op', companyName: 'Acme' }),
+          line('4', { title: 'Software Engineer Co-op, Fall 2027', companyName: 'Acme' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('summer co-op 2027')).toEqual(['3']);
+    expect(await found('fall co-op 2027')).toEqual(['4', '3']);
+    expect((await found('summer software engineer intern 2027')).sort()).toEqual(['1', '2']);
+    for (const query of [
+      'intern at Google for summer 2027',
+      'intern at Google in the fall of 2027',
+    ])
+      expect((await found(query))[0], query).toBe('1');
+  });
+
+  it('reads a search with a year as the one without it: its order and its skills (#976)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Data Engineer Intern', postedAt: '2026-12-01' }),
+          line('2', { title: 'Network Engineer Intern, Data Center', postedAt: '2026-12-06' }),
+          line('3', { title: 'Software Engineer Intern', facets: { skills: ['Python'] } }),
+          line('4', { title: 'Software Engineer Intern, 2026', facets: { skills: ['Python'] } }),
+        ],
+      }),
+    );
+    expect(ids(await search({ country: 'US', query: 'data engineer intern 2027' }))).toEqual([
+      '1',
+      '2',
+    ]);
+    expect(
+      ids(await search({ country: 'US', query: 'python intern 2027', skillsInText: true })),
+    ).toEqual(['3']);
+  });
+
+  it('reads a field typed alone as the jobs in it too (#972)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Security Engineer', postedAt: '2026-12-05' }),
+          line('2', { title: 'Senior Security Analyst', postedAt: '2026-12-04' }),
+          line('3', { title: 'Cybersecurity Lead', postedAt: '2026-12-01' }),
+          line('4', { title: 'Security Guard' }),
+          line('5', { title: 'Network Engineer', companyName: 'Databricks' }),
+          line('6', { title: 'Networking Specialist' }),
+          line('7', { title: 'Product Designer' }),
+          line('8', { title: 'Android Engineer' }),
+          line('9', { title: 'Mobile Marketing Manager' }),
+          line('10', { title: 'DevOps Lead' }),
+          line('11', { title: 'Site Reliability Engineer' }),
+          line('12', { title: 'Software Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['cybersecurity', 'cyber security jobs', 'information security', 'infosec'])
+      expect((await found(query)).sort(), query).toEqual(
+        query.startsWith('cyber') ? ['1', '2', '3'] : ['1', '2'],
+      );
+    // The title with the word itself first.
+    expect((await found('cybersecurity'))[0]).toBe('3');
+    expect(await found('senior cybersecurity')).toEqual(['2']);
+    expect((await found('networking')).sort()).toEqual(['5', '6']);
+    expect(await found('ui/ux')).toEqual(['7']);
+    expect((await found('mobile')).sort()).toEqual(['8', '9']);
+    expect(await found('networking jobs at Databricks')).toEqual(['5']);
+    for (const query of ['devops', 'dev ops jobs'])
+      expect((await found(query)).sort(), query).toEqual(['10', '11']);
+    // Another word beside it asks for that.
+    expect(await found('networking specialist')).toEqual(['6']);
+    expect(await found('mobile marketing')).toEqual(['9']);
+  });
+
   it('finds a job by the short form of its title, and the reverse (#762)', async () => {
     const { search } = searcher(
       published({

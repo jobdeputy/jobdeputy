@@ -436,6 +436,109 @@ function whoDoes(query: string): string | undefined {
   }
   return undefined;
 }
+/** #972: a field typed alone, by the jobs in it, where few titles have the field's own word. */
+const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/^devops$/, ['devops engineer']],
+  [
+    /^(?:cyber|cyber ?security|information security|infosec)$/,
+    ['security engineer', 'security analyst'],
+  ],
+  [/^networking$/, ['network engineer']],
+  [/^(?:qa|quality assurance|software testing)$/, ['qa engineer']],
+  [/^(?:ui|ux|ui ?ux|ux ?ui)$/, ['ux designer']],
+  [/^mobile$/, ['mobile developer']],
+  [/^site reliability$/, ['site reliability engineer']],
+  [/^embedded$/, ['embedded engineer']],
+  [/^firmware$/, ['firmware engineer']],
+  [/^cloud computing$/, ['cloud engineer']],
+];
+/** #976: when a student starts. "Spring" is a framework too, so a season counts only by a year. */
+const SEASONS = ['summer', 'fall', 'autumn', 'spring', 'winter'];
+const YEAR = /^20[2-4]\d$/;
+const FOR_STUDENTS =
+  /\b(?:intern(?:s|ships?)?|co[- ]?ops?|new[ -]?grads?|graduates?|grads?|early career|apprentice(?:s|ships?)?)\b/i;
+const isYear = (word: string) => YEAR.test(word);
+const isSeason = (word: string) => SEASONS.includes(word);
+const isWhen = (word = '') => isYear(word) || isSeason(word);
+const plainSeason = (word: string) => word.toLowerCase().replace('autumn', 'fall');
+/**
+ * Which of these words say when. "Java Spring intern 2027" and "intern at Spring Health 2027" name
+ * no season, nor does "fall protection": those two count beside the year or another season, or right
+ * before the student's word ("fall co-op 2027"); "spring" there only when it comes first.
+ */
+const datesIn = (words: readonly string[]): boolean[] =>
+  words.map((word, at) => {
+    if (!isSeason(word)) return isYear(word);
+    if (word === 'summer' || word === 'winter') return true;
+    // "Fall of 2027" too.
+    const after = words[at + 1] === 'of' ? words[at + 2] : words[at + 1];
+    if (isWhen(words[at - 1]) || isWhen(after)) return true;
+    const next = words.slice(at + 1, at + 3).join(' ');
+    return (word !== 'spring' || at === 0) && FOR_STUDENTS.exec(next)?.index === 0;
+  });
+/**
+ * #976: "new grad 2027" or "summer internship 2027" without its year and season, and which titles
+ * may answer that: one that states no other year or season. Most state none. Undefined when the
+ * search is no student's (`isJunior`: by the level asked for) or states no year.
+ */
+function undated(
+  asked: string,
+  isJunior: boolean,
+):
+  | {
+      text: string;
+      isOpen: (title: readonly string[]) => boolean;
+      states: (title: readonly string[]) => boolean;
+    }
+  | undefined {
+  if (!isJunior && !FOR_STUDENTS.test(asked)) return undefined;
+  const query = asked.replace(/\bclass of (?=20\d\d\b)/i, '');
+  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).map(plainSeason);
+  const isDate = datesIn(words);
+  const when = words.filter((_, at) => isDate[at]);
+  if (!when.some(isYear)) return undefined;
+  // With the words that led to it: "at Google for the summer 2027".
+  const goes = [...isDate];
+  for (let at = words.length - 2; at >= 0; at--)
+    if (goes[at + 1] && /^(?:for|in|of|from|starting|the)$/.test(words[at] ?? '')) goes[at] = true;
+  /** Whether the title states one of those typed; undefined when it states none at all. */
+  const states = (title: readonly string[], is: (word: string) => boolean) => {
+    const said = title.map(plainSeason);
+    const isSaid = datesIn(said);
+    const stated = said.filter((word, at) => isSaid[at] && is(word));
+    return stated.length === 0 ? undefined : stated.some((word) => when.includes(word));
+  };
+  const hasSeason = when.some(isSeason);
+  let at = 0;
+  return {
+    text: query
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (goes[at++] ? ' ' : word))
+      .split(/\s+/)
+      // What stood between them: "2026-2027", "(2027)".
+      .filter((word) => /[\p{L}\p{N}]/u.test(word))
+      .join(' '),
+    isOpen: (title) => {
+      const year = states(title, isYear);
+      // Without a year beside it, "Summer" may name something else.
+      return year === undefined || (year && !(hasSeason && states(title, isSeason) === false));
+    },
+    states: (title) =>
+      states(title, isYear) === true && (!hasSeason || states(title, isSeason) === true),
+  };
+}
+/** The other searches read beside this one: who does the work, and the jobs of a field alone. */
+function alsoRead(query: string): string[] {
+  const doer = whoDoes(query);
+  if (doer !== undefined) return [doer];
+  const [role = '', ...employer] = query.split(/ at /i);
+  const words = withoutLinks(role.replace(/\bdev[ -]ops\b/gi, 'devops'))
+    .toLowerCase()
+    .split(/[\s-]+/);
+  const field = words.filter((word) => !isNoField(word)).join(' ');
+  const beside = words.filter(isNoField);
+  const jobs = FIELDS.find(([names]) => names.test(field))?.[1] ?? [];
+  return jobs.map((job) => [[...beside, job].join(' '), ...employer].join(' at '));
+}
 const unlinked = (words: readonly string[]): string[] => words.filter((word) => !LINKS.has(word));
 /** One word, give or take its ending: "engineer" and "engineering", but not "data" and "datacenter". */
 const sameWord = (have: string, asked: string): boolean => {
@@ -849,7 +952,13 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         isRole(have) ? 0 : inTitle(have) ? 1 : isPlain(have, 'title') ? 2 : 3;
       return { hasWords, rank };
     };
-    const said = (search.query ?? '').replace(SEVERAL, '$1');
+    // #976: the search is read without its year and season; they only leave titles out and order.
+    const isJunior = [...listed(search.level), ...(search.levelIfKnown ?? [])].some(
+      (level) => level === 'junior' || level === 'intern',
+    );
+    const anytime = undated(search.query ?? '', isJunior);
+    const query = anytime?.text ?? search.query ?? '';
+    const said = query.replace(SEVERAL, '$1');
     const typed = spelledOut(said).replace(SEVERAL, '$1');
     const inFull = reader(typed);
     // As typed too: a "software dev intern" may be a "Software Development Intern".
@@ -863,9 +972,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       },
     };
     // #840: "data science" is a data scientist's too: that search is read as well.
-    const doer = whoDoes(typed);
-    const doing = doer === undefined ? undefined : reader(doer);
-    const isAlsoCalled = byOtherName(typed, search.wanted?.search?.excludeKeywords ?? []);
+    const others = alsoRead(typed);
+    const doing = others.map(reader);
+    const isAlsoCalled = [typed, ...others].flatMap(
+      (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
+    );
     // #909: "python developer" is a developer whose text asks for Python too, after the titles.
     const bySkill = search.skillsInText ? askedSkills(typed) : undefined;
     // Beside a skill, a developer is any engineer.
@@ -877,7 +988,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       ...(asksDoer
         ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
         : [beside]),
-      whoDoes(beside) ?? [],
+      alsoRead(beside),
       // As typed too, but a "dev" alone: that starts "development".
       besideAsTyped?.includes(' ') ? besideAsTyped : [],
     ]
@@ -905,7 +1016,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       );
     };
     const isNamed = (have: Kept) =>
-      asTyped.hasWords(have) || doing?.hasWords(have) === true || isAlsoCalled?.(have) === true;
+      asTyped.hasWords(have) ||
+      doing.some((other) => other.hasWords(have)) ||
+      isAlsoCalled.some((isCalled) => isCalled(have));
     const hasWords = (have: Kept) => isNamed(have) || hasSkills(have);
     // A place with no words asks for nothing, so it narrows nothing.
     const asked = listed(search.place).map(searchWords);
@@ -955,6 +1068,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (search.workplace === undefined || job.workplace === search.workplace) &&
         isOfType(job, search.employmentType) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
+        anytime?.isOpen(have.title) !== false &&
         hasWords(have) &&
         inPlace(have) &&
         !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
@@ -1013,12 +1127,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       // Found by what its text asks for alone: after every job found by its words.
       bySkill && !isNamed(have)
         ? 8
-        : Math.min(
-            2 * asTyped.rank(have),
-            doing === undefined ? Infinity : 2 * doing.rank(have) + 1,
-          );
+        : Math.min(2 * asTyped.rank(have), ...doing.map((other) => 2 * other.rank(have) + 1));
     // #970: "jobs at Databricks": the employer's own first, then the others that have the word.
-    const [, employer = ''] = /^.* at (.+)$/i.exec(search.query ?? '') ?? [];
+    const [, employer = ''] = /^.* at (.+)$/i.exec(query) ?? [];
     const nameWords = (name: string): string[] => {
       const words = searchWords(name);
       return words[0] === 'the' ? words.slice(1) : words;
@@ -1035,6 +1146,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         entry,
         pay: pay(entry),
         elsewhere: elsewhere(entry),
+        // #976: the titles that state the year typed, then those that state none.
+        undated: anytime && !anytime.states(entry.title) ? 1 : 0,
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
@@ -1044,6 +1157,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         (a, b) =>
           a.pay - b.pay ||
           a.elsewhere - b.elsewhere ||
+          a.undated - b.undated ||
           a.inTitle - b.inTitle ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
@@ -1054,6 +1168,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (a, b) =>
         a.pay === b.pay &&
         a.elsewhere === b.elsewhere &&
+        a.undated === b.undated &&
         a.inTitle === b.inTitle &&
         a.named === b.named,
       ({ entry: { job } }) =>

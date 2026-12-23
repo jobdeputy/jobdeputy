@@ -193,10 +193,14 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
     /^(?:(?:jobs?|roles?|(?<interns>internships?)) (?:for|on|with) (?:an? )?)?(?:(?:(?:f-?1|student) )?(?:stem )?(?:opt|cpt)(?: ?(?:\/|or|and) ?(?:stem )?(?:opt|cpt))?(?: (?:students?|visas?|candidates?|friendly|holders?))?|(?:f-?1|student)(?: student)? visas?)(?: sponsor(?:ship|s)?)?$/i,
     'visa sponsorship jobs',
   ],
+  // #972: beside other words it may be the work: "sponsorship manager".
+  [/^(?:sponsorships?|sponsored|sponsoring)$/i, 'visa sponsorship jobs'],
   [
     /^(?:(?:computer )?(?:programming|coding|programmers?|coders?)|computer science(?: (?:majors?|degree))?|cs (?:majors?|degree))$/i,
     'software developer',
   ],
+  // #973: the language, not the payments network, when nothing is beside it.
+  [/^swift$/i, 'swift developer'],
   [
     /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?) ?){1,3}$/i,
     'jobs',
