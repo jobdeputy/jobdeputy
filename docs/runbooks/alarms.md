@@ -240,7 +240,7 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
 
 ## Budget alerts ($5, $10, $15) and the $20 block
 
-**Meaning:** organization-wide spending reached the amount ([0005](../decisions/0005-pre-launch-cost-guardrails.md)). At $20, a deny-all policy (`budget-stop`) is attached to the Workloads OU automatically: deploys and running services stop.
+**Meaning:** organization-wide spending reached the amount ([0005](../decisions/0005-pre-launch-cost-guardrails.md)). Since 2026-12-23 the limit is $30 (0005's amendment), so the alerts come at $7.50, $15 and $22.50 and the block at $30; the steps below say $20 for the block, read $30. At the limit, a deny-all policy (`budget-stop`) is attached to the Workloads OU automatically: deploys and running services stop.
 
 1. Find what costs money: Billing → Cost Explorer, grouped by service and account.
 2. **At $15 (and when the cause is the app's own use):** turn on low-cost mode on the shared stacks (#275), so searches and AI work drop to the low-cost limits before the block. `paused` also stops new searches and AI work for everyone:

@@ -45,3 +45,12 @@ The maintainer requires strict spend control with no surprises before launch. Pr
 ## Amended 2026-12-03 (#275): cost modes
 
 A softer step before the block: the crawl-limits setting's `costMode` (`normal`, `low-cost`, `paused`), set by hand with `scripts/cost-mode.sh` and in effect within 5 minutes. `low-cost` lowers the costly limits for everyone (premium too); `paused` also refuses new searches and AI work (429 `cost-paused`; agents get `limited`), while reads and saves keep working. The runbook ([alarms.md](../runbooks/alarms.md)) turns on low-cost mode at the $15 alert. It is one gate for people and agents, in the routes that start costly work (the Agent grants LLD's step 6 put it in the agents' check; one gate in the routes covers both). Switching it automatically from a budget (budget → SNS → a Lambda writing the setting) is left to the decision that replaces this one at launch.
+
+## Amended 2026-12-23: $30 for building before launch
+
+The maintainer raised the organization budget (`jobdeputy-pre-launch`) from $20 to **$30** on 2026-12-23, so building can go on at full pace until launch. It had reached $16.06 by then, with $19.68 forecast. Its alerts and its stop are percentages of the limit, so they moved with it:
+
+- the alerts now come at **$7.50, $15 and $22.50 actual** and **$30 forecast**;
+- the deny-all stop now attaches at **$30 actual**.
+
+Nothing else changed. The low-cost step in the runbook still comes at the $15 alert. Credits and refunds still don't hide spend. `infra/bootstrap/03-budget.sh` still creates a budget of $20 when there is none: the limit of the budget that exists is changed with `aws budgets update-budget` in the management account.
