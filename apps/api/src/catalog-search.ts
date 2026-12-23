@@ -794,7 +794,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     // Read in every way a search is. Beside a skill, a developer is any engineer.
     const besideSkill = [
       ...(asksDoer
-        ? ['developer', 'engineer'].map((who) => beside.replace(/\b(?:developer|engineer)\b/i, who))
+        ? ['developer', 'engineer', 'dev'].map((who) =>
+            beside.replace(/\b(?:developer|engineer)\b/i, who),
+          )
         : [beside]),
       whoDoes(beside) ?? [],
     ]
@@ -802,8 +804,9 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .map(reader);
     const isBesideCalled = byOtherName(beside, search.wanted?.search?.excludeKeywords ?? []);
     // Who does it, not who leads it: no "Engineering Manager", nor an accountant at an engineering firm.
-    const isDoer = ({ title }: Kept) =>
-      title.some((word) =>
+    // "Backend Dev" is one, as spelled out; a "Dev Manager" is not.
+    const isDoer = ({ title, plain }: Kept) =>
+      [...title, ...(plain?.title ?? [])].some((word) =>
         /^(?:engineer|developer|programmer)s?$|^intern(?:s|ships?)?$/.test(word),
       );
     const hasSkills = (have: Kept) =>

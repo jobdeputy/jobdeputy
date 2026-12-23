@@ -447,6 +447,25 @@ describe('the catalog search (#608)', () => {
     await expect(search({ country: 'US' })).rejects.toBeInstanceOf(CatalogUnavailableError);
   });
 
+  it('counts a "Backend Dev" as a developer beside a skill, and no "Dev Manager" (#961)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Dev', facets: { skills: ['Python'] } }),
+          line('2', { title: 'Backend Engineer', facets: { skills: ['Python'] } }),
+          line('3', { title: 'Dev Manager', facets: { skills: ['Python'] } }),
+          line('4', { title: 'Backend Dev', facets: { skills: ['Java'] } }),
+        ],
+      }),
+    );
+    for (const query of ['python dev', 'python developer'])
+      expect(
+        (await search({ country: 'US', query, skillsInText: true })).jobs
+          .map((job) => job.jobUrl.split('/').pop())
+          .sort(),
+      ).toEqual(['1', '2']);
+  });
+
   it('reads short forms as the words they stand for, asked for or written in a title', async () => {
     const { search } = searcher(
       published({
