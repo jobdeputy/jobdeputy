@@ -222,3 +222,12 @@ GlobalLogic (rank 49), Amdocs (59), Fujitsu (75) and Société Générale (77) w
 | 77 | Société Générale | 40, in India | its search's India location filter |
 
 Tried again and still not linked: CGI (its list ignores a country in the address; the filter is a form post), Tech Mahindra (its search is a form post), YASH Technologies (its country filter mixes in US jobs), Capgemini (results never load), Cyient and Honeywell (their sites refused the browser), Quest Global (no country filter). Kyndryl is on Workday and was not opened.
+
+Then two lists of India's jobs that take no keywords (each showed the same jobs with any), linked as the UK's GCHQ and CACI UK are, so India has 67 links:
+
+| Rank | Employer | What it showed | The address |
+|---|---|---|---|
+| 63 | Tata Elxsi | its openings, in Bangalore, Pune, Chennai and Trivandrum | its job openings page |
+| 97 | Sopra Steria | 85 jobs, in Noida and elsewhere in India | its India careers site's job list |
+
+Nagarro's job search was opened too, but whether its country filter works could not be read from the page, so it is not linked.

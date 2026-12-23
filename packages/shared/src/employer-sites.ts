@@ -1142,6 +1142,17 @@ export const ABROAD_SITES: readonly AbroadEmployer[] = [
       },
     },
   },
+  // #559, 2026-12-22: two lists of India's jobs that take no keywords (each showed the same
+  // jobs with any): Tata Elxsi's openings (in Bangalore, Pune, Chennai and Trivandrum) and
+  // Sopra Steria's India site (85 jobs, in Noida and elsewhere in India).
+  {
+    company: 'Tata Elxsi',
+    abroad: { IN: { url: 'https://www.tataelxsi.com/careers/job-openings', search: {} } },
+  },
+  {
+    company: 'Sopra Steria',
+    abroad: { IN: { url: 'https://careers.soprasteria.in/jobs', search: {} } },
+  },
   {
     company: 'Amdocs',
     abroad: {
