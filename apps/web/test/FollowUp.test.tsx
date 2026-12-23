@@ -36,8 +36,8 @@ async function open(days: number, stage?: string) {
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  const row = await screen.findByRole('row', { name: new RegExp(TITLE) });
-  const marked = within(row).queryByText('Follow up') !== null;
+  const row = await screen.findByRole('article', { name: TITLE });
+  const marked = within(row).queryByText('Follow up today') !== null;
   fireEvent.click(within(row).getByRole('button', { name: TITLE }));
   const section = within(await screen.findByRole('region', { name: 'Follow-up and contact' }));
   const saves = () =>
@@ -68,7 +68,7 @@ const press = (section: Section, name: string) =>
   fireEvent.click(section.getByRole('button', { name }));
 
 describe('Follow-up and contact (#555)', () => {
-  it('7 days after applying: marked on its row, and I followed up sets the next reminder', async () => {
+  it('7 days after applying: marked on its card, and I followed up sets the next reminder', async () => {
     const { marked, section, saves } = await open(8);
     expect(marked).toBe(true);
     expect(section.getByText(/time to follow up/)).toBeTruthy();
@@ -81,8 +81,8 @@ describe('Follow-up and contact (#555)', () => {
     expect(section.getByRole('status').textContent).toMatch(/^Next reminder on /);
     // The button pressed is gone: its neighbour has the focus.
     expect(document.activeElement).toBe(edit(section));
-    // And the row behind the pane is no longer marked.
-    await waitFor(() => expect(screen.queryByText('Follow up')).toBeNull());
+    // And the card behind the pane is no longer marked.
+    await waitFor(() => expect(screen.queryByText('Follow up today')).toBeNull());
   });
 
   it('before then: not marked, and the day it will be', async () => {

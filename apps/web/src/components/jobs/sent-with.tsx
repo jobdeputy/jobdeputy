@@ -19,7 +19,7 @@ const LINK_CLASS =
 
 /**
  * #125: the résumé and cover letter a job had when it was marked applied, each a PDF download
- * (fresh 5-minute links, read on click), or "Not saved" when it had neither; and Change,
+ * (fresh 5-minute links, read on click), or that none was saved when it had neither; and Change,
  * to say what it was really sent with (`SentWithSheet`).
  */
 export function SentWith({
@@ -108,6 +108,7 @@ export function SentWith({
   return (
     <span className="flex flex-wrap items-center gap-x-4">
       {files.length === 0 && <span className="text-sm text-muted-foreground">{text.none}</span>}
+      {files.length > 0 && <span className="text-sm text-muted-foreground">{text.label}</span>}
       {files.map(([file, documentId]) => (
         <button
           key={file}

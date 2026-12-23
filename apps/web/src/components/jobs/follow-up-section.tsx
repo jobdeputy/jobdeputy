@@ -23,12 +23,12 @@ const LINK =
 const HERE = undefined;
 
 /** The day to follow up on an application, if any (always with its stage). */
-const dayOf = (job: JobSummary) =>
+export const followUpDay = (job: JobSummary) =>
   job.status ? followUpDate({ ...job, status: job.status }, HERE) : undefined;
 
 /** #555: whether an application's day to follow up has come. */
 export function followUpDue(job: JobSummary): boolean {
-  const day = dayOf(job);
+  const day = followUpDay(job);
   // Both yyyy-mm-dd: in order as text.
   return day !== undefined && day <= (dayIn(Date.now(), HERE) ?? '');
 }
@@ -39,12 +39,15 @@ export function followUpDue(job: JobSummary): boolean {
  */
 export function FollowUpSection({
   job,
+  arrive = false,
   isOpen,
   onSaving,
   onSaved,
   onStale,
 }: {
   job: JobSummary;
+  /** #850: the job was opened for its follow-up (its card's next thing): it is shown, focused. */
+  arrive?: boolean;
   /** Whether the job is still the one open, once a save has answered. */
   isOpen: () => boolean;
   /** A save starts, or has answered: its job stays open meanwhile. */
@@ -74,9 +77,21 @@ export function FollowUpSection({
     if (toEdit > 0) edit.current?.focus();
   }, [toEdit]);
 
+  const title = useRef<HTMLHeadingElement>(null);
+  // As it opens only, and after the pane has focused its own title.
+  const [arrives] = useState(arrive);
+  useEffect(() => {
+    if (!arrives) return;
+    const later = window.setTimeout(() => {
+      title.current?.focus({ preventScroll: true });
+      title.current?.closest('section')?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => window.clearTimeout(later);
+  }, [arrives]);
+
   const named = { title: job.title, company: companyName(job) };
   const waiting = job.status === 'applied';
-  const day = dayOf(job);
+  const day = followUpDay(job);
   const contact = job.followUp?.contact;
 
   async function save(change: Parameters<typeof saveFollowUp>[2], words: string) {
@@ -125,7 +140,7 @@ export function FollowUpSection({
       aria-labelledby={heading}
       className="grid gap-3 rounded-[14px] border border-line bg-paper p-4"
     >
-      <h3 id={heading} className="m-0 text-base font-[700]">
+      <h3 id={heading} ref={title} tabIndex={-1} className="m-0 text-base font-[700] outline-none">
         {text.title}
       </h3>
       <p role="status" className="sr-only">
