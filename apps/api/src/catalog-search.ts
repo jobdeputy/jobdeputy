@@ -151,6 +151,9 @@ export const CONTRACT = new RegExp(
   'i',
 );
 
+/** What the work is about, not how long it lasts: "Temporary Works Engineer". */
+const TEMPORARY_WORKS = /\btemp(?:orary)? (?:works?|structures?|power|housing|staffing)\b/i;
+
 /** As its field or its title says. */
 function isOfType(
   { title, employmentType }: FoundJob,
@@ -162,7 +165,11 @@ function isOfType(
   const said = typesInTitle(title);
   // Temporary work is on a contract too (#929).
   if (asked === 'contract') {
-    return isContract || employmentType === 'temporary' || said.includes('temporary');
+    return (
+      isContract ||
+      employmentType === 'temporary' ||
+      (said.includes('temporary') && !TEMPORARY_WORKS.test(title))
+    );
   }
   if (asked === 'part_time') return employmentType === asked || said.includes(asked);
   if (isContract) return false;

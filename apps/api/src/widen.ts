@@ -30,7 +30,10 @@ const once = (known: string, words: string): [RegExp, string][] => [
   [new RegExp(`\\b(${words})${OR}(?:${known})\\b(?![- ]to\\b)`, 'gi'), '$1'],
 ];
 const SAID_TWICE = [
-  ...once('junior|jr\\.?|entry[- ]level', STARTERS),
+  ...once(
+    'junior|jr\\.?|entry[- ]level|(?:no|without|zero)(?: (?:prior|previous|work))? experience',
+    STARTERS,
+  ),
   ...once('contract(?:or|ing)?', CONTRACTS),
 ];
 const STARTER = all(STARTERS);
@@ -41,12 +44,16 @@ const PROGRAMMER = /\b(?:computer |software )?(?:programmer analyst|programmer|c
 /** "No C2C or 1099", "no freshers": left out, and not asked for. */
 const REFUSED = `(?:${CONTRACTS}|w-?2\\b|${STARTERS})`;
 const RULED_OUT = new RegExp(
-  `,? ?\\b(?:no|not|non|without)[ -](?:(?:on|for|as) )?(?:an? )?${REFUSED}(?:(?: ?/ ?| or |,? and |, ?)(?:no )?${REFUSED}(?! only\\b)|(?: ?/ ?| or )(?:contract(?:or|ing)?|junior|entry[- ]level)\\b(?! only\\b)){0,3}`,
+  `,? ?\\b(?:no|not|non|without)[ -](?:(?:on|for|as) )?(?:an? )?(?:(?:contract(?:or|ing)?|junior|jr|entry[- ]level)(?: ?/ ?| or ))?${REFUSED}(?:(?: ?/ ?| or |,? and |, ?)(?:no )?${REFUSED}(?! only\\b)|(?: ?/ ?| or )(?:contract(?:or|ing)?|junior|entry[- ]level)\\b(?! only\\b)){0,3}`,
   'gi',
 );
-/** What may stand on the other side of "or": "part time or freelance", "fresher or experienced". */
-const OTHER_SIDE =
-  '(?:(?:part|full)[- ]time|permanent|remote|hybrid|on-?site|experienced|senior|mid[- ]level)';
+/** What may stand on the other side of "or": "part time or freelance". */
+const OTHER_SIDE = '(?:(?:part|full)[- ]time|remote|hybrid|on-?site|senior|mid[- ]level)';
+/** Either will do, and no filter asks for the other: "freelance or permanent". */
+const EITHER = new RegExp(
+  `,? ?\\b(?:(?:permanent|experienced)(?: ?/ ?| or )${REFUSED}|${REFUSED}(?: ?/ ?| or )(?:permanent|experienced)\\b)`,
+  'gi',
+);
 const SIDE_BEFORE = new RegExp(`\\b${OTHER_SIDE}$`, 'i');
 const SIDE_AFTER = new RegExp(`^ ?${OTHER_SIDE}\\b`, 'i');
 const ONLY = /\b(contract|(?:part|full)[- ]time|remote|junior|entry[- ]level) only\b/gi;
@@ -107,6 +114,7 @@ export function widened(query: string): string | undefined {
   // Read at the end of the line alone, where the level goes below.
   take(HURRY_END);
   take(RULED_OUT);
+  take(EITHER);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
   const isNew = [take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
