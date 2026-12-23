@@ -93,7 +93,7 @@ const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #942: a field of study, or what is done all day, for the job itself. */
 const CODING_JOBS =
-  /\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|(graduates?|grads?))|computer science|coding|programming))\b/gi;
+  /(?<!\b(?:no|not|non|without)[ -])\b(?:(?:computer science|comp sci|cs|coding|programming) (?:jobs?|roles?|positions?|careers?)|(?:jobs?|roles?|positions?) (?:for|in) (?:an? )?(?:(?:computer science|comp sci|cs) (?:majors?|students?|(graduates?|grads?))|computer science|coding|programming))\b/gi;
 /** Never just left out: the jobs found would be the ones not wanted. */
 const NOT_REMOTE = /\b(?:not|non|no)[ -]remote\b(?: (?:jobs?|work)\b)?/gi;
 /** A visa another employer takes over, and the step after it. */
@@ -216,6 +216,6 @@ export function widened(query: string, home: readonly string[] = []): string | u
       .filter(Boolean)
       .join(' ')
       // "Data contract" is a thing, and no kind of job.
-      .replace(/\b(data|government|general|smart) contract$/i, '$1, contract')
+      .replace(/\b(data|government|general|smart) contract(?=$| over 100k$)/i, '$1, contract')
   );
 }

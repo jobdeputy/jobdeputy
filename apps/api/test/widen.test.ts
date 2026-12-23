@@ -212,6 +212,14 @@ describe('a field of study, and what a job is not (#942)', () => {
     );
   });
 
+  it('reads a contract and six figures together', () => {
+    const line = widened('big data freelance six figures', ['US']) ?? '';
+    expect(readWish(line, ['US']).call).toMatchObject({
+      employmentType: 'contract',
+      minPay: { amount: 100_000 },
+    });
+  });
+
   it.each(['over', 'at least', 'paying over', 'with'])('reads "%s six figures"', (said) => {
     const line = widened(`software engineer ${said} six figures in Seattle`, ['US']) ?? '';
     expect(readWish(line, ['US']).call).toMatchObject({
@@ -223,6 +231,8 @@ describe('a field of study, and what a job is not (#942)', () => {
 
   it.each([
     'medical coding jobs',
+    'non-coding jobs',
+    'tech jobs no coding jobs',
     'computer science teacher',
     'software engineer night shift',
     'software engineer no travel',
