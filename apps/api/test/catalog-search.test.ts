@@ -10,6 +10,7 @@ import {
   SEARCH_FAMILIES,
   SHORT_FORMS,
   searchWords,
+  spread,
   titleWords,
 } from '../src/catalog-search.js';
 
@@ -511,6 +512,46 @@ describe('the catalog search (#608)', () => {
     expect(first).toBe(0);
     expect(second).toBeGreaterThanOrEqual(18);
     expect(third - second).toBeGreaterThanOrEqual(18);
+  });
+
+  it('fills the places of the repeats it moves, one group of equal matches at a time (#967)', () => {
+    type One = { key?: string; group: number; id: number };
+    const inOrder = (ones: readonly One[]) =>
+      spread(
+        ones,
+        (a, b) => a.group === b.group,
+        (one) => one.key,
+      );
+    let id = 0;
+    const many = (count: number, group: number, key?: string): One[] =>
+      Array.from({ length: count }, () => {
+        id += 1;
+        return { key: key ?? `other ${id}`, group, id };
+      });
+    // Three employers' batches first: each page has one of each.
+    const batches = [
+      ...many(20, 0, 'a'),
+      ...many(20, 0, 'b'),
+      ...many(20, 0, 'c'),
+      ...many(400, 0),
+    ];
+    const shown = inOrder(batches);
+    expect(shown).toHaveLength(batches.length);
+    expect(new Set(shown).size).toBe(batches.length);
+    for (let at = 0; at < 400; at += 20)
+      expect(new Set(shown.slice(at, at + 20).map((one) => one.key)).size).toBe(20);
+    expect(shown.slice(0, 3).map((one) => one.key)).toEqual(['a', 'b', 'c']);
+
+    // Ten of one title in the better group: in the next, only the last shown counts.
+    const groups = inOrder([...many(10, 0, 'a'), ...many(1, 1, 'a'), ...many(60, 1)]);
+    expect(groups.slice(0, 10).every((one) => one.group === 0)).toBe(true);
+    expect(groups.findLastIndex((one) => one.key === 'a')).toBe(29);
+
+    // Nothing else to show, or no employer's name: the order as it was.
+    const alone = many(30, 0, 'a');
+    expect(inOrder(alone)).toEqual(alone);
+    const nameless = many(30, 0).map((one) => ({ ...one, key: undefined }));
+    expect(inOrder(nameless)).toEqual(nameless);
   });
 
   it('leaves out words that only start like the one asked for (#966)', async () => {

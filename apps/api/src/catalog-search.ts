@@ -501,26 +501,54 @@ const startsAs = (have: string, word: string): boolean =>
 
 /**
  * #967: one title an employer posts in several cities, a page apart, so it does not fill the first
- * one. Only among neighbours that match equally well; each stays a result.
+ * one. Each place in the order takes the first job whose title was not in the page before it, only
+ * among jobs that match equally well; with none left, the first there is. Each stays a result.
  */
-function spread<T>(
+export function spread<T>(
   ranked: readonly T[],
   equal: (a: T, b: T) => boolean,
   keyOf: (one: T) => string | undefined,
 ): readonly T[] {
-  const next = new Map<string, number>();
-  let group = 0;
-  return ranked
-    .map((one, at) => {
-      const before = ranked[at - 1];
-      if (before !== undefined && !equal(before, one)) group += 1;
-      const key = keyOf(one);
-      const place = Math.max(at, (key && next.get(key)) || 0);
-      if (key) next.set(key, place + SEARCH_PAGE);
-      return { one, group, place };
-    })
-    .sort((a, b) => a.group - b.group || a.place - b.place)
-    .map(({ one }) => one);
+  const out: T[] = [];
+  const shownAt = new Map<string, number>();
+  const isFree = (one: T): boolean => {
+    const key = keyOf(one);
+    const at = key ? shownAt.get(key) : undefined;
+    return at === undefined || out.length - at >= SEARCH_PAGE;
+  };
+  const show = (one: T) => {
+    const key = keyOf(one);
+    if (key) shownAt.set(key, out.length);
+    out.push(one);
+  };
+  /** Repeats waiting for their place, in order; all match equally well. */
+  const held: T[] = [];
+  const showHeld = (at: number) => {
+    for (const one of held.splice(at, 1)) show(one);
+  };
+  /** One may be free again only when the title shown a page ago is among them. */
+  const showFreed = () => {
+    for (;;) {
+      const old = out[out.length - SEARCH_PAGE];
+      const key = old === undefined || held.length === 0 ? undefined : keyOf(old);
+      const at = key ? held.findIndex((one) => keyOf(one) === key && isFree(one)) : -1;
+      if (at < 0) return;
+      showHeld(at);
+    }
+  };
+  const showRest = () => {
+    while (held.length > 0) showHeld(Math.max(0, held.findIndex(isFree)));
+  };
+  let before: T | undefined;
+  for (const one of ranked) {
+    if (before !== undefined && !equal(before, one)) showRest();
+    before = one;
+    showFreed();
+    if (isFree(one)) show(one);
+    else held.push(one);
+  }
+  showRest();
+  return out;
 }
 
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
