@@ -631,6 +631,36 @@ describe('the catalog search (#608)', () => {
       expect(await found(query), query).toEqual([]);
   });
 
+  it('reads who does the work as a search of its own (#840)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Full Stack Developer' }),
+          line('2', { title: 'Software Engineer Intern' }),
+          line('3', { title: 'Data Engineer', firstSeenAt: '2026-01-01T00:00:00.000Z' }),
+          line('4', { title: 'Network Engineer, Data Center' }),
+          line('5', { title: 'System Administrator' }),
+          line('6', { title: 'Data Scientist', companyName: 'Databricks' }),
+          line('7', { title: 'Data Scientist', companyName: 'Acme' }),
+          line('8', { title: 'Software Engineering Manager' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // "Full" is no field in "full time" only.
+    expect(await found('full stack development')).toEqual(['1']);
+    // A level or a kind of contract after the work, and an employer.
+    expect(await found('software engineering intern')).toEqual(['2']);
+    expect(await found('data science internship')).toEqual([]);
+    expect(await found('data science at Databricks')).toEqual(['6']);
+    // The words side by side come first, though the other is newer.
+    expect(await found('data engineering')).toEqual(['3', '4']);
+    // In every spelling: the filter reads "system" as "systems".
+    expect(await found('systems administration')).toEqual(['5']);
+    // More is asked for than the work.
+    expect(await found('software engineering manager')).toEqual(['8']);
+  });
+
   it('finds an employer however its name is typed (#835)', async () => {
     const { search } = searcher(
       published({
