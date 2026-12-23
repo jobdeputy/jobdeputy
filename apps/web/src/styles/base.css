@@ -55,8 +55,11 @@
     overscroll-behavior-y: none;
   }
 
-  /* The boot loader at night (boot-mode.js): the night's colours and logo, on a dark page. Only
-     while it is there: the app beneath decides its own mode once it shows. */
+  /* At night the page's own background is the night's, so no cream edge ever shows; and under the
+     boot loader at night (boot-mode.js) too, only while it is there: the app beneath decides its
+     own mode once it shows. */
+  html:has([data-mode="night"]),
+  html:has([data-mode="night"]) body,
   html[data-boot-mode="night"]:has(#boot-loader),
   html[data-boot-mode="night"]:has(#boot-loader) body {
     background-color: var(--color-paper-night);
@@ -64,12 +67,6 @@
   html:not([data-boot-mode="night"]) #boot-loader .boot-night,
   html[data-boot-mode="night"] #boot-loader .boot-day {
     display: none;
-  }
-
-  /* And at night the page's own background is the night's, so no cream edge ever shows. */
-  html:has([data-mode="night"]),
-  html:has([data-mode="night"]) body {
-    background-color: var(--color-paper-night);
   }
 
   /* While a drawer or dialog is open, the page behind it does not scroll, and does not shift where

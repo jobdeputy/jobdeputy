@@ -16,7 +16,7 @@ describe('page edges', () => {
 
   it('paints the page edge in the night colour at night, never cream', () => {
     expect(css).toMatch(
-      /html:has\(\[data-mode="night"\]\),\s*html:has\(\[data-mode="night"\]\) body\s*\{\s*background-color: var\(--color-paper-night\);/,
+      /html:has\(\[data-mode="night"\]\),\s*html:has\(\[data-mode="night"\]\) body[^{]*\{\s*background-color: var\(--color-paper-night\);/,
     );
     // The same colour as the night page itself.
     const night = tokens.match(
