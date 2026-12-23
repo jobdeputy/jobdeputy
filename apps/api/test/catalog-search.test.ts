@@ -664,6 +664,24 @@ describe('the catalog search (#608)', () => {
     expect(await found('software engineering manager')).toEqual(['8']);
   });
 
+  it('finds British and American spellings by either (#867)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Technical Programme Manager' }),
+          line('2', { title: 'Technical Program Manager' }),
+          line('3', { title: 'Data Centre Technician' }),
+          line('4', { title: 'Data Center Technician' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of ['programme manager', 'program manager', 'technical programme managers'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    for (const query of ['data centre technician', 'data center'])
+      expect(await found(query), query).toEqual(['3', '4']);
+  });
+
   it('finds a role posted under another name (#864)', async () => {
     const { search } = searcher(
       published({

@@ -45,8 +45,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #833: 24 reads a saved part of a city ("Central London") as the city.
  * #843: 25 reads more kinds of work as who does them ("Software Development").
  * #860: 26 reads more roles by their other names ("Help Desk Technician").
+ * #867: 27 reads British spellings as American ones ("Programme Manager").
  */
-export const FILTER_VERSION = 26;
+export const FILTER_VERSION = 27;
 
 export type Seniority =
   | 'intern'
@@ -460,6 +461,15 @@ const SHORT_FORMS: readonly ShortForm[] = [
   },
   // #764: words written two ways, and more short forms.
   { short: /\bhomecare\b/gi, long: 'home care' },
+  // #867: British spellings.
+  { short: /\bprogramme\b/gi, long: 'program' },
+  { short: /\bprogrammes\b/gi, long: 'programs' },
+  { short: /\bcentre\b/gi, long: 'center' },
+  { short: /\bcentres\b/gi, long: 'centers' },
+  { short: /\bmodeller\b/gi, long: 'modeler' },
+  { short: /\bmodelling\b/gi, long: 'modeling' },
+  { short: /\boptimisation\b/gi, long: 'optimization' },
+  { short: /\borganisation\b/gi, long: 'organization' },
   { short: /\bhelpdesk\b/gi, long: 'help desk' },
   { short: /\bgo[\s-]to[\s-]market\b/gi, long: 'gtm' },
   {
@@ -1514,6 +1524,7 @@ const IT_SUPPORT = [
   'IT Help Desk Specialist',
   'Service Desk Analyst',
   'Service Desk Technician',
+  'Service Desk Engineer',
   'Desktop Support Technician',
   'Desktop Support Specialist',
   'Desktop Support Engineer',
