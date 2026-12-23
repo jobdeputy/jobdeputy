@@ -603,6 +603,39 @@ describe('the catalog search (#608)', () => {
       expect(await found(query), query).toEqual(['3', '4']);
   });
 
+  it('finds a technology, a tester and a grade however they are written (#827)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Engineer (Go)' }),
+          line('2', { title: 'Go-to-Market Engineer' }),
+          line('3', { title: 'Senior .NET Developer' }),
+          line('4', { title: 'Backend Engineer, Node.js' }),
+          line('5', { title: 'Penetration Tester' }),
+          line('6', { title: 'Developer Relations Manager' }),
+          line('7', { title: 'Data Scientist II' }),
+          line('8', { title: 'Data Scientist 2' }),
+          line('9', { title: 'Data Scientist III' }),
+          line('10', { title: 'Golang Developer' }),
+          line('11', { title: 'Network Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
+    for (const query of ['golang developer', 'golang engineer', 'Golang Developers'])
+      expect(await found(query), query).toEqual(['1', '10']);
+    for (const query of ['dot net developer', 'dotnet developer', '.net engineer'])
+      expect(await found(query), query).toEqual(['3']);
+    for (const query of ['node js developer', 'nodejs engineer', 'node.js developer'])
+      expect(await found(query), query).toEqual(['4']);
+    for (const query of ['pentester', 'pen tester', 'penetration tester'])
+      expect(await found(query), query).toEqual(['5']);
+    expect(await found('devrel')).toEqual(['6']);
+    for (const query of ['data scientist 2', 'data scientist ii'])
+      expect(await found(query), query).toEqual(['7', '8']);
+    expect(await found('data scientist 3')).toEqual(['9']);
+  });
+
   it('adds no other work when it reads the words another way (#809)', async () => {
     const { search } = searcher(
       published({
