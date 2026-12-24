@@ -864,7 +864,7 @@ const VAGUE_WORD =
  * management", "data contract".
  */
 const FILTERS =
-  /(?:^| )(?:(?:(?:with (?:(?:visa|h-?1b) )?|(?:visa|h-?1b) )sponsorship|sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
+  /(?:^| )(?:(?:(?:with (?:h-?1b )?(?:visa )?|h-?1b (?:visa )?|visa )sponsorship|(?<!\b(?:program|product|business|research) )sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
