@@ -114,8 +114,9 @@ const SUPPORT_JOB = new RegExp(
   `^(?:(senior|sr\\.?) )?((?:help ?desk|service ?desk|(?:desktop|it|technical|tech) support))(?: (${WHO})s?)?$`,
   'i',
 );
-/** Who works on these is an engineer: "QA or DevOps". */
-const ENGINEERS_FIELD = /^(?:qa|devops)$/i;
+/** Beside "QA" or "DevOps", whose own work is an engineer's, so is that on these. Not "UX or QA". */
+const ENGINEERS_FIELD =
+  /^(?:qa|devops|front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|embedded|firmware|hardware|infrastructure|site reliability|test|automation)$/i;
 /** #958: a job said in full, with its field: "data engineer", not "engineer" alone. */
 const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
 export const isFullJob = (work: string): boolean =>
@@ -125,27 +126,32 @@ const isOfPeople = (title: string): boolean =>
   /(?<!\b(?:product|project|program) )\bmanagers?\b/i.test(title);
 
 interface OneJob {
-  title?: string | undefined;
-  /** "SRE". */
-  isShort?: boolean;
-  field?: string | undefined;
+  /** "SRE": a title of its own. */
+  short?: string | undefined;
+  field: string;
   who?: string | undefined;
+  isSupport: boolean;
   isSenior: boolean;
 }
-/** One job of a list: its whole title, or its field and who does it, if said. */
 function oneJob(part: string): OneJob | undefined {
   const support = SUPPORT_JOB.exec(part.trim());
-  if (support) {
-    const [, senior, said = ''] = support;
-    const work = said.replace(/^tech /i, 'technical ');
-    // As employers call them: every such "technical support" title in the US is an engineer's.
-    const who = support[3] ?? (/^technical /i.test(work) ? 'engineer' : 'technician');
-    return { title: `${work} ${who}`, isSenior: senior !== undefined };
-  }
-  const one = ONE_JOB.exec(part.trim());
-  if (!one) return undefined;
-  const [, senior, field, who, short] = one;
-  return { title: short, isShort: short !== undefined, field, who, isSenior: senior !== undefined };
+  const said = support ?? ONE_JOB.exec(part.trim());
+  if (!said) return undefined;
+  const [, senior, field = '', who, short] = said;
+  return { short, field, who, isSupport: support !== null, isSenior: senior !== undefined };
+}
+/** Who does a job typed without it. */
+function whoDoes({ field, isSupport }: OneJob, last: OneJob): string | undefined {
+  // "Help desk or IT support manager". Not "help desk or data scientist".
+  if (last.who && (!isSupport || last.isSupport)) return last.who.replace(/^dev$/i, 'developer');
+  // As employers call them: every "technical support" title in the US files is an engineer's.
+  if (isSupport) return /^tech/i.test(field) ? 'engineer' : 'technician';
+  // "Backend or SRE": who does both is an engineer.
+  if (last.short) return 'engineer';
+  if (/^(?:qa|devops)$/i.test(field)) return 'engineer';
+  return /^(?:qa|devops)$/i.test(last.field) && ENGINEERS_FIELD.test(field)
+    ? 'engineer'
+    : undefined;
 }
 
 /**
@@ -160,14 +166,11 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
     .map(oneJob);
   if (parts.length < 2 || parts.length > 5) return undefined;
   const last = parts.at(-1);
-  // "Backend or SRE": who does both is an engineer.
-  const shared =
-    last?.who?.replace(/^dev$/i, 'developer') ??
-    (last?.isShort || ENGINEERS_FIELD.test(last?.field ?? '') ? 'engineer' : undefined);
+  if (!last) return undefined;
   const titles = parts.flatMap((part) => {
-    if (part?.title) return [part.title];
-    const who = part?.who ?? shared;
-    return part && who ? [`${part.field} ${who}`] : [];
+    if (part?.short) return [part.short];
+    const who = part && (part.who ?? whoDoes(part, last));
+    return who ? [`${part.field.replace(/^tech /i, 'technical ')} ${who}`] : [];
   });
   if (titles.length < parts.length) return undefined;
   // "Senior frontend or backend engineer": said once at the start, it is meant for each. Said only
