@@ -29,8 +29,9 @@ mirrors="${JD_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
 sources="${JD_APT_SOURCES:-/etc/apt/sources.list.d}"
 debs="${JD_DEBS_DIR:-}"
 debs="${debs/#\~/$HOME}"
-# The kept set, as one word: a hash of its file names (a name carries the version).
-kept_set() { find "$debs" -name '*.deb' 2>/dev/null | sed 's#.*/##' | sort | sha256sum | cut -c1-32; }
+# The kept set, as one word: a hash of its file names (a name carries the version). `complete`
+# is an empty file that says an install that worked left the set: nothing is missing from it.
+kept_set() { find "$debs" \( -name '*.deb' -o -name complete \) 2>/dev/null | sed 's#.*/##' | sort | sha256sum | cut -c1-32; }
 # #648: a package source that is not Ubuntu's can fail the whole install: apt-get update ends in
 # an error when any one source does, and playwright stops there. GitHub's runners come with
 # Microsoft's (packages.microsoft.com), which answered 403 on 2026-12-21: three tries failed in
@@ -90,6 +91,8 @@ switch_mirror() {
 # How long the first try may take. Kept packages are not downloaded again: the step then took 40 s
 # at the median and 126 s at most (97 installs, 2026-12-24).
 limit=480
+put=0
+dropped=0
 restored=""
 if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   restored=$(kept_set)
@@ -99,9 +102,9 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   if ! sudo timeout 120 apt-get update -q >/dev/null 2>&1; then
     echo "::warning::apt-get update failed or stalled; kept packages are checked against the list the runner has"
     switch_mirror
+    # It may be back by the last try, and this switch may have taken the only other one.
+    [ -z "$first" ] || others+=("${first%/}")
   fi
-  put=0
-  dropped=0
   for file in "$debs"/*.deb; do
     # The file's own name for itself (apt's name for it: an epoch's colon is %3a), its
     # SHA-256, and the signed list's SHA-256 for that package and version.
@@ -118,16 +121,25 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
     fi
   done
   echo "Put $put kept packages where apt looks before it downloads; dropped $dropped that Ubuntu's signed list does not vouch for (apt downloads those)."
-  # `install` downloads the browsers as well: that keeps the longer time.
-  if [ "$1" = install-deps ] && [ "$put" -gt "$dropped" ]; then limit=180; fi
+  # Only with next to nothing to download: a set a failed run left may lack most packages, and
+  # `install` downloads the browsers as well.
+  if [ "$1" = install-deps ] && [ -f "$debs/complete" ] && [ "$put" -gt $((dropped * 9)) ]; then
+    limit=180
+  fi
 fi
 # After every run of this script: keep exactly the packages apt has now, for the next run, and
 # say so to the workflow when the set changed (it then saves the folder).
 keep_debs() {
+  local status=$?
   [ -n "$debs" ] || return 0
   mkdir -p "$debs" && rm -f "$debs"/*.deb
   cp "$archives"/*.deb "$debs"/ 2>/dev/null || true
   compgen -G "$debs/*.deb" >/dev/null || return 0
+  if [ "$status" -eq 0 ]; then
+    touch "$debs/complete"
+  elif [ "$dropped" -gt 0 ]; then
+    rm -f "$debs/complete"
+  fi
   now=$(kept_set)
   echo "Kept $(find "$debs" -name '*.deb' | wc -l | tr -d ' ') packages for the next run."
   if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now" >>"$GITHUB_ENV"; fi

@@ -62,6 +62,11 @@ function kept(
   return file;
 }
 
+/** Says an install that worked left the kept packages. */
+const complete = () => writeFileSync(join(debs, 'complete'), '');
+/** The packages in the folder. */
+const packages = () => readdirSync(debs).filter((name) => name.endsWith('.deb'));
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'playwright-deps-'));
   bin = join(dir, 'bin');
@@ -172,7 +177,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     expect(status).toBe(0);
     expect(noted()).toContain('install sees: libav_1.0_amd64.deb \n');
     expect(out).toContain('Put 1 kept packages where apt looks before it downloads; dropped 1');
-    expect(readdirSync(debs)).not.toContain(changed);
+    expect(packages()).not.toContain(changed);
   });
 
   it('drops one the signed list no longer has (an older version: apt downloads the new)', () => {
@@ -192,14 +197,15 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
   it('keeps what apt has after an install that worked, and tells the workflow the set changed', () => {
     kept('libav', '1.0');
     expect(run({ JD_DEBS_DIR: debs }).status).toBe(0);
-    expect(readdirSync(debs).sort()).toEqual(['libav_1.0_amd64.deb', 'try1_1.0_amd64.deb']);
+    expect(packages().sort()).toEqual(['libav_1.0_amd64.deb', 'try1_1.0_amd64.deb']);
     expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}\n$/);
   });
 
   it('says nothing to the workflow when the set is as it was restored (no save)', () => {
     kept('libav', '1.0');
+    complete();
     expect(run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' }).status).toBe(0);
-    expect(readdirSync(debs)).toEqual(['libav_1.0_amd64.deb']);
+    expect(packages()).toEqual(['libav_1.0_amd64.deb']);
     expect(key()).toBe('');
   });
 
@@ -219,13 +225,13 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     const { status, out } = run({ JD_DEBS_DIR: debs });
     expect(status).toBe(0);
     expect(out).not.toContain('Put ');
-    expect(readdirSync(debs)).toEqual(['try1_1.0_amd64.deb']);
+    expect(packages()).toEqual(['try1_1.0_amd64.deb']);
     expect(key()).toMatch(/^JD_DEBS_KEY=/);
   });
 
   it('reads ~ as the home folder (a workflow’s env does not)', () => {
     expect(run({ JD_DEBS_DIR: '~/kept' }).status).toBe(0);
-    expect(readdirSync(join(dir, 'kept'))).toEqual(['try1_1.0_amd64.deb']);
+    expect(packages()).toEqual(['try1_1.0_amd64.deb']);
   });
 
   it('keeps nothing when no folder is given (the other workflows), and still installs', () => {
@@ -241,7 +247,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     const { status } = run({ JD_DEBS_DIR: debs, FAIL_TRIES: '3' });
     expect(status).toBe(1);
     expect(noted().match(/install sees/g)).toHaveLength(3);
-    expect(readdirSync(debs).sort()).toEqual([
+    expect(packages().sort()).toEqual([
       'try1_1.0_amd64.deb',
       'try2_1.0_amd64.deb',
       'try3_1.0_amd64.deb',
@@ -372,11 +378,23 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
         'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu',
         `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://us-east-1.ec2.archive.ubuntu.com/ubuntu',
+      ]);
+    });
+
+    it('is tried again when the only other mirror fails the install', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '1' });
+      expect(status).toBe(0);
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://azure.archive.ubuntu.com/ubuntu',
       ]);
     });
 
     it('has 3 minutes for the first try when the packages are here already, then 8', () => {
       kept('libav', '1.0');
+      complete();
       run({ JD_DEBS_DIR: debs, FAIL_TRIES: '1' });
       expect(limits()).toEqual(['limit 180', 'limit 480']);
     });
@@ -389,11 +407,29 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(limits()).toEqual(['limit 480']);
     });
 
-    it('has 8 minutes when most kept packages are out of date', () => {
+    it('has 8 minutes when kept packages are out of date', () => {
       kept('libav', '1.0');
       kept('libpng', '1.5', { signed: false });
+      complete();
       run({ JD_DEBS_DIR: debs });
       expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('has 8 minutes with what a failed run left, and 3 once a run has worked', () => {
+      run({ JD_DEBS_DIR: debs, FAIL_TRIES: '3' });
+      for (const file of packages()) {
+        writeFileSync(join(debs, file), `${file.split('_')[0]} 1.0 amd64\n`);
+        const sum = createHash('sha256')
+          .update(readFileSync(join(debs, file)))
+          .digest('hex');
+        writeFileSync(join(dir, 'signed', `${file.split('_')[0]}=1.0`), sum);
+      }
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+      expect(limits()).toEqual(['limit 480']);
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+      expect(limits()).toEqual(['limit 180']);
     });
   });
 });
