@@ -56,6 +56,11 @@ for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com
 done
 echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' |
   sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
+# Fails when any list could not be read. Without the option apt-get only warns, and exits 0.
+updated=""
+update_lists() {
+  sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q && updated=1
+}
 switched=0
 switch_mirror() {
   # The runner's own Region mirror (us-east-1.ec2.archive.ubuntu.com) stalled on every try on
@@ -85,7 +90,7 @@ switch_mirror() {
   else
     echo "::warning::No Ubuntu source uses $mirror; the next try may hit the same mirror"
   fi
-  sudo timeout 120 apt-get update -q ||
+  update_lists ||
     echo "::warning::apt-get update failed or stalled on $mirror; trying the install anyway"
 }
 # How long the first try may take. Kept packages are not downloaded again: the step then took 40 s
@@ -93,17 +98,19 @@ switch_mirror() {
 limit=480
 put=0
 dropped=0
+installed=""
 restored=""
 if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   restored=$(kept_set)
   # The signed list of today, to check the kept files against.
   # #1097: a mirror that stalls here stalls the install too, so the next one is taken at once
   # (on 2026-12-24 the first try spent 8 more minutes on it, and the tests ran out of time).
-  if ! sudo timeout 120 apt-get update -q >/dev/null 2>&1; then
+  if ! update_lists >/dev/null; then
     echo "::warning::apt-get update failed or stalled; kept packages are checked against the list the runner has"
     switch_mirror
     # It may be back by the last try, and this switch may have taken the only other one.
-    [ -z "$first" ] || others+=("${first%/}")
+    # For one try: then the other again.
+    [ -z "$first" ] || others+=("${first%/}" "${others[0]}")
   fi
   for file in "$debs"/*.deb; do
     # The file's own name for itself (apt's name for it: an epoch's colon is %3a), its
@@ -122,20 +129,20 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   done
   echo "Put $put kept packages where apt looks before it downloads; dropped $dropped that Ubuntu's signed list does not vouch for (apt downloads those)."
   # Only with next to nothing to download: a set a failed run left may lack most packages, and
-  # `install` downloads the browsers as well.
-  if [ "$1" = install-deps ] && [ -f "$debs/complete" ] && [ "$put" -gt $((dropped * 9)) ]; then
+  # `install` downloads the browsers as well. Without a list of today, what is new is not known.
+  if [ -n "$updated" ] && [ "$1" = install-deps ] && [ -f "$debs/complete" ] && [ "$put" -gt $((dropped * 9)) ]; then
     limit=180
   fi
 fi
 # After every run of this script: keep exactly the packages apt has now, for the next run, and
 # say so to the workflow when the set changed (it then saves the folder).
 keep_debs() {
-  local status=$?
   [ -n "$debs" ] || return 0
   mkdir -p "$debs" && rm -f "$debs"/*.deb
   cp "$archives"/*.deb "$debs"/ 2>/dev/null || true
   compgen -G "$debs/*.deb" >/dev/null || return 0
-  if [ "$status" -eq 0 ]; then
+  # Not by the exit status: a cancelled run can end here with 0.
+  if [ -n "$installed" ]; then
     touch "$debs/complete"
   elif [ "$dropped" -gt 0 ]; then
     rm -f "$debs/complete"
@@ -147,7 +154,7 @@ keep_debs() {
 trap keep_debs EXIT
 
 for try in 1 2 3; do
-  timeout --kill-after=30 "$limit" pnpm --filter "$package" exec playwright "$@" && exit 0
+  timeout --kill-after=30 "$limit" pnpm --filter "$package" exec playwright "$@" && installed=1 && exit 0
   echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
   sudo pkill -KILL -x apt-get || true
   sudo pkill -KILL -x apt || true

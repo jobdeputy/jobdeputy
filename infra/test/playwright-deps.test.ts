@@ -164,7 +164,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     expect(noted()).toContain('install sees: libav_1.0_amd64.deb libgtk_2%3a3.24_amd64.deb');
     expect(out).toContain('Put 2 kept packages');
     // Checked against today's signed list, not the one the runner image came with.
-    expect(noted().indexOf('apt-get update')).toBeLessThan(noted().indexOf('sudo cp'));
+    expect(noted().indexOf('update -q')).toBeLessThan(noted().indexOf('sudo cp'));
   });
 
   // apt takes a package it finds already downloaded by its size alone, and installs it as
@@ -384,12 +384,38 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
 
     it('is tried again when the only other mirror fails the install', () => {
       kept('libav', '1.0');
-      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '1' });
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '2' });
       expect(status).toBe(0);
+      // For one try only: it did stall.
       expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
         `Switching the Ubuntu mirror to ${MAIN}`,
         'Switching the Ubuntu mirror to http://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
       ]);
+    });
+
+    it('is left too when it cannot be reached, which apt-get alone calls a success', () => {
+      kept('libav', '1.0');
+      run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1' });
+      expect(noted().match(/sudo timeout 120 apt-get .*/g)).toEqual([
+        'sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q',
+        'sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q',
+      ]);
+    });
+
+    it('has 8 minutes when no mirror gave today’s list: what is new is then not known', () => {
+      kept('libav', '1.0');
+      complete();
+      run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2' });
+      expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('does not call a set complete when the run was cancelled part way', () => {
+      // The install stands in for a cancelled job: it ends the script itself.
+      standIn('pnpm', 'touch "$JD_APT_ARCHIVES/half_1.0_amd64.deb"; kill -TERM "$PPID"; sleep 0.2');
+      run({ JD_DEBS_DIR: debs });
+      expect(packages()).toEqual(['half_1.0_amd64.deb']);
+      expect(existsSync(join(debs, 'complete'))).toBe(false);
     });
 
     it('has 3 minutes for the first try when the packages are here already, then 8', () => {
