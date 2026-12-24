@@ -1154,6 +1154,11 @@ describe('skills to choose from (#1044)', () => {
     ['engineer using node or java', ['engineer using nodejs', 'engineer using java']],
     ['java or go backend engineer', ['java backend engineer', 'golang backend engineer']],
     ['java or node backend engineer', ['java backend engineer', 'nodejs backend engineer']],
+    // #1058
+    [
+      'backend engineer python or rails',
+      ['backend engineer python', 'backend engineer rails', 'backend engineer ruby on rails'],
+    ],
     [
       'hadoop or spark data engineer',
       ['hadoop data engineer', 'spark data engineer', 'apache spark data engineer'],

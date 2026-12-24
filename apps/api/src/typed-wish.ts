@@ -254,6 +254,7 @@ function isSkill(words: string): boolean {
 const NAMES: Readonly<Record<string, readonly string[]>> = {
   go: ['golang'],
   node: ['nodejs'],
+  rails: ['rails', 'ruby on rails'],
   spark: ['spark', 'apache spark'],
 };
 const namesOf = (skill: string): readonly string[] => NAMES[skill.toLowerCase()] ?? [skill];

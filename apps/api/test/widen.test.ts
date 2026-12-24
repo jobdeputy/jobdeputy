@@ -259,6 +259,12 @@ describe('IT or tech beside an industry (#989)', () => {
 describe('in the industry (#992)', () => {
   it.each([
     ['software engineer in the defense industry', 'software engineer in defense'],
+    // #1057
+    ['gaming software engineer', 'game software engineer'],
+    ['software engineer at a gaming company', 'software engineer game'],
+    ['video game developer in Austin', 'game developer in Austin'],
+    ['software engineer in the gaming industry', 'software engineer game'],
+    ['software engineer video games', 'software engineer game'],
     ['data analyst in finance industry in New York', 'data analyst in finance in New York'],
     ['product manager in the banking sector remote', 'product manager in banking remote'],
     ['software engineer in the real estate industry', 'software engineer in real estate'],
@@ -552,6 +558,7 @@ describe('a field of study, and what a job is not (#942)', () => {
     'citizen developer',
     'pay equity analyst',
     'help wanted',
+    'engineer at Microsoft Gaming',
     'small business analyst',
     'software engineer non-US citizens',
     'citizens bank engineer',

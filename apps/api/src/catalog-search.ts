@@ -487,6 +487,8 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   // #1048
   [/^(?:qa automation|automation qa|automated testing)$/, ['qa automation engineer']],
   [/^ethical hack(?:ing|ers?)$/, ['penetration tester']],
+  // #1057
+  [/^(?:gaming|video ?gam(?:es?|ing))$/, ['game']],
   ...['solutions', 'enterprise', 'software', 'cloud', 'data', 'security', 'technical'].map(
     (field) =>
       [new RegExp(`^${field.replace(/s$/, 's?')} architecture$`), [`${field} architect`]] as const,

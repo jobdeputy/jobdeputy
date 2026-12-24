@@ -20,9 +20,10 @@
 /**
  * How a description writes a skill: in any case, or (`cased`) only as the product writes it.
  * A `name` is also a surname or a place: not after a capitalised word ("Sarah Jenkins") nor
- * before a state ("Cypress, TX").
+ * before a state ("Cypress, TX"). `unless`: an employer's name with the word in it; a description
+ * that has it says nothing by the word alone.
  */
-export type SkillWord = string | { cased: string; name?: true };
+export type SkillWord = string | { cased: string; name?: true; unless?: string };
 
 /** The skills, each as we name it and the ways a description writes it. */
 export const IT_SKILLS: Readonly<Record<string, readonly SkillWord[]>> = {
@@ -52,7 +53,14 @@ export const IT_SKILLS: Readonly<Record<string, readonly SkillWord[]>> = {
   GraphQL: ['graphql'],
   iOS: ['ios'],
   Android: ['android'],
-  Flutter: [{ cased: 'Flutter' }],
+  // #1059: Flutter Entertainment owns FanDuel, whose every description says so.
+  Flutter: [
+    { cased: 'Flutter', unless: 'Flutter Entertainment' },
+    'flutter sdk',
+    'flutter and dart',
+    'flutter/dart',
+    'dart/flutter',
+  ],
   // Data stores and data work.
   PostgreSQL: ['postgresql', 'postgres'],
   MySQL: ['mysql'],
@@ -207,6 +215,7 @@ interface Pattern {
   pattern: RegExp;
   /** Read in the description as written, not in lower case. */
   cased: boolean;
+  unless?: string | undefined;
 }
 
 const compile = (lists: Readonly<Record<string, readonly SkillWord[]>>) =>
@@ -216,7 +225,7 @@ const compile = (lists: Readonly<Record<string, readonly SkillWord[]>>) =>
       (word): Pattern =>
         typeof word === 'string'
           ? { pattern: wholeWord(word), cased: false }
-          : { pattern: casedWord(word), cased: true },
+          : { pattern: casedWord(word), cased: true, unless: word.unless },
     ),
   }));
 
@@ -246,7 +255,10 @@ export function readItFacts(description: string): ItFacts {
   const found = (list: typeof SKILLS) =>
     list
       .filter(({ patterns }) =>
-        patterns.some(({ pattern, cased }) => pattern.test(cased ? written : text)),
+        patterns.some(
+          ({ pattern, cased, unless }) =>
+            pattern.test(cased ? written : text) && !(unless && written.includes(unless)),
+        ),
       )
       .map((one) => one.name);
   const skills = found(SKILLS);

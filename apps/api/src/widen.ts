@@ -35,6 +35,11 @@ const NAMED = '(?!(?:in|the|this|public|private)\\b)[\\w-]{1,20}';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   // #992: "in the defense industry". Titles do say "Public Sector".
   [OUR_INDUSTRY, ''],
+  // #1057: titles say "game". Not "at Microsoft Gaming".
+  [
+    /(?<!\bat (?:[\w&.'-]+ ){1,3})\b(?:(?:in|for|at) (?:(?:an?|the) )?)?(?:video[ -]?gam(?:es?|ing)|gaming)\b(?: (?:industry|sector|compan(?:y|ies)|studios?))?/gi,
+    'game',
+  ],
   [
     new RegExp(`\\bin\\s+(?:the\\s+)?(${NAMED}(?:\\s+${NAMED})?)\\s+(?:industry|sector)\\b`, 'gi'),
     'in $1',

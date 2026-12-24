@@ -1487,10 +1487,14 @@ describe('the catalog search (#608)', () => {
           line('5', { title: 'QA Automation Engineer' }),
           line('6', { title: 'Penetration Tester' }),
           line('7', { title: 'Architect' }),
+          line('8', { title: 'Game Designer' }),
+          line('9', { title: 'Gaming Analyst' }),
         ],
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect((await found('gaming jobs')).sort()).toEqual(['8', '9']);
+    expect(await found('video games')).toEqual(['8']);
     expect(await found('solutions architecture')).toEqual(['1']);
     expect(await found('solution architecture jobs')).toEqual(['1']);
     expect(await found('enterprise architecture')).toEqual(['2']);

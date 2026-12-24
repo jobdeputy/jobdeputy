@@ -13,6 +13,17 @@ describe('askedSkills (#909)', () => {
     ['node.js developer', ['Node.js'], 'developer'],
     ['scikit-learn', ['scikit-learn'], ''],
     ['go developer', ['Go'], 'developer'],
+    // #1059
+    ['flutter developer', ['Flutter'], 'developer'],
+    ['flutter and dart engineer', ['Flutter'], 'engineer'],
+    // #1058
+    ['rails developer', ['Ruby'], 'developer'],
+    ['senior rails engineer', ['Ruby'], 'senior engineer'],
+    ['rails jobs', ['Ruby'], ''],
+    ['ruby on rails developer', ['Ruby'], 'developer'],
+    ['c/c++ engineer', ['C++'], 'engineer'],
+    ['C or C++ developer', ['C++'], 'developer'],
+    ['embedded c, c++ developer', ['C++'], 'embedded developer'],
     ['terraform', ['Terraform'], ''],
     // #973: plain words too, a skill as the whole line.
     ['go', ['Go'], ''],
@@ -76,6 +87,8 @@ describe('askedSkills (#909)', () => {
   });
 
   it.each([
+    'bank rails engineer',
+    'payment rails engineer',
     'software engineer',
     'machine learning engineer',
     'llm engineer',

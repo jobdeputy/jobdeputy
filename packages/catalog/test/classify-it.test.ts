@@ -182,6 +182,17 @@ describe('the IT facts read from a description (#377)', () => {
       { skills: [] },
     ],
     [
+      'nor an owner’s name (#1059)',
+      'FanDuel Group is a subsidiary of Flutter Entertainment. Work with teams across Flutter.',
+      { skills: [] },
+    ],
+    [
+      'the framework beside that name',
+      'Build with the Flutter SDK. FanDuel Group is a subsidiary of Flutter Entertainment.',
+      { skills: ['Flutter'] },
+    ],
+    ['the framework', 'You have shipped Flutter apps.', { skills: ['Flutter'] }],
+    [
       'the same names as the products write them',
       'React, Rust, Apache Spark, Cypress and Playwright; Airflow and dbt; Jenkins, SAP, Kafka.',
       {
