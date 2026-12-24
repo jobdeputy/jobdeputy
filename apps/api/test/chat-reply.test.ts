@@ -24,6 +24,7 @@ const key = (over: Partial<AiKey> = {}): AiKey => ({
   status: 'valid',
   checkId: 'c',
   consentAt: NOW.toISOString(),
+  chatConsentAt: NOW.toISOString(),
   createdAt: NOW.toISOString(),
   updatedAt: NOW.toISOString(),
   schemaVersion: 1,
@@ -68,6 +69,17 @@ describe('the key a chat answers with (#857, 0036)', () => {
     expect(await find('openai', key({ status: 'invalid', reason: 'no-credit' })).found).toEqual({
       why: 'invalid',
       reason: 'no-credit',
+    });
+  });
+
+  it('needs the person’s agreement to the chat, asked for once the key works', async () => {
+    const { chatConsentAt: _, ...before } = key();
+    expect(await find('openai', before).found).toEqual({ why: 'no-agreement' });
+    expect(await find('openai', { ...before, status: 'invalid' }).found).toEqual({
+      why: 'invalid',
+    });
+    expect(await find('openai', { ...before, status: 'checking' }).found).toEqual({
+      why: 'checking',
     });
   });
 

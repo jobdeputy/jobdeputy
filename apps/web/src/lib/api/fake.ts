@@ -1,5 +1,10 @@
 import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
-import { KEY_CHECKS_PER_DAY, saveAiKeyInput, updateAiSettingsInput } from '@jobdeputy/shared/ai';
+import {
+  chatConsentInput,
+  KEY_CHECKS_PER_DAY,
+  saveAiKeyInput,
+  updateAiSettingsInput,
+} from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
   cooldownUntil,
@@ -695,6 +700,23 @@ export function createFakeApi({
           return aiKeyView(saved) as T;
         }
         if (!keyPath[2] && method === 'PUT') {
+          // #857: the agreement alone, that the in-app chat may use the saved key.
+          const agreement = chatConsentInput.safeParse(body);
+          if (agreement.success) {
+            const agreed = agreement.data.chatConsent;
+            if (!saved) throw new ApiError('not-found', { status: 404 });
+            // Already so: nothing changes, and the first agreement keeps its time.
+            if (agreed !== (saved.chatConsentAt !== undefined)) {
+              if (aiKeyView(saved).status === 'checking') {
+                throw new ApiError('conflict', { status: 409, code: 'ai-key-checking' });
+              }
+              const at = new Date(now()).toISOString();
+              if (agreed) saved.chatConsentAt = at;
+              else delete saved.chatConsentAt;
+              saved.updatedAt = at;
+            }
+            return aiKeyView(saved) as T;
+          }
           const checked = saveAiKeyInput(provider).safeParse(body);
           if (!checked.success) throw refused(checked.error.issues);
           countCheck(me);
@@ -705,6 +727,7 @@ export function createFakeApi({
             last4: checked.data.apiKey.slice(-4),
             modelId: checked.data.modelId,
             consentAt: at,
+            ...(checked.data.chatConsent ? { chatConsentAt: at } : {}),
             updatedAt: at,
             checkUntil: now() + checkMs,
           };
@@ -2665,6 +2688,7 @@ interface FakeAiKey {
   last4: string;
   modelId: string;
   consentAt: string;
+  chatConsentAt?: string;
   updatedAt: string;
   /** When its current check ends. */
   checkUntil: number;

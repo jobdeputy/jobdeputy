@@ -61,7 +61,10 @@ export const modelId = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/, 'Use the model name as the provider writes it');
 
-/** `PUT /me/ai-keys/{provider}`: the key is only accepted with the user's consent. */
+/**
+ * `PUT /me/ai-keys/{provider}`: the key is only accepted with the user's consent. `chatConsent`
+ * (#857) also agrees that the in-app chat may use it; left out or false, the chat may not.
+ */
 export function saveAiKeyInput(provider: AiProvider) {
   return z.strictObject({
     apiKey: z
@@ -77,8 +80,17 @@ export function saveAiKeyInput(provider: AiProvider) {
       error:
         'Consent is required: job data and your profile, including your whole résumé (to tailor it), are sent to the provider, outside our Region',
     }),
+    chatConsent: z.boolean().optional(),
   });
 }
+
+/**
+ * `PUT /me/ai-keys/{provider}` with this alone (#857, 0036) changes nothing but a saved key's chat
+ * agreement: given, that the person's chat messages, and what the chat looks up to answer them (the
+ * profile, jobs, résumés and applications), go to its provider; or withdrawn. Not a route of its
+ * own: the cell's stack has no room for one (docs/testing.md, "Room in the cell stack").
+ */
+export const chatConsentInput = z.strictObject({ chatConsent: z.boolean() });
 
 export const aiSource = (allowTestProvider: boolean) =>
   z

@@ -3,6 +3,7 @@ import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AI_SETTINGS_SK,
+  AiKeyCheckingError,
   AiKeyNotFoundError,
   AiKeyNotUsableError,
   AiKeyRepository,
@@ -59,6 +60,7 @@ const SAVE = {
   last4: 'abcd',
   modelId: 'gpt-test',
   checkId: 'C1',
+  chatConsent: false,
   maxChecksPerDay: 5,
   audit: AUDIT,
 };
@@ -98,6 +100,19 @@ describe('save', () => {
     });
   });
 
+  it('keeps a chat agreement only when this save gives it: a key in place of another asks again (#857)', async () => {
+    const { c, transactions } = client();
+    const agreed = await repo(c).save({ ...SAVE, chatConsent: true });
+    expect(agreed.chatConsentAt).toBe(NOW.toISOString());
+    const replaced = await repo(c).save(SAVE);
+    expect(replaced).not.toHaveProperty('chatConsentAt');
+    const [first, second] = transactions.map((t) => t[0]?.Update?.UpdateExpression ?? '');
+    expect(first).toMatch(/^SET .*chatConsentAt = :now.* REMOVE #reason, checkedAt$/);
+    expect(second).toMatch(
+      /^SET (?!.*chatConsentAt = ).* REMOVE #reason, checkedAt, chatConsentAt$/,
+    );
+  });
+
   it('refuses when today’s checks are used up', async () => {
     const { c } = client({
       onTransact: () => {
@@ -105,6 +120,82 @@ describe('save', () => {
       },
     });
     await expect(repo(c).save(SAVE)).rejects.toBeInstanceOf(KeyCheckLimitError);
+  });
+});
+
+describe('setChatConsent (#857)', () => {
+  const input = { userId: USER, provider: 'openai' as const, audit: AUDIT };
+  const refusing = (item?: Record<string, unknown>) =>
+    client({
+      ...(item ? { items: { 'AiKeys/openai': { userId: USER, ...item } } } : {}),
+      onTransact: () => {
+        throw cancelled('ConditionalCheckFailed', 'None');
+      },
+    });
+
+  it('records the agreement and when, with its audit entry, never on a key being checked', async () => {
+    const { c, transactions } = client({
+      items: {
+        'AiKeys/openai': {
+          ...{ userId: USER, provider: 'openai', status: 'valid', chatConsentAt: 'now' },
+          ciphertext: new Uint8Array([9]),
+        },
+      },
+    });
+    const key = await repo(c).setChatConsent({ ...input, agreed: true });
+    expect(key).toMatchObject({ provider: 'openai', status: 'valid', chatConsentAt: 'now' });
+    expect(key).not.toHaveProperty('ciphertext');
+    const [update, audit] = transactions[0] ?? [];
+    expect(update?.Update).toMatchObject({
+      TableName: 'AiKeys',
+      Key: { userId: USER, provider: 'openai' },
+      UpdateExpression: 'SET chatConsentAt = :now, updatedAt = :now',
+      ConditionExpression:
+        'attribute_exists(userId) AND #status <> :checking AND attribute_not_exists(chatConsentAt)',
+      ExpressionAttributeValues: { ':now': NOW.toISOString(), ':checking': 'checking' },
+    });
+    expect(audit?.Put?.TableName).toBe('Audit');
+  });
+
+  it('withdraws it: the attribute goes', async () => {
+    const { c, transactions } = client({ items: { 'AiKeys/openai': { status: 'valid' } } });
+    const key = await repo(c).setChatConsent({ ...input, agreed: false });
+    expect(key).not.toHaveProperty('chatConsentAt');
+    expect(transactions[0]?.[0]?.Update).toMatchObject({
+      UpdateExpression: 'SET updatedAt = :now REMOVE chatConsentAt',
+      ConditionExpression:
+        'attribute_exists(userId) AND #status <> :checking AND attribute_exists(chatConsentAt)',
+    });
+  });
+
+  it.each([
+    ['agreed already, keeping its first time', true, { status: 'valid', chatConsentAt: 'first' }],
+    ['agreed with the save, still checking', true, { status: 'checking', chatConsentAt: 'first' }],
+    ['not agreed, nothing to withdraw', false, { status: 'valid' }],
+  ])('changes nothing when it is already so: %s', async (_, agreed, item) => {
+    const key = await repo(refusing(item).c).setChatConsent({ ...input, agreed });
+    expect(key.chatConsentAt).toBe(agreed ? 'first' : undefined);
+  });
+
+  it('says when there is no key, it is being checked, or it changed meanwhile', async () => {
+    const give = (item?: Record<string, unknown>) =>
+      repo(refusing(item).c).setChatConsent({ ...input, agreed: true });
+    await expect(give()).rejects.toBeInstanceOf(AiKeyNotFoundError);
+    await expect(give({ status: 'checking' })).rejects.toBeInstanceOf(AiKeyCheckingError);
+    await expect(give({ status: 'valid' })).rejects.toBeInstanceOf(ConcurrentUpdateError);
+    const withdraw = refusing({ status: 'checking', chatConsentAt: 'first' }).c;
+    await expect(repo(withdraw).setChatConsent({ ...input, agreed: false })).rejects.toBeInstanceOf(
+      AiKeyCheckingError,
+    );
+  });
+
+  it('passes on any other failure', async () => {
+    const { c } = client({
+      onTransact: () => {
+        throw new Error('network');
+      },
+    });
+    await expect(repo(c).setChatConsent({ ...input, agreed: true })).rejects.toThrow('network');
   });
 });
 
@@ -250,6 +341,7 @@ describe('list', () => {
           reason: 'rejected',
           checkId: 'C1',
           consentAt: 'a',
+          chatConsentAt: 'c',
           updatedAt: 'b',
         },
       },
@@ -263,6 +355,7 @@ describe('list', () => {
         status: 'invalid',
         reason: 'rejected',
         consentAt: 'a',
+        chatConsentAt: 'c',
         updatedAt: 'b',
       },
     ]);
