@@ -188,6 +188,10 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
       /FY2026/,
     );
     expect(olderThanStored(base, base)).toBeUndefined();
+    // #1026: that day's file with the years before it may take its place, and not the reverse.
+    const withYears = { ...base, earlier: [{ fiscalYear: 2024, approvals: {} }] };
+    expect(olderThanStored(base, withYears as never)).toBeUndefined();
+    expect(olderThanStored(withYears, base)).toMatch(/or has more years/);
     expect(olderThanStored(base, { ...base, fiscalYear: 2027 })).toBeUndefined();
     // Nothing stored, or something that is no map: no refusal.
     expect(olderThanStored(undefined, base)).toBeUndefined();

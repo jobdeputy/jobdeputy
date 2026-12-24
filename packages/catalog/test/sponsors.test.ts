@@ -575,6 +575,53 @@ describe('the years before the newest (#1026)', () => {
     expect(matchSponsor(index, 'Beta Labs')?.earlier).toEqual(years(0, 0));
   });
 
+  it('takes the name with the most approvals each year, never a minor one listed first', () => {
+    const one = indexSponsors(
+      withEarlierYears(
+        year(2026, 'THE TRADE DESK,500,0', 'NAVAN INC,90,0', 'TRIPACTIONS INC,4,0'),
+        [
+          year(
+            2025,
+            'TRADE DESK INC,1,0',
+            'THE TRADE DESK,480,0',
+            'TRIPACTIONS INC,60,0',
+            'NAVAN INC,3,0',
+          ),
+        ],
+      ),
+      { Navan: ['TripActions Inc', 'Navan Inc'] },
+    );
+    const was = (approvals: number) => [{ fiscalYear: 2025, approvals }];
+    expect(matchSponsor(one, 'Trade Desk')).toMatchObject({ earlier: was(480) });
+    expect(matchSponsor(one, 'Navan')).toMatchObject({
+      record: { name: 'NAVAN INC', approvals: 90 },
+      earlier: was(60),
+    });
+  });
+
+  it('finds a name matched by its start under the name as said in an earlier year', () => {
+    const one = indexSponsors(
+      withEarlierYears(year(2026, 'ACME ROBOTICS SYSTEMS INC,5,0'), [
+        year(2025, 'ACME ROBOTICS INC,40,0'),
+      ]),
+    );
+    expect(matchSponsor(one, 'Acme Robotics')).toMatchObject({
+      how: 'prefix',
+      earlier: [{ fiscalYear: 2025, approvals: 40 }],
+    });
+  });
+
+  it('counts a file with more earlier years as the newer of one day', () => {
+    const withYears = employerSponsor({ us: index }, 'Ramp', ['US']);
+    if (withYears === undefined || withYears === SPONSOR_UNREAD) throw new Error('no record');
+    const alone = indexSponsors(year(2026, 'RAMP INC,5,1'));
+    // A container still on the file without them takes nothing off the job, and not the reverse.
+    expect(fromNewerFile(withYears, sponsorFiles({ us: alone }, ['US']))).toBe(true);
+    expect(fromNewerFile(withYears, sponsorFiles({ us: index }, ['US']))).toBe(false);
+    const { earlier: _, ...without } = withYears;
+    expect(fromNewerFile(without, sponsorFiles({ us: index }, ['US']))).toBe(false);
+  });
+
   it('matches no employer the newest year does not have', () => {
     expect(matchSponsor(index, 'Stopped')).toBeUndefined();
   });
