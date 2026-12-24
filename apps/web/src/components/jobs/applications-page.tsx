@@ -10,6 +10,8 @@ import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
 import { dayHere } from '@/components/jobs/job-text.ts';
 import { TableEmpty } from '@/components/jobs/jobs-table.tsx';
+import { NoteSection } from '@/components/jobs/note-section.tsx';
+import type { OwnSectionProps } from '@/components/jobs/own-save.ts';
 import { SentWith } from '@/components/jobs/sent-with.tsx';
 import { isAppliedStage, StageSteps } from '@/components/jobs/stage-steps.tsx';
 import {
@@ -37,6 +39,7 @@ import {
   useAllApplications,
   useJob,
 } from '@/lib/api/jobs.ts';
+import { useApplicationNotes } from '@/lib/application-notes.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { saveBlob } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
@@ -84,14 +87,15 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const apps = useAllApplications(pageSize);
   // The stages saved here, by job: each row shows the newer of its own and this (`newest`).
   const [savedHere, setSavedHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
-  // #555: the follow-ups saved here, by the same rule (`newestFollowUp`).
-  const [followUpsHere, setFollowUpsHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
+  const notes = useApplicationNotes();
+  // #555, #1021: the follow-ups and notes saved here, by the same rule (`newestOwn`).
+  const [ownHere, setOwnHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
   const rows = useMemo(
     () =>
       apps.data?.map((row) =>
-        newestFollowUp(newest(row, savedHere.get(row.jobId)), followUpsHere.get(row.jobId)),
+        newestOwn(newest(row, savedHere.get(row.jobId)), ownHere.get(row.jobId)),
       ),
-    [apps.data, savedHere, followUpsHere],
+    [apps.data, savedHere, ownHere],
   );
   // #121: a card opens its job over the list, at its own address (`/applications/<jobId>`): the
   // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
@@ -112,9 +116,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const linkedJob = useMemo(
     () =>
       linked.data && linked.data.status !== 'new' && linked.data.appliedAt
-        ? newestFollowUp(linked.data, followUpsHere.get(linked.data.jobId))
+        ? newestOwn(linked.data, ownHere.get(linked.data.jobId))
         : null,
-    [linked.data, followUpsHere],
+    [linked.data, ownHere],
   );
   // Which job is open now, for a save that answers after its pane was closed.
   const openNow = useRef(openId);
@@ -161,9 +165,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     leaveTo(APPLICATIONS_TAB.path);
   }
   /** #555: the person closes the job: not while its follow-up saves, so what went wrong is seen. */
-  const saving = useRef(false);
+  const saving = useRef(0);
   function closeSaved() {
-    if (!saving.current) close();
+    if (saving.current === 0) close();
   }
   /** The sheet gone: what opened it in its card takes the focus (the heading if it left), unless the
    * focus went somewhere meanwhile. */
@@ -198,8 +202,8 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     count: number;
     /** Which file (`jobId:file`). */
     download?: string;
-    /** #555: whose follow-up may not have saved, which saving it clears. */
-    followUp?: string | undefined;
+    /** #555, #1021: what of whose may not have saved (`ownKey`), which saving it clears. */
+    own?: string | undefined;
   } | null>(null);
   // What had the focus in the list: if a read again leaves it out, the heading takes it.
   const lastFocused = useRef<HTMLElement | null>(null);
@@ -335,21 +339,21 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     // again after it, so the row keeps what was saved.
     sentStale();
   }
-  /** #555: an application's follow-up and contact, as saved: shown over any older read. */
-  function followUpSaved(job: JobSummary) {
-    setFollowUpsHere((was) => new Map(was).set(job.jobId, job));
-    setFailure((was) => (was?.followUp === job.jobId ? null : was));
-    followUpStale(job.jobId);
+  /** #555: an application's follow-up and contact (#1021: or note), as saved: over older reads. */
+  function ownSaved(job: JobSummary, what: Own) {
+    setOwnHere((was) => new Map(was).set(job.jobId, newestOwn(job, was.get(job.jobId))));
+    setFailure((was) => (was?.own === ownKey(job.jobId, what) ? null : was));
+    ownStale(job.jobId, what);
   }
   /** #555: the application as it is now, wherever it is read (a save, or one that failed). */
-  function followUpStale(jobId: string, words?: string) {
-    sentStale(words, jobId);
+  function ownStale(jobId: string, what: Own, words?: string) {
+    sentStale(words, ownKey(jobId, what));
     void queries.invalidateQueries({ queryKey: ['jobs', jobId] });
   }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
-  function sentStale(words?: string, followUp?: string) {
+  function sentStale(words?: string, own?: string) {
     // Gone from Applications (the sheet with it): why, in the page's alert.
-    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, followUp }));
+    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, own }));
     const again = { queryKey: applicationsKey };
     void queries
       .invalidateQueries(again, { cancelRefetch: false })
@@ -357,10 +361,20 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   }
   /** #1038: the list as shown, as a file made here: nothing is read or sent for it. */
   function downloadList(jobs: JobSummary[]) {
-    const file = new Blob([applicationsCsv(jobs)], { type: 'text/csv;charset=utf-8' });
+    const file = new Blob([applicationsCsv(jobs, { notes })], { type: 'text/csv;charset=utf-8' });
     saveBlob(file, applicationsFileName(Date.now()));
     say(text.download.started);
   }
+  /** #555, #1021: what the open application's own sections share. */
+  const ownProps = (job: JobSummary, what: Own): OwnSectionProps => ({
+    job,
+    isOpen: () => openNow.current === job.jobId,
+    onSaving: (now) => {
+      saving.current += now ? 1 : -1;
+    },
+    onSaved: (saved) => ownSaved(saved, what),
+    onStale: (words) => ownStale(job.jobId, what, words),
+  });
   function card(job: JobSummary) {
     return (
       <ApplicationCard
@@ -368,6 +382,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         job={job}
         open={job.jobId === openId}
         onOpen={(at) => show(job, at)}
+        note={notes ? job.note?.text : undefined}
         stage={
           <StageSteps
             job={job}
@@ -588,15 +603,10 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
             actions={
               <>
                 <FollowUpSection
-                  job={shown}
                   arrive={openedAt === 'follow-up'}
-                  isOpen={() => openNow.current === shown.jobId}
-                  onSaving={(now) => {
-                    saving.current = now;
-                  }}
-                  onSaved={followUpSaved}
-                  onStale={(words) => followUpStale(shown.jobId, words)}
+                  {...ownProps(shown, 'followUp')}
                 />
+                {notes && <NoteSection {...ownProps(shown, 'note')} />}
                 <TailorSection job={shown} />
                 <CoverLetterSection job={shown} />
               </>
@@ -663,12 +673,22 @@ export function newest(row: JobSummary, saved: JobSummary | undefined): JobSumma
   };
 }
 
+/** What of an application is the person's own to write (#555, #1021). */
+type Own = 'followUp' | 'note';
+const ownKey = (jobId: string, what: Own) => `${jobId} ${what}`;
+
 /**
- * #555: a row with its follow-up saved here, unless the row's own is newer (by `savedAt`, the
- * server's time) or it was applied to again since (undoing an apply forgets the follow-up).
+ * #555, #1021: a row with its follow-up and its note as saved here, unless the row's own is newer
+ * (each by its `savedAt`, the server's time) or it was applied to again since (undoing an apply
+ * forgets both).
  */
-export function newestFollowUp(row: JobSummary, saved: JobSummary | undefined): JobSummary {
-  if (!saved?.followUp || saved.appliedAt !== row.appliedAt) return row;
-  if (saved.followUp.savedAt <= (row.followUp?.savedAt ?? '')) return row;
-  return { ...row, followUp: saved.followUp };
+export function newestOwn(row: JobSummary, saved: JobSummary | undefined): JobSummary {
+  if (!saved || saved.appliedAt !== row.appliedAt) return row;
+  const newer = (what: Own) => (saved[what]?.savedAt ?? '') > (row[what]?.savedAt ?? '');
+  if (!newer('followUp') && !newer('note')) return row;
+  return {
+    ...row,
+    ...(newer('followUp') ? { followUp: saved.followUp } : {}),
+    ...(newer('note') ? { note: saved.note } : {}),
+  } as JobSummary;
 }

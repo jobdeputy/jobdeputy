@@ -199,11 +199,55 @@ function setup(
   return { deps, runs, documents, files, answers };
 }
 
+/** #1021: a job with the person's note and contact on it, and all that its run sends a model. */
+async function sentToModel(doc: GeneratedDocument) {
+  const savedAt = NOW.toISOString();
+  const noted = job({
+    note: { text: 'PRIVATE-NOTE', savedAt },
+    followUp: { contact: { name: 'Robin Recruiter' }, savedAt },
+  });
+  const source = stubTailoringSource('stub-model');
+  const sent: unknown[] = [];
+  const { deps } = setup(
+    {
+      jobs: { getMany: vi.fn(async () => [noted]) },
+      model: vi.fn(async () => ({
+        ...source,
+        create: (...args: Parameters<typeof source.create>) => {
+          const model = source.create(...args);
+          const stream = model.stream.bind(model);
+          model.stream = (...call) => {
+            sent.push(structuredClone(call[0]));
+            return stream(...call);
+          };
+          return model;
+        },
+      })),
+    },
+    doc,
+  );
+  const outcome = await processRecord(record({ userId: USER, documentId: doc.documentId }), deps);
+  return { outcome, sent: JSON.stringify(sent) };
+}
+
 const finished = (runs: ReturnType<typeof setup>['runs']) =>
   // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
   (runs.finish.mock.calls[0] as any[] | undefined)?.[0];
 
 describe('tailoring worker', () => {
+  it.each(['resume', 'cover_letter', 'answers'] as const)(
+    'never sends a model the person’s note on the job, nor their contact there (#1021): %s',
+    async (kind) => {
+      const questions = [{ id: 'question_1', question: 'Why do you want to work here?' }];
+      const { outcome, sent } = await sentToModel(
+        version({ kind, ...(kind === 'answers' ? { questions } : {}) }),
+      );
+      expect(outcome).toBe('ready');
+      expect(sent).toContain('Build the APIs of Example Test Co.');
+      expect(sent).not.toMatch(/PRIVATE-NOTE|Robin/);
+    },
+  );
+
   it('structures, lists keywords, tailors, renders, and ends ready (3 calls, each stored)', async () => {
     const { deps, runs, documents, files } = setup();
     const info = vi.spyOn(logger, 'info');

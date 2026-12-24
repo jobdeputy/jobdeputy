@@ -702,6 +702,27 @@ describe('least privilege (T04)', () => {
     expect(STAGES.prod.interviewPacket).toBe(false);
   });
 
+  it('has a note on each application in dev, not in prod: the API and the web app (#1021)', () => {
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    const jobsApi = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('JobsApi'))
+        .map(([, f]) => f.Properties.Environment.Variables.APPLICATION_NOTES);
+    const webConfig = (template: Template) =>
+      JSON.stringify(
+        Object.values(template.findResources('AWS::SSM::Parameter')).find((p) =>
+          String(p.Properties.Name).endsWith('/web-sign-in'),
+        )?.Properties.Value,
+      );
+    expect(jobsApi(t)).toEqual(['on']);
+    expect(webConfig(t)).toContain('\\"applicationNotes\\":true');
+    expect(jobsApi(prod)).toEqual([undefined]);
+    expect(JSON.stringify(prod.toJSON())).not.toMatch(/APPLICATION_NOTES|applicationNotes/);
+    expect(STAGES.prod.applicationNotes).toBe(false);
+  });
+
   it('lets the MCP server read the search settings and roles, and write only those (#498, #615)', () => {
     const onPreferences = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))

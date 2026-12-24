@@ -44,9 +44,10 @@ export async function transitionsDone(page: Page) {
     .toBe(0);
 }
 
-/** No WCAG 2.2 A or AA violations that axe can detect. */
-export async function expectNoAccessibilityViolations(page: Page) {
-  const results = await new AxeBuilder({ page })
+/** No WCAG 2.2 A or AA violations that axe can detect, on the page or in the part `within` names. */
+export async function expectNoAccessibilityViolations(page: Page, within?: string) {
+  const axe = new AxeBuilder({ page });
+  const results = await (within ? axe.include(within) : axe)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   // Each violation with the elements it found and axe's reason (colours and ratio for contrast),

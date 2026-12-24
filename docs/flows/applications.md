@@ -192,14 +192,22 @@ A card's title opens its job over the list (#121), at `/applications/<jobId>`: t
 
 An open application also has its follow-up and contact (#555). While the job is still at `applied`, a reminder falls 7 days after the day it was applied to, or on a day the person chose; once it comes, the card says *Follow up today* and the pane offers *I followed up*, which sets the next one 7 days on. The app works this out from the jobs already read. The daily picks' email names it too, on its day, for a person who gets that email ([daily-picks.md](daily-picks.md#the-daily-email-546)).
 
+Under it is **Your note** (#1021): the person's own text about the application, 2,000 characters at most, written in a form with Save and Cancel as the follow-up is. The card shows its start on one line. Only the web app reads it: no assistant, extension, in-app chat, email or model gets it, and it is in no log.
+
+**The switch:** `applicationNotes` in `STAGES` (`infra/config/stages.ts`): `true` for dev, `false` for prod until the maintainer has approved the privacy policy's sentence.
+
+- **On:** the jobs API has `APPLICATION_NOTES` `on`, and the web app's `/config.json` has `applicationNotes: true`.
+- **Off:** both are absent. The web app shows nothing of the note (not in the pane, on the card or in the downloaded file), and the API refuses one (400, as any field it doesn't know), so a page open since before never says it saved. Follow-ups work as ever. A note already kept stays on the job, and still goes when the apply is undone or the account deleted.
+
 ## Where the data is
 
 | What | Where |
 |---|---|
 | A change to what it was sent with (#125) | `PUT /me/jobs/{jobId}/sent` (web only): another ready résumé of the company or letter for the job, or none; the job and both versions' marks in one transaction, audited `job.sent_changed` |
 | When to follow up, and the contact (#555) | `PUT /me/jobs/{jobId}/follow-up` (web only): `jobs` `followUp`, replaced whole over the one the person saw (409 `follow-up-changed` otherwise), audited `job.follow_up_changed` without the contact. `followUpDate` (`packages/shared`) gives the day: 7 days after the day they applied, in their time zone, unless the person set another, and none past the `applied` stage |
+| The person's note (#1021) | The same route with a body of its own, `{note, savedAt}`: `jobs` `note`, replaced whole over the one the person saw (409 `note-changed` otherwise; blank clears it), audited `job.note_changed` without the text. Apart from the follow-up: saving one never refuses the other. Undoing the apply removes both |
 | The files it was sent with, downloaded from its card in Applications (#125) | `GET /me/tailorings/{appliedResumeId}`, `GET /me/cover-letters/{appliedCoverLetterId}`: 5-minute S3 links read on the click (404 when no longer kept) |
-| The list as a file, Download my applications (#1038) | A CSV made in the browser from the rows already read (`apps/web/src/components/jobs/applications-csv.ts`): nothing is stored or sent. It has the contact, which leaves only in this file |
+| The list as a file, Download my applications (#1038) | A CSV made in the browser from the rows already read (`apps/web/src/components/jobs/applications-csv.ts`): nothing is stored or sent. It has the contact and (#1021) the note, which leave only in this file |
 | The stage, when applied, the résumé and cover letter used | `jobs` item: `status`, `appliedAt`, `stageAt`, `appliedResumeId`, `appliedCoverLetterId`; the versions' `appliedJobIds` |
 | Applied jobs, newest first | `jobs` GSI `applied` (`userId`, `appliedAt`), keys only |
 | Who changed what | `audit` `job.stage_changed` (`from`, `stage`, `client`: `web` or `extension`, #54 PR D) |

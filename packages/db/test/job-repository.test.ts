@@ -832,7 +832,7 @@ describe('JobRepository.setStage (#52)', () => {
       'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume REMOVE #ttl',
     );
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp) AND attribute_not_exists(note)',
     );
     expect(u?.ExpressionAttributeValues).toEqual({
       ':stage': 'applied',
@@ -969,6 +969,54 @@ describe('JobRepository.setStage (#52)', () => {
     expect(
       (last[1] as TransactWriteCommand).input.TransactItems?.[0]?.Update?.ExpressionAttributeValues,
     ).toMatchObject({ ':wasFollowUp': followUp.savedAt });
+  });
+
+  it('#1021: nor is a note saved meanwhile lost, and an undo removes the one it read', async () => {
+    const job = { jobId: J, status: 'applied', appliedAt: NOW.toISOString() };
+    const note = { text: 'Two more rounds', savedAt: '2026-10-10T11:59:59.000Z' };
+    let writes = 0;
+    const { c, send } = client((cmd) => {
+      if (cmd instanceof GetCommand) return { Item: writes === 0 ? job : { ...job, note } };
+      if (cmd instanceof TransactWriteCommand) {
+        writes += 1;
+        const condition = cmd.input.TransactItems?.[0]?.Update?.ConditionExpression ?? '';
+        if (writes === 1 && condition.includes('attribute_not_exists(note)')) {
+          throw Object.assign(new Error('cancelled'), {
+            name: 'TransactionCanceledException',
+            CancellationReasons: [{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }],
+          });
+        }
+        return {};
+      }
+      throw new Error('unexpected command');
+    });
+    const r = await repo(c).setStage(
+      USER,
+      J,
+      { stage: 'interviewing', from: 'applied' },
+      audit,
+      async () => 999,
+    );
+    expect(r).toMatchObject({ kind: 'ok', job: { status: 'interviewing', note } });
+    const updates = () =>
+      send.mock.calls
+        .map((x) => x[0])
+        .filter((x) => x instanceof TransactWriteCommand)
+        .map((x) => (x as TransactWriteCommand).input.TransactItems?.[0]?.Update);
+    expect(updates()).toHaveLength(2);
+    expect(updates()[1]?.ExpressionAttributeValues).toMatchObject({ ':wasNote': note.savedAt });
+
+    const undone = await repo(c).setStage(
+      USER,
+      J,
+      { stage: 'new', from: 'applied' },
+      audit,
+      async () => 999,
+    );
+    expect(undone).toMatchObject({ kind: 'ok', job: { status: 'new' } });
+    expect(undone.kind === 'ok' && undone.job).not.toHaveProperty('note');
+    expect(updates()[2]?.ConditionExpression).toContain('note.savedAt = :wasNote');
+    expect(updates()[2]?.UpdateExpression).toMatch(/REMOVE .*, note\b/);
   });
 
   it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
@@ -1156,7 +1204,7 @@ describe('JobRepository.setStage (#52)', () => {
       const [tx] = transactions(send);
       const items = tx?.input.TransactItems ?? [];
       expect(items[0]?.Update?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp, note',
       );
       expect(items.slice(2)).toEqual([mark('R1', 'DELETE'), mark('L1', 'DELETE')]);
       // Only the versions as read: a change to what it was sent with meanwhile is a conflict.
@@ -1550,11 +1598,11 @@ describe('JobRepository.setStage (#52)', () => {
     await repo(undo.c).setStage(USER, J, { stage: 'new', from: 'applied' }, audit, async () => 999);
     const u = update(undo.send);
     expect(u?.UpdateExpression).toBe(
-      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp',
+      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp, note',
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp) AND attribute_not_exists(note) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
     );
     expect(u?.ExpressionAttributeNames).not.toHaveProperty('#ttl');
   });
@@ -1575,7 +1623,7 @@ describe('JobRepository.setStage (#52)', () => {
       );
       const u = update(undo.send);
       expect(u?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket, followUp, note',
       );
       expect(u?.ExpressionAttributeNames).toMatchObject({ '#status': 'status', '#ttl': 'ttl' });
       expect(u?.ConditionExpression).toMatch(
@@ -1781,6 +1829,33 @@ describe('JobRepository.setFollowUp (#555)', () => {
     });
   });
 
+  it('#1021: the note the same way, on its own attribute; cleared, only its time is kept', async () => {
+    const first = store(applied);
+    const jobs = (c: typeof first.c) => new JobRepository(c, 'Jobs', () => NOW);
+    await jobs(first.c).setNote(USER, J, { note: 'Two more rounds', savedAt: null }, audit);
+    const [job, entry] = written(first.send);
+    expect(job?.Update).toMatchObject({
+      UpdateExpression: 'SET note = :note, updatedAt = :now',
+      ConditionExpression:
+        'attribute_exists(userId) AND #status <> :new AND attribute_not_exists(note)',
+      ExpressionAttributeValues: {
+        ':note': { text: 'Two more rounds', savedAt: NOW.toISOString() },
+      },
+    });
+    expect(entry?.Put).toBeDefined();
+
+    const later = store(applied);
+    const savedAt = '2026-10-01T00:00:00.000Z';
+    await jobs(later.c).setNote(USER, J, { note: '', savedAt }, audit);
+    const [cleared] = written(later.send);
+    expect(cleared?.Update?.ConditionExpression).toContain('note.savedAt = :savedAt');
+    expect(cleared?.Update?.ExpressionAttributeValues).toMatchObject({
+      ':savedAt': savedAt,
+      ':note': { savedAt: NOW.toISOString() },
+    });
+    expect(cleared?.Update?.ExpressionAttributeValues?.[':note']).not.toHaveProperty('text');
+  });
+
   it('refused: says whether it is gone, not applied to, or changed meanwhile', async () => {
     for (const [job, kind] of [
       [undefined, 'not-found'],
@@ -1791,6 +1866,14 @@ describe('JobRepository.setFollowUp (#555)', () => {
       const change = { on: null, contact: null, savedAt: null };
       const r = await new JobRepository(c, 'Jobs', () => NOW).setFollowUp(USER, J, change, audit);
       expect(r.kind).toBe(kind);
+      const noted = store(job, refused);
+      const note = await new JobRepository(noted.c, 'Jobs', () => NOW).setNote(
+        USER,
+        J,
+        { note: 'x', savedAt: null },
+        audit,
+      );
+      expect(note.kind).toBe(kind);
     }
   });
 });

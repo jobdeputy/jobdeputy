@@ -375,6 +375,26 @@ describe('tailoringPacket (#273)', () => {
 });
 
 describe('tailoringPacket for one job’s cover letter (#273)', () => {
+  it('never gives the person’s note on the job or their contact there (#555, #1021)', async () => {
+    const at = '2026-12-24T12:00:00.000Z';
+    const noted = job(2, {
+      note: { text: 'PRIVATE-NOTE', savedAt: at },
+      followUp: { contact: { name: 'Robin Recruiter' }, savedAt: at },
+    });
+    const d = deps({
+      jobs: {
+        getSummaries: vi.fn(async () => [noted] as unknown as JobSummaryItem[]),
+        get: vi.fn(async () => noted),
+      },
+    });
+    for (const jobId of [undefined, noted.jobId]) {
+      const res = await tailoringPacket('u1', COMPANY, d, 'req-1', undefined, 'claude', jobId);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain(noted.title);
+      expect(res.body).not.toMatch(/PRIVATE-NOTE|"note"|Robin/);
+    }
+  });
+
   it('gives that job alone, any of the company’s shown jobs, with the letter’s rules', async () => {
     const d = deps();
     // The fourth job: past the three a Tailor click takes, but shown to the person.

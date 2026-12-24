@@ -1,4 +1,6 @@
 import {
+  type ApplicationNote,
+  type ApplicationNoteBody,
   type CoolingDownReason,
   type FollowUp,
   type FollowUpBody,
@@ -60,6 +62,8 @@ export interface JobSummary {
   appliedCoverLetterId?: string;
   /** #555: when to follow up, and the person's contact there (absent: never saved). */
   followUp?: FollowUp;
+  /** #1021: the person's own note on the application (absent: never written). */
+  note?: ApplicationNote;
   /** Whether the board shared the posting's text (read with the job itself). */
   hasDescription?: boolean;
   /** #170: `score` is capped by the ATS match once known; `cap` then holds the AI's own score. */
@@ -282,6 +286,14 @@ export function setSentWith(
  * replaced whole over the one the person saw (409 `follow-up-changed` otherwise).
  */
 export function saveFollowUp(api: ApiClient, jobId: string, change: FollowUpBody) {
+  return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, change);
+}
+
+/**
+ * The same route (#1021): the person's note alone, replaced whole over the one they saw (409
+ * `note-changed` otherwise); blank clears it.
+ */
+export function saveNote(api: ApiClient, jobId: string, change: ApplicationNoteBody) {
   return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, change);
 }
 

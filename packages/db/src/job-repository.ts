@@ -2,6 +2,8 @@ import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   APPLIED_INDEX,
+  type ApplicationNote,
+  type ApplicationNoteBody,
   type BroughtOrigin,
   type EmployerSponsor,
   type FollowUp,
@@ -254,6 +256,8 @@ export interface Job extends JobPosting {
   appliedCoverLetterId?: string;
   /** #555: when to follow up and the person's contact there (removed on undo). */
   followUp?: FollowUp;
+  /** #1021: the person's own note on the application (removed on undo). Only the web app reads it. */
+  note?: ApplicationNote;
   /**
    * #273: the application packet an assistant applied with (record_application), copied from
    * `usage` `PACKET#` when the apply is recorded: the evidence #248's streak compares, kept as
@@ -263,7 +267,6 @@ export interface Job extends JobPosting {
   /** #551: the picks day the job was one of the person's daily top 3 (absent: it never was). */
   pickedOn?: string;
   starred: boolean;
-  notes?: string;
   createdAt: string;
   updatedAt: string;
   schemaVersion: 1;
@@ -350,7 +353,7 @@ export interface AppliedCursor {
 
 /** Writes at the same time while saving one crawl's jobs: fast, and gentle on the table. */
 export const SAVE_CONCURRENCY = 10;
-/** #555: what `setFollowUp` did; with the job as it is now. */
+/** #555, #1021: what `setFollowUp` or `setNote` did; with the job as it is now. */
 export type FollowUpResult =
   | { kind: 'ok'; job: Job }
   | { kind: 'not-found' }
@@ -401,7 +404,7 @@ export class JobRepository {
   /**
    * Creates or updates each job, one idempotent update per job (a retried crawl writes
    * the same values again). Never overwrites the user's own fields (`status`,
-   * `starred`, `notes`), and never removes a field this crawl did not read.
+   * `starred`, `note`), and never removes a field this crawl did not read.
    */
   async save(userId: string, jobs: JobPosting[], context: SaveContext): Promise<SaveStats> {
     const stats: SaveStats = { found: jobs.length, created: 0, updated: 0 };
@@ -1152,6 +1155,12 @@ export class JobRepository {
       conditions.push('followUp.savedAt = :wasFollowUp');
       values[':wasFollowUp'] = job.followUp.savedAt;
     }
+    // #1021: and its note, the same way.
+    if (job.note === undefined) conditions.push('attribute_not_exists(note)');
+    else {
+      conditions.push('note.savedAt = :wasNote');
+      values[':wasNote'] = job.note.savedAt;
+    }
     // #518: a matched brought job's cooldown items include its board's, chosen by its match as
     // read: that match changed meanwhile fails the write, and the change is tried again from a
     // fresh read (each value a scalar, as dropMatchedApply compares them). Without a board item
@@ -1174,12 +1183,14 @@ export class JobRepository {
         'appliedCoverLetterId',
         'appliedPacket',
         'followUp',
+        'note',
       );
       delete saved.appliedAt;
       delete saved.appliedResumeId;
       delete saved.appliedCoverLetterId;
       delete saved.appliedPacket;
       delete saved.followUp;
+      delete saved.note;
       versions = [job.appliedResumeId, job.appliedCoverLetterId].filter(
         (id): id is string => id !== undefined,
       );
@@ -1455,13 +1466,37 @@ export class JobRepository {
     { on, contact, savedAt }: FollowUpBody,
     audit: AuditWrite,
   ): Promise<FollowUpResult> {
-    const at = this.now();
-    const now = at.toISOString();
-    const followUp: FollowUp = {
+    const followUp = {
       ...(on !== null ? { on } : {}),
       ...(contact && Object.keys(contact).length > 0 ? { contact } : {}),
-      savedAt: now,
     };
+    return this.replaceOwn(userId, jobId, 'followUp', followUp, savedAt, audit);
+  }
+
+  /**
+   * #1021: the person's own note on an applied job, replaced whole (blank clears its text), by the
+   * follow-up's rules and apart from it: saving one never refuses the other.
+   */
+  async setNote(
+    userId: string,
+    jobId: string,
+    { note, savedAt }: ApplicationNoteBody,
+    audit: AuditWrite,
+  ): Promise<FollowUpResult> {
+    return this.replaceOwn(userId, jobId, 'note', note ? { text: note } : {}, savedAt, audit);
+  }
+
+  /** What the person wrote on an applied job, over the one they saw, with its audit entry. */
+  private async replaceOwn(
+    userId: string,
+    jobId: string,
+    attribute: 'followUp' | 'note',
+    value: Omit<FollowUp, 'savedAt'> | Omit<ApplicationNote, 'savedAt'>,
+    savedAt: string | null,
+    audit: AuditWrite,
+  ): Promise<FollowUpResult> {
+    const at = this.now();
+    const now = at.toISOString();
     try {
       await transactWrite(this.client, {
         TransactItems: [
@@ -1469,14 +1504,16 @@ export class JobRepository {
             Update: {
               TableName: this.table,
               Key: { userId, jobId },
-              UpdateExpression: 'SET followUp = :followUp, updatedAt = :now',
+              UpdateExpression: `SET ${attribute} = :${attribute}, updatedAt = :now`,
               ConditionExpression: `attribute_exists(userId) AND #status <> :new AND ${
-                savedAt === null ? 'attribute_not_exists(followUp)' : 'followUp.savedAt = :savedAt'
+                savedAt === null
+                  ? `attribute_not_exists(${attribute})`
+                  : `${attribute}.savedAt = :savedAt`
               }`,
               ExpressionAttributeNames: { '#status': 'status' },
               ExpressionAttributeValues: {
                 ':new': 'new',
-                ':followUp': followUp,
+                [`:${attribute}`]: { ...value, savedAt: now },
                 ':now': now,
                 ...(savedAt === null ? {} : { ':savedAt': savedAt }),
               },

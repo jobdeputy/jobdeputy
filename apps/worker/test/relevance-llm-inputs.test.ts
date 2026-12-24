@@ -82,6 +82,18 @@ describe('modelJob', () => {
     });
   });
 
+  it('#1021: never has the person’s note on the job, nor their contact there', () => {
+    const savedAt = '2026-12-24T12:00:00.000Z';
+    const noted = {
+      ...job,
+      note: { text: 'PRIVATE-NOTE', savedAt },
+      followUp: { contact: { name: 'Robin Recruiter' }, savedAt },
+    } as Job;
+    expect(modelJob(noted, 'j1', modelProfile(user))).toEqual(
+      modelJob(job, 'j1', modelProfile(user)),
+    );
+  });
+
   it('#615: leaves what a kept job says of its pay and sponsor out of the hint', () => {
     const reasons = ['title_match', 'sponsor_record', 'pay_not_stated'];
     const noted = { ...job, filter: { ...job.filter, reasons } } as unknown as Job;

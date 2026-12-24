@@ -63,7 +63,7 @@ const isAppliedTo = (job: Pick<Job, 'status'>) =>
  * `no_posting` without its text, 422 `no_resume` without a usable default résumé, and 409
  * `not_structured` until a first Tailor has read the résumé into sections.
  *
- * Each field of the job is picked by name: never its follow-up contact, notes or stage.
+ * Each field of the job is picked by name: never its follow-up contact, note or stage.
  */
 export async function interviewPacket(
   userId: string,
