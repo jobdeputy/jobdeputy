@@ -261,6 +261,7 @@ describe('in the industry (#992)', () => {
     ['software engineer in the defense industry', 'software engineer in defense'],
     // #1057
     ['gaming software engineer', 'game software engineer'],
+    ['software engineer at a gaming company', 'software engineer game'],
     ['video game developer in Austin', 'game developer in Austin'],
     ['software engineer in the gaming industry', 'software engineer game'],
     ['software engineer video games', 'software engineer game'],
@@ -557,6 +558,7 @@ describe('a field of study, and what a job is not (#942)', () => {
     'citizen developer',
     'pay equity analyst',
     'help wanted',
+    'engineer at Microsoft Gaming',
     'small business analyst',
     'software engineer non-US citizens',
     'citizens bank engineer',
