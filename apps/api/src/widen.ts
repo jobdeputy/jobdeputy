@@ -14,6 +14,29 @@ const UNSAID_OF_INTERNSHIPS = new RegExp(
   `,? ?\\b(?:unpaid(?: or | ?/ ?)${PAID}|${PAID}(?:(?: or | ?/ ?)unpaid)?|${VISA_OF_STUDENTS}(?:(?: or | and | ?/ ?)${VISA_OF_STUDENTS})?)(?= (?:[\\w-]{1,20} ){0,4}intern(?:s|ships?)?\\b)`,
   'gi',
 );
+/**
+ * #989: every job here is an IT job, so "IT" or "tech" beside an industry adds nothing. Not of
+ * "automotive tech", a mechanic.
+ */
+const INDUSTRY =
+  '(?:(?:federal |us )?government|federal|public sector|health ?care|financ(?:e|ial)|banking|insurance|defen[cs]e|education|retail|pharma|energy|aerospace)';
+const JOBS_ENDED = '(?= (?:in|near) |,|$)';
+const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
+  [
+    new RegExp(
+      `\\b(${INDUSTRY}) (?:it|tech|technology)( (?:jobs?|roles?|positions?|careers?))?${JOBS_ENDED}`,
+      'gi',
+    ),
+    '$1$2',
+  ],
+  [
+    new RegExp(
+      `\\b(?:it|tech|technology) (jobs?|roles?|positions?|careers?) in (?:the )?(${INDUSTRY})(?: (?:sector|industry))?${JOBS_ENDED}`,
+      'gi',
+    ),
+    '$2 $1',
+  ],
+];
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -213,6 +236,8 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
   ],
   // #973: the language, not the payments network, when nothing is beside it.
   [/^swift$/i, 'swift developer'],
+  // #989: few titles say it, and many jobs are it.
+  [/^ml ?ops$/i, 'mlops engineer'],
   [
     /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?) ?){1,3}$/i,
     'jobs',
@@ -366,6 +391,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
     return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ');
+  for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
       .replace(framework, language)
