@@ -1,5 +1,11 @@
 import type { AiKeyError, AiProvider } from '@jobdeputy/shared';
-import { Message, type Model, ModelThrottledError, TextBlock } from '@strands-agents/sdk';
+import {
+  Message,
+  type Model,
+  ModelThrottledError,
+  TextBlock,
+  type ToolSpec,
+} from '@strands-agents/sdk';
 import { resolveModel } from './models.js';
 
 // T08b2 (decision 0009): one small call tells whether a user's key works with their model.
@@ -7,6 +13,21 @@ import { resolveModel } from './models.js';
 /** Output cap of the check call (OpenAI's Responses API needs at least 16). */
 export const KEY_CHECK_MAX_TOKENS = 16;
 export const KEY_CHECK_TIMEOUT_MS = 20_000;
+
+/**
+ * #984: every run asks for its answer by a tool call, and a provider refuses a request with a tool
+ * for a model that cannot make one. Offered, not forced, as a run's first call does; whether the
+ * model uses it does not matter.
+ */
+const ANSWER_TOOL: ToolSpec = {
+  name: 'answer',
+  description: 'Gives the answer.',
+  inputSchema: {
+    type: 'object',
+    properties: { text: { type: 'string' } },
+    required: ['text'],
+  },
+};
 
 export type KeyCheck = { status: 'valid' } | { status: 'invalid'; reason: AiKeyError };
 
@@ -23,7 +44,7 @@ export interface KeyCheckInput {
 
 /**
  * Makes one call of at most KEY_CHECK_MAX_TOKENS output tokens with the user's key, with no
- * retries. A rejected key, an unknown model, or no credit is `invalid`; throttling, timeouts,
+ * retries. A rejected key, an unknown model, one that takes no tools, or no credit is `invalid`; throttling, timeouts,
  * and provider errors throw KeyCheckRetryError. The dev-only `stub` provider makes no call.
  */
 export async function checkKey(
@@ -39,6 +60,7 @@ export async function checkKey(
   const messages = [new Message({ role: 'user', content: [new TextBlock('Reply with: OK')] })];
   try {
     for await (const _ of model.stream(messages, {
+      toolSpecs: [ANSWER_TOOL],
       cancelSignal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
     })) {
       // Only whether the call succeeds matters, not what the model says.
