@@ -3,6 +3,7 @@ import {
   groundKeywords,
   type JobKeyword,
   type KeywordSource,
+  MIN_WORD_LIST_SKILLS,
 } from '@jobdeputy/shared/match-score';
 import { readItFacts } from './classify/packs/it-facts.js';
 
@@ -13,14 +14,10 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * `keywords` cache (that field means "the current prompt read this description").
  */
 
-/**
- * Fewer skills than this give no keywords (and so no score), as before: with one or two, a
- * single skill moves the score by 50 points or more, which says nothing about the résumé.
- */
-export const MIN_WORD_LIST_SKILLS = 3;
+export { MIN_WORD_LIST_SKILLS };
 
 /**
- * The description's skills from the IT word list, as hard skills, or none under the floor.
+ * The description's skills from the IT word list, as hard skills, however few.
  *
  * `required` is false for each: the list cannot tell a must-have from a nice-to-have, and false
  * does not claim one. The score is unchanged by it (every keyword here weighs the same, so the
@@ -28,12 +25,23 @@ export const MIN_WORD_LIST_SKILLS = 3;
  * name in the description (`groundKeywords`), so the résumé is matched as the job was read: a
  * description that writes only "ASP.NET" gives no ".NET".
  */
-export function wordListKeywords(description: string): JobKeyword[] | undefined {
+function listedKeywords(description: string): JobKeyword[] {
   const skills = readItFacts(description).skills;
   const { kept } = groundKeywords(
     skills.map((term): JobKeyword => ({ term, kind: 'hard_skill', required: false })),
     description,
   );
+  return kept;
+}
+
+/** #1023: the names of the skills a description names, as a skills score would read them. */
+export function wordListSkills(description: string): string[] {
+  return listedKeywords(description).map((k) => k.term);
+}
+
+/** The description's skills to score against, or none under `MIN_WORD_LIST_SKILLS`. */
+export function wordListKeywords(description: string): JobKeyword[] | undefined {
+  const kept = listedKeywords(description);
   return kept.length >= MIN_WORD_LIST_SKILLS ? kept : undefined;
 }
 

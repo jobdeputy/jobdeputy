@@ -7,7 +7,11 @@ import type {
   DailyPicks,
   FollowUpResult,
   Job,
+  Profile,
+  Role,
+  Search,
   SentResult,
+  SkillAnswersItem,
   StageGuard,
   StageResult,
 } from '@jobdeputy/db';
@@ -17,6 +21,7 @@ import {
   type CatalogSwitches,
   catalogSwitches,
   DEFAULT_CRAWL_LIMITS,
+  fitLinesSchema,
   MATCH_SCORE_VERSION,
   picksDay,
 } from '@jobdeputy/shared';
@@ -132,6 +137,14 @@ function deps(
   const companies = { listShown: vi.fn(async () => shown) };
   const dailyPicks = { latest: vi.fn(async (): Promise<DailyPicks | undefined> => undefined) };
   const applicants = { get: vi.fn(async (): Promise<Applicant | undefined> => undefined) };
+  const fitReads = {
+    profiles: { get: vi.fn(async (): Promise<Profile | undefined> => undefined) },
+    skillAnswers: { get: vi.fn(async (): Promise<SkillAnswersItem | undefined> => undefined) },
+    preferences: {
+      getSearch: vi.fn(async (): Promise<Search | undefined> => undefined),
+      getRole: vi.fn(async (_u: string, _id: string): Promise<Role | undefined> => undefined),
+    },
+  };
   const applications = {
     list: vi.fn(
       async () =>
@@ -155,6 +168,7 @@ function deps(
     repo,
     companies,
     applicants,
+    fitReads,
     dailyPicks,
     applications,
     limits,
@@ -490,6 +504,178 @@ describe('a brought job’s catalog match (#385)', () => {
       const d = facts();
       await route(event('GET /me/matches'), d);
       expect(d.catalogJob).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('one job’s fit lines (#1023)', () => {
+    const POSTING = {
+      title: 'Backend Engineer',
+      level: 'senior',
+      facets: { skills: ['Go', 'Kubernetes', 'Kafka', 'Terraform', 'PHP'] },
+    };
+    const TEXT = 'Services in Python on Kubernetes and AWS, with PostgreSQL.';
+    const catalogOn = {
+      ...ON,
+      catalogJob: vi.fn(async () => POSTING) as unknown as NonNullable<JobsDeps['catalogJob']>,
+    };
+    /** A made-up person: three skills, two answers, the levels their search asks for. */
+    const setUp = (own: Partial<Job>, over: Partial<Omit<JobsDeps, 'fitReads'>> = {}) => {
+      const d = deps({ get: vi.fn(async () => job(own)) });
+      d.fitReads.profiles.get.mockResolvedValue({
+        skills: ['Golang', 'K8s', 'Postgres'],
+      } as unknown as Profile);
+      d.fitReads.skillAnswers.get.mockResolvedValue({
+        entries: [
+          { skill: 'Terraform', answer: 'learning', at: 'a' },
+          { skill: 'php', answer: 'not_for_me', at: 'a' },
+        ],
+      } as unknown as SkillAnswersItem);
+      d.fitReads.preferences.getSearch.mockResolvedValue({
+        seniority: ['mid', 'senior'],
+      } as unknown as Search);
+      return { ...d, ...over };
+    };
+    const FOUND: Partial<Job> = { origin: 'catalog', catalogRef: REF };
+    const role = (seniority: string[], active = true) => ({ seniority, active }) as Role;
+
+    it('says which of a found job’s skills the person has, and its level against those asked for', async () => {
+      const d = setUp(FOUND, catalogOn);
+      const lines = body(await get(d)).fitLines;
+      expect(lines).toEqual({
+        skills: {
+          have: ['Go', 'Kubernetes'],
+          notInProfile: ['Kafka'],
+          learning: ['Terraform'],
+          notForMe: ['PHP'],
+          count: { have: 2, of: 5 },
+        },
+        level: { job: 'senior', askedFor: ['mid', 'senior'], isAskedFor: true },
+      });
+      expect(fitLinesSchema.safeParse(lines).success).toBe(true);
+      // The caller's own items only, one read each.
+      expect(d.fitReads.profiles.get.mock.calls).toEqual([['user-a']]);
+      expect(d.fitReads.skillAnswers.get.mock.calls).toEqual([['user-a']]);
+      expect(d.fitReads.preferences.getSearch.mock.calls).toEqual([['user-a']]);
+      expect(d.fitReads.preferences.getRole).not.toHaveBeenCalled();
+    });
+
+    it('uses the levels of the role the job fits best, before the search’s', async () => {
+      const best = setUp(
+        {
+          ...FOUND,
+          relevance: {
+            score: 80,
+            reasons: [],
+            bestRoleId: 'R2',
+            scoredAt: 's',
+          } as unknown as NonNullable<Job['relevance']>,
+        },
+        catalogOn,
+      );
+      best.fitReads.preferences.getRole.mockResolvedValue(role(['lead']));
+      expect(body(await get(best)).fitLines.level).toEqual({
+        job: 'senior',
+        askedFor: ['lead'],
+        isAskedFor: false,
+      });
+      expect(best.fitReads.preferences.getRole.mock.calls).toEqual([['user-a', 'R2']]);
+    });
+
+    it('without a best role, uses every role its title matched; one switched off or gone, none', async () => {
+      const d = setUp(
+        {
+          ...FOUND,
+          filter: {
+            state: 'shown',
+            roleIds: ['R1', 'R2', 'R3'],
+            reasons: [],
+          } as unknown as NonNullable<Job['filter']>,
+        },
+        catalogOn,
+      );
+      const roles: Record<string, Role> = { R1: role(['lead']), R2: role(['intern'], false) };
+      d.fitReads.preferences.getRole.mockImplementation(async (_u, id) => roles[id]);
+      expect(body(await get(d)).fitLines.level.askedFor).toEqual(['lead']);
+    });
+
+    it('reads a crawled or brought job’s skills from its own text, and no level', async () => {
+      for (const own of [{}, { origin: 'pasted' as const }, { origin: 'agent' as const }]) {
+        const d = setUp({ ...own, description: TEXT });
+        const res = body(await get(d));
+        expect(res.skills).toEqual(['Python', 'PostgreSQL', 'AWS', 'Kubernetes']);
+        expect(res.fitLines).toEqual({
+          skills: {
+            have: ['PostgreSQL', 'Kubernetes'],
+            notInProfile: ['Python', 'AWS'],
+            learning: [],
+            notForMe: [],
+            count: { have: 2, of: 4 },
+          },
+        });
+        expect(d.fitReads.preferences.getSearch).not.toHaveBeenCalled();
+      }
+    });
+
+    it('takes nothing for them from a brought job’s match, which may be wrong', async () => {
+      const d = setUp({ origin: 'pasted', catalogRef: REF, description: TEXT }, catalogOn);
+      const res = body(await get(d));
+      expect(res.catalogMatch).toEqual({ title: 'Backend Engineer' });
+      expect(res.skills).not.toContain('Kafka');
+      expect(res.fitLines).not.toHaveProperty('level');
+    });
+
+    it('with the catalog off, uses the job’s own text, else says nothing', async () => {
+      const off = { ...catalogOn, catalogSwitches: vi.fn(async () => CATALOG_OFF) };
+      const text = body(await get(setUp({ ...FOUND, description: TEXT }, off)));
+      expect(text.fitLines.skills.count).toEqual({ have: 2, of: 4 });
+      expect(text.fitLines).not.toHaveProperty('level');
+      const none = body(await get(setUp(FOUND, off)));
+      expect(none).not.toHaveProperty('skills');
+      expect(none).not.toHaveProperty('fitLines');
+    });
+
+    it('answers without lines when any of the person’s side can’t be read', async () => {
+      const failed = async () => {
+        throw new Error('throttled');
+      };
+      const breaks: ((d: ReturnType<typeof setUp>) => void)[] = [
+        (d) => d.fitReads.profiles.get.mockImplementation(failed),
+        (d) => d.fitReads.skillAnswers.get.mockImplementation(failed),
+        (d) => d.fitReads.preferences.getSearch.mockImplementation(failed),
+      ];
+      for (const fail of breaks) {
+        const d = setUp(FOUND, catalogOn);
+        fail(d);
+        const res = await get(d);
+        expect(res.statusCode).toBe(200);
+        expect(body(res)).not.toHaveProperty('fitLines');
+        // The posting's own facts still show.
+        expect(body(res)).toMatchObject({ level: 'senior', skills: POSTING.facets.skills });
+      }
+    });
+
+    it('reads nothing of the person for a job that names no skill, for a list, or for the extension', async () => {
+      const calls = (d: ReturnType<typeof setUp>) =>
+        [
+          d.fitReads.profiles.get,
+          d.fitReads.skillAnswers.get,
+          d.fitReads.preferences.getSearch,
+        ].flatMap((read) => read.mock.calls);
+      const plain = setUp({ description: 'Build things.' });
+      expect(body(await get(plain))).not.toHaveProperty('fitLines');
+      expect(calls(plain)).toEqual([]);
+      const list = setUp(FOUND, catalogOn);
+      await route(event('GET /me/jobs'), list);
+      await route(event('GET /me/matches'), list);
+      expect(calls(list)).toEqual([]);
+      const extension = setUp({ ...FOUND, description: TEXT }, catalogOn);
+      const res = await route(
+        event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }, 'user-a', EXTENSION_SCOPE),
+        extension,
+      );
+      expect(body(res)).not.toHaveProperty('fitLines');
+      expect(body(res)).not.toHaveProperty('skills');
+      expect(calls(extension)).toEqual([]);
     });
   });
 

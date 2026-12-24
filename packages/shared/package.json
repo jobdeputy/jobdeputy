@@ -28,6 +28,7 @@
     "./extension-key": "./src/extension-key.ts",
     "./fill-ins": "./src/fill-ins.ts",
     "./fit": "./src/fit.ts",
+    "./fit-lines": "./src/fit-lines.ts",
     "./job-id": "./src/job-id.ts",
     "./letter-checks": "./src/letter-checks.ts",
     "./lists": "./src/lists.ts",

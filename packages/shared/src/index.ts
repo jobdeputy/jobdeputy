@@ -18,6 +18,7 @@ export * from './document-designs.js';
 export * from './documents.js';
 export * from './fill-ins.js';
 export * from './fit.js';
+export * from './fit-lines.js';
 export * from './http.js';
 export * from './lists.js';
 export * from './logger.js';

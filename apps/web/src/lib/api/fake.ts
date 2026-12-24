@@ -1,3 +1,4 @@
+import { wordListSkills } from '@jobdeputy/catalog/skill-keywords';
 import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
 import {
   chatConsentInput,
@@ -42,6 +43,7 @@ import {
   updateDocumentInput,
 } from '@jobdeputy/shared/documents';
 import { fitScore } from '@jobdeputy/shared/fit';
+import { fitLines } from '@jobdeputy/shared/fit-lines';
 import {
   AGENT_PLATFORMS,
   type AgentScope,
@@ -1991,6 +1993,23 @@ export function createFakeApi({
         if (!broughtJob.match) throw new ApiError('conflict', { status: 409, code: 'no-match' });
         delete broughtJob.match;
       }
+      // #1023: as the API (apps/api/src/fit-lines.ts): the skills a job names, and its fit lines.
+      const skillsAndFit = (text: string, facts: { level?: string; skills?: string[] } = {}) => {
+        const skills = facts.skills ?? wordListSkills(text);
+        const search = answers.get(`${me} /me/preferences/search`);
+        const lines = fitLines(
+          { skills, level: facts.level },
+          {
+            skills: saved?.skills as string[] | undefined,
+            answers: (answers.get(`${me} /me/skill-answers`) as SkillAnswers | undefined)?.entries,
+            levelsAskedFor: search?.seniority as string[] | undefined,
+          },
+        );
+        return {
+          ...(skills.length > 0 ? { skills } : {}),
+          ...(lines ? { fitLines: lines } : {}),
+        };
+      };
       if (broughtJob) {
         const job = myJobs().find((each) => each.jobId === broughtJob.jobId);
         return {
@@ -1998,6 +2017,7 @@ export function createFakeApi({
           description: broughtJob.description,
           descriptionTruncated: false,
           ...(broughtJob.match ? { catalogMatch: broughtJob.match } : {}),
+          ...skillsAndFit(broughtJob.description),
         } as T;
       }
       if (jobId && method === 'GET') {
@@ -2006,6 +2026,7 @@ export function createFakeApi({
         // The board's own ID for the posting: the last part of its address (#54 PR D).
         const externalId = String(job.jobUrl).split('/').pop();
         const withId: Record<string, unknown> = { ...job, ...(externalId ? { externalId } : {}) };
+        const facts = withId.origin === 'catalog' ? FAKE_CATALOG_FACTS : {};
         // The third job's board shared no description.
         return (
           String(withId.title).startsWith('Staff')
@@ -2015,7 +2036,8 @@ export function createFakeApi({
                 hasDescription: true,
                 description: FAKE_DESCRIPTION,
                 descriptionTruncated: false,
-                ...(withId.origin === 'catalog' ? FAKE_CATALOG_FACTS : {}),
+                ...facts,
+                ...skillsAndFit(FAKE_DESCRIPTION, facts),
               }
         ) as T;
       }

@@ -118,6 +118,22 @@ describe('jobs (deployed)', () => {
       firstSeenAt: one.body.firstSeenAt,
     });
     expect(updated.body.lastSeenAt > one.body.lastSeenAt).toBe(true);
+
+    // #1023: the skills its text names, next to the person's own (read from the users table);
+    // two are too few for a count, and a crawled page gives no level.
+    expect(updated.body.skills).toEqual(['TypeScript', 'AWS']);
+    expect(updated.body).not.toHaveProperty('fitLines');
+    const saved = await callApi(api, 'PUT', 'me/profile', user.accessToken, {
+      version: 0,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      skills: ['Amazon Web Services'],
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const fits = await callApi(api, 'GET', `me/jobs/${backend.jobId}`, user.accessToken);
+    expect(fits.body.fitLines).toEqual({
+      skills: { have: ['AWS'], notInProfile: ['TypeScript'], learning: [], notForMe: [] },
+    });
   });
 
   it('a page with jobs only in plain HTML succeeds with none, and says why', async () => {
