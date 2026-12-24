@@ -1,5 +1,6 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import type { Locator, Page } from '@playwright/test';
+import { column, fakePdf } from '../test/fake-pdf.ts';
 import {
   confirmProfile,
   FIRST_STEP,
@@ -50,6 +51,19 @@ async function chooseNight(page: Page) {
   await page.emulateMedia({ colorScheme: 'dark' });
 }
 
+/** #912: a résumé the template reader can't split into sections, opened in the Proven template. */
+export async function toUnreadResume(page: Page) {
+  const lines = ['Kim Sample', 'kim@example.com', 'Clerk at Example Shop since 2020'];
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'kim-sample.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(fakePdf(column(40, 60, lines))),
+  });
+  await page.getByText('kim-sample.pdf').waitFor();
+  await press(page.getByRole('button', { name: 'Use Proven' }));
+  await page.getByText('We couldn’t read your sections well.').waitFor();
+}
+
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
 const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 
@@ -91,6 +105,20 @@ export const SCREENS: Screen[] = [
   { name: 'cover-letter', path: '/cover-letter', ready: '#cover-letter-title' },
   // #602: the free résumé templates page and its gallery.
   { name: 'resume-templates', path: '/resume-templates', ready: '#resume-templates-title' },
+  // #912: a made-up résumé with no section headings, opened in a template: the page says so.
+  {
+    name: 'resume-templates-unread',
+    path: '/resume-templates',
+    still: true,
+    steps: toUnreadResume,
+  },
+  {
+    name: 'resume-templates-unread-night',
+    path: '/resume-templates',
+    before: chooseNight,
+    still: true,
+    steps: toUnreadResume,
+  },
   // #408, #473: Get started free goes to sign-up (the test build's: back at once, as a new
   // account in the US), then the set-up: the search status, the right to work there, when they
   // can start, and the profile check. Sign in goes straight to sign-in.

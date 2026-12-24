@@ -23,6 +23,7 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ChatContext } from '../src/lib/chat/service.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { fakeColourScheme } from './dark-browser.ts';
+import { column, fakePdf } from './fake-pdf.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -252,6 +253,30 @@ describe('the public pages (#304)', () => {
     expect(
       screen.queryByRole('heading', { name: copy.resumeTemplatesPage.previewLabel }),
     ).toBeNull();
+  });
+
+  it('says what it could not read in a résumé, until the text is put right (#912)', async () => {
+    window.history.replaceState(null, '', '/resume-templates');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    const page = copy.resumeTemplatesPage;
+    const file = new File(
+      [fakePdf(column(40, 60, ['Kim Sample', 'kim@example.com', 'Clerk at Example Shop']))],
+      'resume.pdf',
+      { type: 'application/pdf' },
+    );
+    fireEvent.change(await screen.findByLabelText(page.stepResume), { target: { files: [file] } });
+    await screen.findByText('resume.pdf');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Banner' }));
+    expect(
+      await screen.findByText(page.readProblems.sections, {}, { timeout: 10_000 }),
+    ).toBeTruthy();
+    const editor = screen.getByRole('textbox', { name: new RegExp(page.editLabel) });
+    const typed = ['EXPERIENCE', 'Clerk, Example Shop', 'SKILLS', 'Tills'];
+    fireEvent.change(editor, { target: { value: ['info@example.com', ...typed].join('\n') } });
+    expect(screen.queryByText(page.readProblems.sections)).toBeNull();
+    expect(screen.getByText(page.readProblems.name)).toBeTruthy();
+    fireEvent.change(editor, { target: { value: ['Kim Sample', ...typed].join('\n') } });
+    expect(screen.queryByText(page.readProblems.name)).toBeNull();
   });
 
   it('leaves the closing sign-up off a tool page for someone signed in (#602)', async () => {

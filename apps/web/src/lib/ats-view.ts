@@ -45,7 +45,8 @@ export type LineMark = 'heading' | 'date' | null;
 /** A heading is a short line: at most this many words. */
 const HEADING_WORDS = 5;
 
-const STANDARD: Record<Exclude<Section, 'contact'>, RegExp> = {
+/** The headings an ATS files each section under. The template reader knows them too (#912). */
+export const STANDARD: Record<Exclude<Section, 'contact'>, RegExp> = {
   summary: /^(summary|profile|professional summary|about( me)?|objective)$/i,
   experience:
     /^(experience|work experience|professional experience|employment( history)?|work history)$/i,
@@ -53,7 +54,7 @@ const STANDARD: Record<Exclude<Section, 'contact'>, RegExp> = {
   skills: /^(skills|technical skills|key skills|core skills)$/i,
 };
 /** Headings that mean the section but that an ATS may not file as it. */
-const UNUSUAL: Record<Exclude<Section, 'contact'>, RegExp> = {
+export const UNUSUAL: Record<Exclude<Section, 'contact'>, RegExp> = {
   summary: /^(introduction|who i am|personal statement|career objective)$/i,
   experience:
     /^(career history|professional background|where i'?ve worked|my journey|positions held|work)$/i,
@@ -74,7 +75,8 @@ const isHeadingLine = (line: string) => {
 const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/;
 const LINKEDIN = /linkedin\.com\/in\//i;
-const TITLE =
+/** Words a job title has. */
+export const TITLE =
   /\b(engineer|developer|manager|designer|analyst|lead|director|consultant|specialist|architect|scientist|intern|administrator|officer|coordinator|associate|head of)\b/i;
 
 /** Each section: found under a standard heading, under an unusual one, or missing. */

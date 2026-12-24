@@ -5737,6 +5737,12 @@ export const en = {
     editHint:
       'A line in capitals starts a section. A line starting with • is a bullet. Skills read best as “Group: items”.',
     fromSample: 'This is a sample. Replace it with your own details before you send it.',
+    /** #912: what the reader could not do with the person's file, until they put it right. */
+    readProblems: {
+      sections:
+        'We couldn’t read your sections well. In “Edit the text”, put each section’s name on its own line in capitals, like EXPERIENCE, and move anything in the wrong place.',
+      name: 'We couldn’t find your name. Write it on the first line of “Edit the text”.',
+    },
     print: 'Download PDF',
     printHint: 'In the print window, choose “Save as PDF”.',
     startAgain: 'Start again',

@@ -32,7 +32,12 @@ import { copy, fill } from '@/copy/index.ts';
 import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
 import { fileName } from '@/lib/file-name.ts';
-import { orderSections, templateBlocks, templateText } from '@/lib/resume-template.ts';
+import {
+  orderSections,
+  readingProblem,
+  templateBlocks,
+  templateText,
+} from '@/lib/resume-template.ts';
 import { TEMPLATE_SCORES } from '@/lib/template-scores.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -194,6 +199,8 @@ export function ResumeTemplatesPage({
     () => orderSections(blocks, designFor(design).sections),
     [blocks, design],
   );
+  // #912: said until the person has put it right in the editor.
+  const problem = readingProblem(blocks);
   const word = async () => {
     const { downloadDocx, resumeDocx } = await import('@/lib/document-docx.ts');
     const name = blocks.find((b) => b.kind === 'name')?.text ?? 'resume';
@@ -214,7 +221,7 @@ export function ResumeTemplatesPage({
     if (!file) return;
     setReading(true);
     setError(null);
-    const read = await readResumeFile(file);
+    const read = await readResumeFile(file, { readingOrder: true });
     setReading(false);
     if (typeof read === 'string') {
       setError(copy.atsPage.fileProblems[read as AtsFileProblem]);
@@ -371,6 +378,11 @@ export function ResumeTemplatesPage({
               {sample && (
                 <p className="m-0 rounded-xl bg-sun-soft px-3 py-2 text-sm font-semibold">
                   {text.fromSample}
+                </p>
+              )}
+              {problem && (
+                <p className="m-0 rounded-xl bg-sun-soft px-3 py-2 text-sm font-semibold">
+                  {text.readProblems[problem]}
                 </p>
               )}
               <Choice

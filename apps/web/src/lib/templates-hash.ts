@@ -13,6 +13,7 @@ export function templatesHash(webRoot: string, samples: unknown): string {
     '../../packages/shared/src/document-designs.ts',
     'src/lib/document-docx.ts',
     'src/lib/resume-template.ts',
+    'src/lib/resume-headings.ts',
     'src/components/public/document-sheets.tsx',
     'src/styles/cover-letter.css',
     'src/styles/resume-template.css',

@@ -1,3 +1,6 @@
+import type { PDFDocumentProxy } from 'unpdf/pdfjs';
+import { pageText } from '@/lib/pdf-reading.ts';
+
 /**
  * #561: reads a résumé file in the browser for the ATS checker: PDF or Word (DOCX), with the
  * libraries and limits the worker uses (apps/worker/src/extract.ts). Nothing is uploaded or
@@ -46,8 +49,71 @@ export async function docxLayout(bytes: Uint8Array): Promise<LayoutIssue[]> {
   return issues;
 }
 
+/**
+ * #912: a DOCX with two things written out that raw text loses: a bullet mark on each list item,
+ * and a line break within a paragraph (an email and a phone number would run together). Only its
+ * XML parts are kept, bounded like `docxLayout`.
+ */
+export async function docxWithMarks(bytes: Uint8Array): Promise<Uint8Array> {
+  const { unzipSync, strFromU8, strToU8, zipSync } = await import('fflate');
+  let total = 0;
+  const parts = unzipSync(bytes, {
+    filter: (f) => {
+      if (!/\.(xml|rels)$/.test(f.name)) return false;
+      total += f.originalSize;
+      return total <= MAX_UNZIPPED;
+    },
+  });
+  const body = parts['word/document.xml'];
+  if (!body) return bytes;
+  const marked = strFromU8(body)
+    // A paragraph's own settings: a list item, unless its numbering is off (0) or it is a heading.
+    .replace(/<w:pPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>/gs, (settings) => {
+      const style = /<w:pStyle w:val="([^"]*)"/.exec(settings)?.[1] ?? '';
+      const list = /<w:numId w:val="[1-9]/.test(settings) || /^List(Bullet|Number)/.test(style);
+      const item = list && !/^(Heading|Title)/i.test(style);
+      return item ? `${settings}<w:r><w:t xml:space="preserve">• </w:t></w:r>` : settings;
+    })
+    .replace(/<w:br(?: [^>]*)?\/>/g, '<w:t xml:space="preserve">\n</w:t>');
+  return zipSync({ ...parts, 'word/document.xml': strToU8(marked) });
+}
+
+/** #912: a PDF's text, each page's lines in the order a person reads them. */
+async function textInReadingOrder(pdf: PDFDocumentProxy): Promise<string> {
+  const pages: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const { items } = await (await pdf.getPage(n)).getTextContent();
+    pages.push(
+      pageText(
+        items.flatMap((item) =>
+          'str' in item
+            ? [
+                {
+                  str: item.str,
+                  hasEOL: item.hasEOL,
+                  x: item.transform[4],
+                  y: item.transform[5],
+                  width: item.width,
+                  height: item.height,
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+  }
+  return pages.join('\n');
+}
+
 /** The file's text and layout, or why it can't be read. The real type comes from its bytes. */
-export async function readResumeFile(file: File): Promise<ReadResume | AtsFileProblem> {
+export async function readResumeFile(
+  file: File,
+  /**
+   * #912: read it as a person does, for the templates: a PDF's lines in the order they sit on the
+   * page, a Word file's bullets and line breaks kept. The checker reads as an ATS would.
+   */
+  { readingOrder = false }: { readingOrder?: boolean } = {},
+): Promise<ReadResume | AtsFileProblem> {
   if (file.size > ATS_FILE_MAX_BYTES) return 'size';
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
@@ -58,13 +124,17 @@ export async function readResumeFile(file: File): Promise<ReadResume | AtsFilePr
       const { extractText, getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(bytes.slice());
       if (pdf.numPages > MAX_PAGES) return 'size';
-      text = (await extractText(pdf, { mergePages: true })).text;
+      text = readingOrder
+        ? await textInReadingOrder(pdf)
+        : (await extractText(pdf, { mergePages: true })).text;
       isPdf = true;
     } else if (startsWith(bytes, ZIP_MAGIC)) {
       layout = await docxLayout(bytes);
       const mammoth = (await import('mammoth')).default;
+      const docx = readingOrder ? await docxWithMarks(bytes) : bytes;
       // Raw text only: never mammoth's HTML, so nothing from the file is rendered as markup.
-      text = (await mammoth.extractRawText({ arrayBuffer: bytes.slice().buffer })).value;
+      text = (await mammoth.extractRawText({ arrayBuffer: docx.slice().buffer as ArrayBuffer }))
+        .value;
     } else {
       return 'type';
     }
