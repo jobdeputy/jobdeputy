@@ -149,16 +149,29 @@ const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VI
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:(?:industrial|sandwich) )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
-/** #994: the UK's other names for that year. */
+/** #994: the UK's other names for that year. "2 year in industry" is experience. */
 const YEAR_IN_WORK =
-  /(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\b(?:(?:sandwich|industrial|placement) )?year in (?:an? )?industry\b(?: placements?\b)?|\b(?:sandwich|industrial) year\b(?: (?:placements?|students?)\b)?/gi;
-/** #994: how India's new graduates say it: "2026 batch", "off campus drive", "0-1 years". */
-const NEW_IN_INDIA =
-  /,? ?\b(?:(?:20[2-4]\d )?(?:batch|pass(?:ed)?[ -]?outs?) (?:of )?20[2-4]\d|20[2-4]\d (?:batch|pass(?:ed)?[ -]?outs?)|(?:off|on|pool)[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)(?: of)?(?: (?:work )?(?:experience|exp))?)\b/gi;
+  /\b(?:(?:with|for|on|as) )?(?:an? )?(?:(?:sandwich|industrial) year(?: in (?:an? |the )?industry)?|placement year in (?:an? |the )?industry)\b(?: (?:placements?|students?)\b)?|(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\byear in (?:an? )?industry\b(?: placements?\b)?/gi;
+/** #994: how India's new graduates say it: "2026 batch", "batch of 2025 or 2026". */
+const YEARS = '20[2-4]\\d(?:(?: ?[/,&-] ?| or | and )20[2-4]\\d){0,3}';
+const LEFT_COLLEGE = '(?:batch(?:es)?|pass(?:ed)?[ -]?outs?)';
+const NEW_BY_YEAR = new RegExp(
+  `,? ?\\b(?:(?:for|from) )?(?:${YEARS} ${LEFT_COLLEGE}|${LEFT_COLLEGE} (?:of )?${YEARS})\\b`,
+  'gi',
+);
+/** Left out with the other years of experience, below. */
+const FIRST_YEAR = /\b0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)\b/i;
+const CAMPUS_DRIVE =
+  /,? ?\b(?:off[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|(?:on|pool)[ -]campus (?:drives?|hiring|recruitment|placements?|interviews?))\b(?! (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\b)/gi;
 /** A degree, which no title says. */
 const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|b\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
+const DEGREES = `${DEGREE}(?:(?: ?[/,&] ?| or | and )${DEGREE}){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?`;
+const NO_DEGREE = new RegExp(
+  `,? ?\\b(?:no|without|non)[ -](?:an? )?${DEGREES}(?: (?:required|needed)\\b)?`,
+  'gi',
+);
 const DEGREE_IN_INDIA = new RegExp(
-  `,? ?\\b(?:(?:for|with) )?${DEGREE}(?:(?: ?[/,&] ?| or | and )${DEGREE}){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
+  `(?:,? ?\\b(?:or|and))?,? ?\\b(?:(?:for|with) (?:an? )?)?${DEGREES}(?: (?:or|and)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
   'gi',
 );
 /** #942: a field of study, or what is done all day, for the job itself. */
@@ -390,10 +403,16 @@ export function widened(query: string, home: readonly string[] = []): string | u
   line = line.replace(FOR_MONTHS, '');
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
-  const isNewInIndia = take(NEW_IN_INDIA);
+  const isInIndia = home[0] === 'IN';
+  const isNewInIndia = [
+    take(NEW_BY_YEAR),
+    FIRST_YEAR.test(line),
+    isInIndia && take(CAMPUS_DRIVE),
+  ].includes(true);
+  if (isInIndia) take(NO_DEGREE);
   // The degree with no work beside it, only "jobs", a place or a filter: who has just taken it.
   let isNewByDegree = false;
-  if (home[0] === 'IN' && take(DEGREE_IN_INDIA)) {
+  if (isInIndia && take(DEGREE_IN_INDIA)) {
     const rest = `jobs ${line.trim().replace(/^(?:jobs?|roles?)\b/i, '')}`
       .trim()
       .replace(/ +/g, ' ');
