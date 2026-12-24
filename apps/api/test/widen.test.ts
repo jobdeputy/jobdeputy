@@ -848,15 +848,25 @@ describe('a support job without its tier (#1091)', () => {
     ['L0/L1 support', 'IT support'],
     ['2nd level support', 'IT support'],
     ['help-desk tier 1', 'help-desk'],
-    ['L1 support engineer visa sponsorship', 'IT support engineer visa sponsorship'],
+    ['L1 support engineer visa sponsorship', 'support engineer visa sponsorship'],
     ['looking for tier 1 help desk', 'looking for help desk'],
     ['looking for L2 support', 'looking for IT support'],
     ['contract L2 support', 'contract IT support'],
     ['tier 1–2 help desk', 'help desk'],
     ['L1 - L3 support', 'IT support'],
     ['SOC L2 senior analyst', 'SOC senior analyst'],
+    ['help desk tier 1 in New York or New Jersey', 'help desk in New York or New Jersey'],
+    ['tier 1 help desk remote or hybrid', 'help desk remote or hybrid'],
+    ['help desk tier 1 $25/hr', 'help desk $25/hr'],
+    ['TS/SCI help desk tier 2', 'TS/SCI help desk'],
+    ['24/7 help desk tier 1', '24/7 help desk'],
+    ['remote SOC L1', 'remote SOC analyst'],
+    ['SOC L1 Austin', 'SOC analyst Austin'],
+    ['Austin L2 support', 'Austin IT support'],
+    ['IT support L2, 3 month contract', 'IT support, 3 month contract'],
+    ['help desk tier 1, 3 days a week', 'help desk, 3 days a week'],
   ])('reads "%s" as "%s"', (typed, left) => {
-    expect(withoutTier(typed)).toBe(left);
+    expect(withoutTier(typed, ['US'])).toBe(left);
   });
 
   it.each([
@@ -870,6 +880,9 @@ describe('a support job without its tier (#1091)', () => {
     'Level 3 Communications support engineer',
     'H1B or L1 help desk',
     'IT support L2 visa',
+    'IT support tier 2 visa',
+    'help desk LI',
+    'SoC, verification engineer L3',
     'help desk L2 EAD',
     'L3 Technologies help desk',
     'design verification engineer L3, SoC',
@@ -882,7 +895,7 @@ describe('a support job without its tier (#1091)', () => {
   ])(
     'leaves "%s": a grade, a visa, a certificate, an employer, years, two jobs, or no tier',
     (typed) => {
-      expect(withoutTier(typed)).toBeUndefined();
+      expect(withoutTier(typed, ['US'])).toBeUndefined();
     },
   );
 });

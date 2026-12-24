@@ -626,34 +626,31 @@ export function inSupportLines(line: string): string | undefined {
  */
 const TIER = (() => {
   const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&] ?|, ?)';
-  const grade = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )(?:l|level|tier)[ -]?';
+  const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )';
+  // "LI" is Long Island.
+  const grade = `${notThese}(?:l[ -]?[0-4]|(?:level|tier)[ -]?(?:[0-4]|i{1,3}))`;
   const end =
-    '(?![\\w+]| ?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+? ?(?:years?|yrs?)\\b)';
+    '(?![\\w+]| ?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+? ?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|shifts?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
-  const grades = `${grade}(?:[0-4]|i{1,3})${end}(?:${and}(?:${grade}i|(?:${grade})?(?:[0-4]|i{2,3}))${end}){0,3}`;
+  const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]|i{2,3})${end}){0,3}`;
   const lines = `${nth}(?:(?:${named})?${and}${nth}){0,2}${named}`;
   return new RegExp(`(?<!\\w)(?:${grades}|${lines})(?!\\w)`, 'gi');
 })();
-/** "SOC" as the whole job: "design engineer, SoC" is a chip's. */
-const SOC_ALONE = /^soc(?=$|,| (?:in|near|jobs?|remote|hybrid|entry|full|part|contract)\b)/i;
 /** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
 const TIERED_WORK =
   /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:senior |junior )?analysts?)\b/i;
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
-/** Two jobs, which `eitherJob` reads. Not "Portland OR". */
-const TWO_JOBS = /(?:^| )or |\//;
-/** Support with no field said, which is IT's. */
-const BARE_SUPPORT =
-  /^((?:(?:looking for|remote|hybrid|on-?site|junior|senior|(?:entry|mid)[ -]level|(?:full|part)[ -]time|contract),? ){0,3})support\b/i;
+/** Two jobs, which `eitherJob` reads. */
+const TWO_JOBS = /(?:^| )or |[a-z]\/(?!sci\b)[a-z]/i;
 
 /**
  * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
  * tier 1" is "help desk". After `inSupportLines`, which keeps the line.
  */
-export function withoutTier(typed: string): string | undefined {
+export function withoutTier(typed: string, home: readonly string[] = []): string | undefined {
   const line = typed
     .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
     .split(/\s+/)
@@ -666,9 +663,13 @@ export function withoutTier(typed: string): string | undefined {
     .replace(/(?: ?,)+/g, ',')
     .replace(/^, |,$/g, '')
     .trim();
-  if (job === line || L_VISA.test(line) || TWO_JOBS.test(job)) return undefined;
-  if (SOC_ALONE.test(job)) return job.replace(SOC_ALONE, 'SOC analyst');
-  return TIERED_WORK.test(job) ? job.replace(BARE_SUPPORT, '$1IT support') : undefined;
+  if (job === line || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
+  // Of the work alone, as `withoutSkills`: a place may have its own "or".
+  const work = readWish(job, home).call.query ?? '';
+  // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
+  if (/^soc$/i.test(work)) return job.replace(/\bsoc\b/i, 'SOC analyst');
+  if (/^(?:looking for )?support$/i.test(work)) return job.replace(/\bsupport\b/i, 'IT support');
+  return TIERED_WORK.test(work) && !TWO_JOBS.test(work) ? job : undefined;
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
