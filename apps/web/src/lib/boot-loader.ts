@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { copy } from '@/copy';
 import { PENDING_DELAY_MS, PENDING_MIN_MS } from '@/lib/use-delayed-pending.ts';
 
@@ -22,22 +22,43 @@ export function onRevealed(onChange: () => void): () => void {
 
 /**
  * How long the boot loader must stay before it ends, given how far its reveal animation has run
- * (`null`: unknown). It follows useDelayedPending's rules: before the 300 ms delay it was never
- * seen, so it goes at once (`'never-shown'`); once seen it stays at least 500 ms.
+ * (`null`: unknown) and when that reveal is over (`revealEnd`), both counted with its delay.
+ * Before the 300 ms delay it was never seen, so it goes at once (`'never-shown'`). Still fading
+ * in, it goes back out from where it is, with no hold (#980: held, it would finish fading in over
+ * a page that is ready). Fully shown, it stays until 500 ms after the delay (useDelayedPending's
+ * minimum).
  */
-export function bootHoldMs(revealElapsed: number | null): number | 'never-shown' {
+export function bootHoldMs(
+  revealElapsed: number | null,
+  revealEnd: number,
+): number | 'never-shown' {
   if (revealElapsed === null || revealElapsed < PENDING_DELAY_MS) return 'never-shown';
+  if (revealElapsed < revealEnd) return 0;
   return Math.max(0, PENDING_DELAY_MS + PENDING_MIN_MS - revealElapsed);
 }
 
-/**
- * How long ago the loader's CSS reveal (`boot-reveal`) started, delay included, or null. Measured
- * from its start time, not its `currentTime`, which stops at the animation's end (680 ms).
- */
-function revealElapsed(loader: HTMLElement): number | null {
-  const reveal = loader
+/** The loader's CSS reveal (`boot-reveal`), if the browser can report it. */
+function revealOf(loader: HTMLElement): Animation | undefined {
+  return loader
     .getAnimations?.({ subtree: true })
     .find((animation) => (animation as CSSAnimation).animationName === 'boot-reveal');
+}
+
+/**
+ * When the reveal is over, its delay included: 680 ms, or 301 ms under reduced motion. Read from
+ * the animation, so the CSS alone says it; if it can't be, the loader counts as shown once its
+ * delay is over.
+ */
+function revealEnd(reveal: Animation | undefined): number {
+  const end = reveal?.effect?.getComputedTiming().endTime;
+  return typeof end === 'number' ? end : PENDING_DELAY_MS;
+}
+
+/**
+ * How long ago the reveal started, delay included, or null. Measured from its start time, not its
+ * `currentTime`, which stops at the animation's end.
+ */
+function revealElapsed(reveal: Animation | undefined): number | null {
   const start = reveal?.startTime;
   // The document timeline and performance.now() share the page's time origin.
   return typeof start === 'number' ? performance.now() - start : null;
@@ -45,7 +66,8 @@ function revealElapsed(loader: HTMLElement): number | null {
 
 /**
  * Ends the boot loader (index.html) once the app has rendered. Never seen: it is removed at once.
- * Seen: the app stays inert under it for the rest of its 500 ms, then the logo jumps to its
+ * Still fading in: it stops where it is and fades back out at once, its logo gone (#980).
+ * Fully shown: the app stays inert under it for the rest of its 500 ms, then the logo jumps to its
  * settled frame, the track fills, and it fades out, inert (the app usable at once), with a polite
  * "ready", while the page rises in under it on the same timing.
  * We never wait for the story to finish. Safe to call more than once.
@@ -55,15 +77,15 @@ export function finishBoot(): void {
   if (!loader || loader.dataset.state) return;
   loader.dataset.state = 'ending';
 
-  const hold = bootHoldMs(revealElapsed(loader));
+  const reveal = revealOf(loader);
+  const hold = bootHoldMs(revealElapsed(reveal), revealEnd(reveal));
   if (hold === 'never-shown') {
     loader.remove();
     window.dispatchEvent(new Event(REVEALED));
     return;
   }
   const root = document.getElementById('root');
-  if (root) root.inert = true;
-  setTimeout(() => {
+  const handOver = () => {
     // Usable at once, as the page rises in under the fade (index.html's #root, a CSS animation).
     if (root) root.inert = false;
     // #496: the page rises 13 px under the fade. A page that fits the window would be 13 px too
@@ -83,7 +105,16 @@ export function finishBoot(): void {
     removeWhenSettled(loader, root, () => {
       if (clip) html.style.removeProperty('overflow-y');
     });
-  }, hold);
+  };
+  if (hold === 0) {
+    // Now, not on a timer: a frame could be painted before it, the logo over the drawn page. A
+    // reveal still running stops, so the loader never grows any clearer as it fades out.
+    if (reveal?.playState === 'running') reveal.pause();
+    handOver();
+    return;
+  }
+  if (root) root.inert = true;
+  setTimeout(handOver, hold);
 }
 
 /**
@@ -153,9 +184,12 @@ export function useRevealed(): boolean {
   return useSyncExternalStore(onRevealed, isRevealed, () => true);
 }
 
-/** Ends the boot loader once `ready` (the app's first screen can show). Today: on first render. */
+/**
+ * Ends the boot loader once `ready` (the app's first screen can show). Today: on first render.
+ * Before the browser paints that screen (a layout effect), so it is never seen under the loader.
+ */
 export function useFinishBoot(ready = true): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ready) finishBoot();
   }, [ready]);
 }

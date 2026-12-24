@@ -152,6 +152,31 @@ test('code still on its way shows the app opening', async ({ page, browser, cont
   });
 });
 
+// #980: the app's header is drawn while its code and the profile are read. The boot loader fades in
+// 300 ms after the page opens, so a header already seen would be covered by it, then come back.
+test('the app’s frame stays unseen until the boot loader hands over', async ({
+  page,
+  browser,
+  contextOptions,
+}) => {
+  const code: { answer: Answer } = { answer: 'held' };
+  await onPublicPage(
+    { page, browser, contextOptions },
+    code,
+    async (tab) => {
+      await signOut(tab).waitFor({ state: 'attached' });
+      const root = tab.locator('#root');
+      await expect(tab.locator('#boot-loader')).not.toHaveAttribute('data-state');
+      await expect(root).toHaveCSS('opacity', '0');
+      code.answer = 'sent';
+      await expect(app(tab)).toBeVisible();
+      await expect(tab.locator('#boot-loader')).toHaveCount(0);
+      await expect(root).toHaveCSS('opacity', '1');
+    },
+    '/today',
+  );
+});
+
 test('offline, the app waits for the connection and then opens', async ({
   page,
   browser,

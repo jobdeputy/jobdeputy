@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Skeleton, type SkeletonKind } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { useRevealed } from '@/lib/boot-loader.ts';
 import { useDelayedPending, useLongWait } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -47,7 +48,10 @@ export function QueryRegion<T>({
 }) {
   const loading = query.isLoading || (query.isPending && query.isPaused);
   const refreshing = !loading && query.isFetching && query.data !== undefined;
-  const skeletonShown = useDelayedPending(loading);
+  // #980: nobody has seen a skeleton under the boot loader, so it has no minimum to keep: the data
+  // shows as the loader goes.
+  const revealed = useRevealed();
+  const skeletonShown = useDelayedPending(loading, { hideNow: !loading && !revealed });
   const updatingShown = useDelayedPending(refreshing);
   // Counted over the whole first load (offline spells too); only a load that is actually running
   // is "still working": a paused one is waiting for the network.

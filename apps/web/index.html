@@ -111,7 +111,9 @@
     <p id="boot-status" class="sr-only" role="status"></p>
     <!-- As the loader fades, the page rises the 13px the story's props rise, on the same 618 ms
          settle (the loader's own fade reveals it); not under reduced motion. -->
-    <div id="root" class="peer-data-[state=done]:motion-safe:animate-boot-rise"></div>
+    <!-- Unseen until the app ends the loader (#980): a signed-in person's header is drawn while their
+         profile is read, and the loader would fade in over it. Opacity, so focus still works. -->
+    <div id="root" class="peer-[:not([data-state])]:opacity-0 peer-data-[state=done]:motion-safe:animate-boot-rise"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
