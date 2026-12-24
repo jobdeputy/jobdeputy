@@ -109,6 +109,20 @@ const ONE_JOB = new RegExp(
   `^(?:(senior|sr\\.?) )?(?:((?:${FIELD})(?: (?:${FIELD}))*)(?: (${WHO})s?)?|((?:swe|sde|sre)[1-3]?)s?)$`,
   'i',
 );
+/** #1099: these are jobs as they stand. Without who does it, by the name the search knows. */
+const SUPPORT_JOB = new RegExp(
+  `^(?:(senior|sr\\.?) )?((?:(?:it )?(?:help|service) ?desk|(?:desktop|it|technical|tech) support))(?: (${WHO})s?)?$`,
+  'i',
+);
+/** Without who does it, always an engineer's: "backend". */
+const ENGINEERS =
+  'qa|devops|front[ -]?end|back[ -]?end|full[ -]?stack|software|cloud|platform|infrastructure|ml|ai|machine learning|embedded|firmware|site reliability|test|automation';
+/** An engineer's too, where nothing beside it says otherwise: "network or IT support technician". */
+const MAYBE_ENGINEERS =
+  'data|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|hardware';
+const ANY_ENGINEERS = `(?:${ENGINEERS}|${MAYBE_ENGINEERS})`;
+const IS_ENGINEERS = new RegExp(`^(?:${ANY_ENGINEERS} )*(?:${ENGINEERS})$`, 'i');
+const MAY_BE_ENGINEERS = new RegExp(`^${ANY_ENGINEERS}(?: ${ANY_ENGINEERS})*$`, 'i');
 /** #958: a job said in full, with its field: "data engineer", not "engineer" alone. */
 const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
 export const isFullJob = (work: string): boolean =>
@@ -116,6 +130,71 @@ export const isFullJob = (work: string): boolean =>
 /** A senior manager of people is a manager to the catalog, not a senior. */
 const isOfPeople = (title: string): boolean =>
   /(?<!\b(?:product|project|program) )\bmanagers?\b/i.test(title);
+
+interface OneJob {
+  /** "SRE": a title of its own. */
+  short?: string | undefined;
+  field: string;
+  who?: string | undefined;
+  isSupport: boolean;
+  isSenior: boolean;
+}
+function oneJob(part: string): OneJob | undefined {
+  const support = SUPPORT_JOB.exec(part.trim());
+  const said = support ?? ONE_JOB.exec(part.trim());
+  if (!said) return undefined;
+  const [, senior, field = '', who, short] = said;
+  return { short, field, who, isSupport: support !== null, isSenior: senior !== undefined };
+}
+const HAS_TECHNICIANS =
+  /(?:^| )(?:network|hardware|systems?|automation|test|infrastructure|security)$/i;
+const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
+  [/^(?:data|business|product|systems?|security|cyber ?security|research)$/i, /^analyst$/i],
+  [/^(?:web|mobile|ios|android|java|javascript|python|react|golang)$/i, /^dev(?:eloper)?$/i],
+  [/^(?:network|systems?|security|database|cloud|infrastructure)$/i, /^administrator$/i],
+  [
+    /^(?:cloud|data|security|cyber ?security|network|infrastructure|business|solutions?)$/i,
+    /^(?:consultant|specialist)$/i,
+  ],
+  [/^(?:product|project|program)$/i, /^manager$/i],
+  [/^(?:ux|ui|product)$/i, /^designer$/i],
+  [
+    /^(?:cloud|data|software|security|network|infrastructure|platform|solutions?)$/i,
+    /^architect$/i,
+  ],
+  [/^(?:data|ml|ai|machine learning|research)$/i, /^(?:scientist|researcher)$/i],
+  [/^(?:qa|software|test|automation)$/i, /^tester$/i],
+];
+/** Who does a job typed without it. `after` are the jobs after it in the list. */
+function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string | undefined {
+  const last = after.at(-1);
+  if (isSupport) {
+    // "Help desk or IT support manager", "help desk or IT manager". Not "help desk or data scientist".
+    const said = after.find(
+      (job) => job.who && (job.isSupport || /^(?:it|support|it support)$/i.test(job.field)),
+    )?.who;
+    // As employers call them: every "technical support" title in the US files is an engineer's.
+    if (/^tech/i.test(field)) return said && !/^technician$/i.test(said) ? said : 'engineer';
+    return said ?? 'technician';
+  }
+  // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
+  const isTechnicians = last?.isSupport && /^technician$/i.test(last.who ?? '');
+  if (last?.who && !isTechnicians) return last.who;
+  // Said before the last, where the two go together: "data, business or product analyst or QA".
+  const next = after.find((job) => job.who && !job.isSupport)?.who;
+  if (next && GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next)))
+    return next;
+  const mayBe = MAY_BE_ENGINEERS.test(field);
+  // "Data or software engineer or help desk". "Data or product manager or QA" stays as typed.
+  if (mayBe && /^engineer$/i.test(next ?? '')) return 'engineer';
+  // "Network or IT support technician", but "data or IT support technician" is a data engineer.
+  if (isTechnicians) return mayBe && !HAS_TECHNICIANS.test(field) ? 'engineer' : last?.who;
+  // "Data or SRE": who does both is an engineer.
+  if (last?.short || IS_ENGINEERS.test(field)) return 'engineer';
+  if (next) return undefined;
+  // "Security or DevOps". Not "UX or QA".
+  return mayBe && last && !last.isSupport && IS_ENGINEERS.test(last.field) ? 'engineer' : undefined;
+}
 
 /**
  * The jobs of "software engineer or data engineer"; undefined unless each part names one, by words
@@ -126,21 +205,28 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
     .replace(/ (?:jobs?|roles?|positions?)$/i, '')
     // A comma parts them only in a list that ends in "or".
     .split(/ or /i.test(line) ? /,? or |, | \/ /i : / \/ /)
-    .map((part) => ONE_JOB.exec(part.trim()));
+    .map(oneJob);
   if (parts.length < 2 || parts.length > 5) return undefined;
-  const [, , , lastWho, lastShort] = parts.at(-1) ?? [];
-  // "Backend or SRE": who does both is an engineer.
-  const shared = lastWho?.replace(/^dev$/i, 'developer') ?? (lastShort ? 'engineer' : undefined);
-  if (shared === undefined) return undefined;
-  const titles = parts.flatMap((part) => {
-    if (!part) return [];
-    const [, , field, who = shared, short] = part;
-    return [short ?? `${field} ${who}`];
+  const jobs = parts.filter((part) => part !== undefined);
+  if (jobs.length < parts.length) return undefined;
+  // "AI / ML" is one field, whoever works in it, and "product manager / platform" one job.
+  // "Cloud / technical support" too.
+  const last = jobs.at(-1);
+  const isSaid = last?.who || last?.short || jobs.every((job) => job.isSupport);
+  if (!/ or /i.test(line) && !isSaid) return undefined;
+  const titles = jobs.flatMap((job, at) => {
+    if (job.short) return [job.short];
+    const who = job.who ?? whoDoes(job, jobs.slice(at + 1))?.replace(/^dev$/i, 'developer');
+    // The names the search knows: "service desk technician", "technical support engineer".
+    const field = job.field
+      .replace(/^tech /i, 'technical ')
+      .replace(/^(?:it )?service ?desk$/i, 'service desk');
+    return who ? [`${field} ${who}`] : [];
   });
   if (titles.length < parts.length) return undefined;
   // "Senior frontend or backend engineer": said once at the start, it is meant for each. Said only
   // later, it is one job's, which the search can't ask for.
-  const senior = parts.map((part) => part?.[1] !== undefined);
+  const senior = jobs.map((job) => job.isSenior);
   if (senior.includes(true) && !senior[0]) return undefined;
   if (senior[0] && titles.some(isOfPeople)) return undefined;
   return { titles, isSenior: senior[0] === true };
