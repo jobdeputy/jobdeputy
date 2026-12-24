@@ -94,7 +94,9 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(document.activeElement).toBe(
       pane.getByRole('heading', { level: 2, name: 'Senior Backend Engineer' }),
     );
-    expect(pane.getByText('Acme · New York, NY · Hybrid · Posted Nov 20, 2026')).toBeTruthy();
+    expect(pane.getByText('Acme · New York, NY · Posted Nov 20, 2026')).toBeTruthy();
+    // #1020: the facts held, on their own line.
+    expect(pane.getByText('Hybrid')).toBeTruthy();
     expect(pane.getByRole('heading', { level: 3, name: 'Fit: strong' })).toBeTruthy();
     expect(pane.getByText('How well this job fits what you are looking for.')).toBeTruthy();
     // #121: how to apply comes first, in the header, before its fit and the résumé.
@@ -231,7 +233,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       }),
     );
     openJob('Senior Backend Engineer');
-    expect(preview().getByText('Acme · New York, NY · Hybrid · Posted Nov 3, 2026')).toBeTruthy();
+    expect(preview().getByText('Acme · New York, NY · Posted Nov 3, 2026')).toBeTruthy();
   });
 
   it('says when the AI scored a job without giving its reasons', async () => {
@@ -252,7 +254,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       }),
     );
     openJob('Senior Backend Engineer');
-    expect(preview().getByText('Acme · New York, NY · Hybrid · Posted Nov 3, 2026')).toBeTruthy();
+    expect(preview().getByText('Acme · New York, NY · Posted Nov 3, 2026')).toBeTruthy();
   });
 
   it('says a job taken down since is gone, with nothing to try again', async () => {

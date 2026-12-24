@@ -94,8 +94,8 @@ export interface JobsDeps {
     | 'dropMatchedApply'
   >;
   /**
-   * #385: one catalog job (`catalog-jobs` `GetItem`), for a brought job's match; absent where the
-   * catalog's tables are not granted.
+   * #385: one catalog job (`catalog-jobs` `GetItem`), for a brought job's match and (#1020) a
+   * found job's facts; absent where the catalog's tables are not granted.
    */
   catalogJob?: (boardKey: string, jobId: string) => Promise<CatalogJob | undefined>;
   /** #385: a catalog board's status and adapter (a match is shown only while it gives out). */
@@ -315,30 +315,26 @@ function withoutApply(job: Job): Job {
 }
 
 /**
- * #385: the catalog job a brought job is matched to, read now: its title and employer, so the
- * person can tell a wrong match, and when the employer closed it. Nothing when the job is not
- * brought or not matched; `gone` when the posting left, or its board gives nothing out;
- * `unread` (logged) when the catalog cannot be read now.
+ * The catalog job a person's job points at (`catalogRef`), read now, while the catalog gives it
+ * out: `gone` when the posting left, or its board gives nothing out; `unread` (logged) when the
+ * catalog cannot be read now.
  */
-async function catalogMatch(
-  job: Job,
+async function catalogPosting(
+  ref: NonNullable<Job['catalogRef']>,
   deps: JobsDeps,
 ): Promise<{
-  catalogMatch?:
-    | { title: string; companyName?: string; closedAt?: string }
-    | { gone: true }
-    | { unread: true };
-  /** Gone for good (the posting left or its ttl passed, or its board opted out): never sent. */
+  found?: CatalogJob;
+  gone?: true;
+  unread?: true;
+  /** Gone for good (the posting left or its ttl passed, or its board opted out). */
   final?: true;
 }> {
-  if (!isBrought(job) || !job.catalogRef) return {};
-  // A stack without the catalog: the match is there (and can be removed), never shown.
-  if (!deps.catalogJob || !deps.catalogBoardStatus) return { catalogMatch: { unread: true } };
+  // A stack without the catalog.
+  if (!deps.catalogJob || !deps.catalogBoardStatus) return { unread: true };
   try {
-    const { boardKey, jobId } = job.catalogRef;
+    const { boardKey, jobId } = ref;
     // As the worker's `lookUp`: nothing is given out while the catalog is off, not answering
-    // people, cost-paused, or the board's adapter is off. The match is said to be there (and can
-    // be removed), never shown.
+    // people, cost-paused, or the board's adapter is off.
     const [switches, limits, board] = await Promise.all([
       deps.catalogSwitches?.(),
       deps.limits(),
@@ -356,35 +352,78 @@ async function catalogMatch(
       // Without a board row the adapter is unknown: the row's absence decides, below.
       (board === undefined ||
         (board.adapter !== undefined && adapters[board.adapter]?.enabled === true));
-    if (!answering) return { catalogMatch: { unread: true } };
+    if (!answering) return { unread: true };
     // An employer who opted out, a board paused or removed: nothing of theirs is shown.
     // No such board any more, or one that gives nothing out: gone.
     // Opted out: for good. Removed (a board may be added back): withheld, never removed.
-    if (board?.status === 'opted_out') return { catalogMatch: { gone: true }, final: true };
-    if (board?.status === 'removed') return { catalogMatch: { gone: true } };
+    if (board?.status === 'opted_out') return { gone: true, final: true };
+    if (board?.status === 'removed') return { gone: true };
     // No board row read (a miss, or one re-imported): withheld for now, never removed.
-    if (board === undefined) return { catalogMatch: { gone: true } };
+    if (board === undefined) return { gone: true };
     // Paused, or not read yet: withheld for now.
-    if (board.status === 'paused' || board.status === 'new')
-      return { catalogMatch: { gone: true } };
+    if (board.status === 'paused' || board.status === 'new') return { gone: true };
     const found = await deps.catalogJob(boardKey, jobId);
     // Past its `ttl` (DynamoDB deletes late): gone, as if deleted.
     const expired = found?.ttl !== undefined && found.ttl * 1000 <= deps.now().getTime();
     if (!found || expired || found.closedReason === 'board_opted_out') {
-      return { catalogMatch: { gone: true }, final: true };
+      return { gone: true, final: true };
     }
-    return {
-      catalogMatch: {
-        title: found.title,
-        ...(found.companyName !== undefined ? { companyName: found.companyName } : {}),
-        ...(found.closedAt !== undefined ? { closedAt: found.closedAt } : {}),
-      },
-    };
+    return { found };
   } catch (error) {
-    logger.warn('Catalog match not read', { error: error as Error });
-    // Still a match the person can see is there, and remove.
-    return { catalogMatch: { unread: true } };
+    logger.warn('Catalog job not read', { error: error as Error });
+    return { unread: true };
   }
+}
+
+/**
+ * #385: the catalog job a brought job is matched to: its title and employer, so the person can
+ * tell a wrong match, and when the employer closed it. Nothing when it is not matched. A match
+ * that is `gone` or `unread` is still said to be there, so it can be removed.
+ */
+async function catalogMatch(
+  job: Job,
+  deps: JobsDeps,
+): Promise<{
+  catalogMatch?:
+    | { title: string; companyName?: string; closedAt?: string }
+    | { gone: true }
+    | { unread: true };
+  /** Gone for good: never sent. */
+  final?: true;
+}> {
+  if (!job.catalogRef) return {};
+  const { found, gone, final } = await catalogPosting(job.catalogRef, deps);
+  if (gone) return { catalogMatch: { gone }, ...(final ? { final } : {}) };
+  if (!found) return { catalogMatch: { unread: true } };
+  return {
+    catalogMatch: {
+      title: found.title,
+      ...(found.companyName !== undefined ? { companyName: found.companyName } : {}),
+      ...(found.closedAt !== undefined ? { closedAt: found.closedAt } : {}),
+    },
+  };
+}
+
+/**
+ * #1020: what the catalog knows of a job a search found, beyond what the person's copy keeps (the
+ * feed's own values): its level and skills, and the pay, job type and workplace read from the
+ * posting where the feed gave none. Read when the job opens, never stored and never for a list.
+ * Nothing when the catalog cannot say; never for a brought job, whose match may be wrong.
+ */
+async function catalogFacts(job: Job, deps: JobsDeps) {
+  if (!job.catalogRef) return {};
+  const { found } = await catalogPosting(job.catalogRef, deps);
+  if (!found) return {};
+  const skills = found.facets?.skills;
+  return {
+    ...(!job.salary && found.salary ? { salary: found.salary } : {}),
+    ...(!job.employmentType && found.employmentType
+      ? { employmentType: found.employmentType }
+      : {}),
+    ...(!job.workplace && found.workplace ? { workplace: found.workplace } : {}),
+    ...(found.level ? { level: found.level } : {}),
+    ...(Array.isArray(skills) && skills.length > 0 ? { skills: skills as string[] } : {}),
+  };
 }
 
 /** #385, #386: a job the person (or their assistant) brought. */
@@ -774,6 +813,9 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!job) return problem(404, 'Not found', { requestId });
       // The extension's view has no apply page: no catalog reads, never a write.
       if (!caller.webScope) return json(200, toView(job));
+      if (!isBrought(job)) {
+        return json(200, { ...jobView(job), ...(await catalogFacts(job, deps)) });
+      }
       // #385: a brought job whose match is gone carries no apply page from it: hidden now, and,
       // when the posting itself is gone for good (not a board paused for now), removed from the
       // job so every list shows it without (best effort; no sweep).

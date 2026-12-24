@@ -6,7 +6,7 @@ import {
   type JobStage,
 } from '@jobdeputy/shared/applications';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
-import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
+import type { CatalogSalary, JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
@@ -35,6 +35,8 @@ export interface JobSummary {
   locations: { text: string }[];
   workplace?: string;
   employmentType?: string;
+  /** #1020: its pay as posted, never converted; `basis` `ctc`: India's cost to the company. */
+  salary?: CatalogSalary;
   /** #385: a job the person brought has one only when they gave its link. */
   jobUrl?: string;
   applyUrl?: string;
@@ -108,6 +110,9 @@ export function fitOf(job: Pick<JobSummary, 'relevance'>): Fit {
 export interface Job extends JobSummary {
   /** The board's own ID for the posting (#54 PR D: Auto apply builds a Greenhouse form from it). */
   externalId?: string;
+  /** #1020: what the catalog says of a job a search found (absent when it can't say). */
+  level?: string;
+  skills?: string[];
   description?: string;
   descriptionTruncated?: boolean;
   /**

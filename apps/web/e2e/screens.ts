@@ -390,6 +390,22 @@ export const SCREENS: Screen[] = [
     steps: toBroughtPreview,
   },
   { name: 'jobs-preview', path: '/', open: 'Get started free', still: true, steps: toJobsPreview },
+  // #1020: a job with every fact we show (pay and its note, type, level, workplace, skills), then
+  // one with none.
+  {
+    name: 'matches-job-facts',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobFacts,
+  },
+  {
+    name: 'matches-job-no-facts',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobNoFacts,
+  },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
   {
     name: 'jobs-apply-ask',
@@ -2237,6 +2253,25 @@ async function toJobsPreview(page: Page) {
   await toMatches(page);
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
+}
+
+/** #1020: Matches after a board whose first job has every fact, and its third none; one open. */
+async function openFactsJob(page: Page, title: string) {
+  await findJobs(page, 'boards.greenhouse.io/job-facts');
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
+  await openTab(page, 'Jobs for you');
+  await page.getByRole('button', { name: title }).click();
+}
+
+async function toJobFacts(page: Page) {
+  await openFactsJob(page, 'Senior Backend Engineer');
+  // Its level and skills come with the job's own read.
+  await page.getByRole('heading', { name: 'Skills in the posting' }).waitFor();
+}
+
+async function toJobNoFacts(page: Page) {
+  await openFactsJob(page, 'Staff Software Engineer, Payments');
+  await page.getByRole('dialog').getByText('San Francisco, CA').waitFor();
 }
 
 /**

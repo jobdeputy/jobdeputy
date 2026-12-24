@@ -2858,6 +2858,13 @@ export const en = {
     job: {
       /** Where a job is worked (the API's `onsite`, `hybrid`, `remote`). */
       workplace: { onsite: 'On-site', hybrid: 'Hybrid', remote: 'Remote' },
+      /** #1020: its pay as posted, then what it is for ("a year"); India's CTC says what it is. */
+      pay: {
+        range: '{min}–{max}',
+        from: 'From {min}',
+        upTo: 'Up to {max}',
+        ctc: '{pay}, cost to the company (CTC)',
+      },
       /** How well a job fits, from the AI's score (#49). */
       fit: {
         strong: 'Strong fit',
@@ -2881,6 +2888,7 @@ export const en = {
         unscored: 'not scored yet',
       },
       close: 'Close',
+      /** #1020: `{date}` is "3 hours ago" in its first week, then the date. */
       posted: 'Posted {date}',
       /** The number behind the headline, as a detail, then what it means. */
       fitNumber: '{score} of 100',
@@ -2931,6 +2939,8 @@ export const en = {
           href: 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/',
         },
       },
+      /** #1020: the skills read in the posting, as chips. */
+      skillsTitle: 'Skills in the posting',
       postingTitle: 'What the posting says',
       postingNone: 'The job board didn’t share this posting’s text. Open it on their site.',
       postingCut: 'The posting is longer: the rest is on their site.',

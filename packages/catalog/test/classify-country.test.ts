@@ -12,6 +12,7 @@ import {
   readWorkplaceField,
 } from '../src/classify/packs/index.js';
 import { MAX_PAY_TEXT, readPay } from '../src/classify/packs/pay.js';
+import { payNote } from '../src/classify/packs/pay-notes.js';
 import { cityRows, createPlaceReader } from '../src/classify/packs/places.js';
 import { VISIT_TIME_ZONES } from '../src/plan.js';
 import {
@@ -62,6 +63,11 @@ describe('the country packs (#378)', () => {
         IN: 'Pay is shown as the employer posted it, in rupees, and is not checked or converted. A figure given as CTC or LPA is the cost to the company for a year, which is more than the take-home pay.',
       },
     );
+  });
+
+  it('give pay the note of its own currency, and none to a currency no pack has (#1020)', () => {
+    for (const pack of COUNTRY_PACKS) expect(payNote(pack.currency)).toBe(pack.legalNote);
+    expect(payNote('EUR')).toBeUndefined();
   });
 
   it('name only regions they have, and list a city in a region once', () => {

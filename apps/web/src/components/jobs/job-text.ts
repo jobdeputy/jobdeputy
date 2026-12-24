@@ -1,4 +1,5 @@
-import { copy } from '@/copy/index.ts';
+import { payNote } from '@jobdeputy/catalog/pay-notes';
+import { copy, fill, perPeriod } from '@/copy/index.ts';
 import type { JobSummary } from '@/lib/api/jobs.ts';
 
 /** A job's facts in words, shared by Matches' table and the job pane (#49, #52). */
@@ -32,6 +33,71 @@ export function postedDay(job: Pick<JobSummary, 'postedAt'>): string | null {
     date.getUTCSeconds() === 0 &&
     date.getUTCMilliseconds() === 0;
   return (dateOnly ? DAY_UTC : DAY_HERE).format(date);
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** From this many days on, a posting's date says more than how long ago it was. */
+const FRESH_DAYS = 7;
+const AGO = new Intl.RelativeTimeFormat(copy.locale);
+/** "today" and "yesterday", for a board that gives only a day. */
+const AGO_DAY = new Intl.RelativeTimeFormat(copy.locale, { numeric: 'auto' });
+
+/**
+ * #1020: when a job was posted, in plain words for its first week ("3 hours ago", "2 days ago"),
+ * then its date (`postedDay`). A board that gives only a day is counted in the reader's calendar
+ * days ("today", "yesterday"), never in hours it did not say. A time to come shows its date.
+ */
+export function postedAgo(
+  job: Pick<JobSummary, 'postedAt'>,
+  now: Date = new Date(),
+): string | null {
+  const at = postedTime(job);
+  if (at === undefined) return null;
+  if (at % DAY_MS === 0) {
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const days = (today - at) / DAY_MS;
+    return days >= 0 && days < FRESH_DAYS ? AGO_DAY.format(-days, 'day') : postedDay(job);
+  }
+  const ago = now.getTime() - at;
+  if (ago < 0 || ago >= FRESH_DAYS * DAY_MS) return postedDay(job);
+  if (ago >= DAY_MS) return AGO.format(-Math.floor(ago / DAY_MS), 'day');
+  if (ago >= HOUR_MS) return AGO.format(-Math.floor(ago / HOUR_MS), 'hour');
+  return AGO.format(-Math.max(1, Math.floor(ago / 60_000)), 'minute');
+}
+
+/** An amount of pay in its own currency ("$150,000", "£45.50", "₹25,00,000"), never rounded. */
+function money(amount: number, currency: string): string {
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : copy.locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
+}
+
+/**
+ * #1020: a job's pay as posted ("$150,000–$190,000 a year"), never converted or guessed, with the
+ * note it must show with. Null with no pay, or in a currency that has no approved note.
+ */
+export function payText(job: Pick<JobSummary, 'salary'>): { pay: string; note: string } | null {
+  const words = copy.jobsPage.job.pay;
+  if (!job.salary) return null;
+  const { min, max, currency, period, basis } = job.salary;
+  const note = payNote(currency);
+  if (note === undefined) return null;
+  const amount =
+    min !== undefined && max !== undefined && min !== max
+      ? fill(words.range, { min: money(min, currency), max: money(max, currency) })
+      : min !== undefined && max === undefined
+        ? fill(words.from, { min: money(min, currency) })
+        : max !== undefined && min === undefined
+          ? fill(words.upTo, { max: money(max, currency) })
+          : max !== undefined
+            ? money(max, currency)
+            : null;
+  if (amount === null) return null;
+  const pay = `${amount} ${perPeriod(period)}`;
+  return { pay: basis === 'ctc' ? fill(words.ctc, { pay }) : pay, note };
 }
 
 /** When a job was posted, as a time to sort by; undefined when the board didn't say. */

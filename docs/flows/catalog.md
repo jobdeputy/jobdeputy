@@ -453,6 +453,7 @@ sequenceDiagram
 - A board a link names is used only when it is the employer's (its name, or its jobs' employer); a posting a link names is matched only with the same title or on the employer's board.
 - It is matched only while the catalog answers people (`answers` on, not cost-paused, the board's adapter on).
 - The person's pane shows the matched posting (its title, employer, and when the employer closed it; nothing of an opted-out or paused board), read when the job opens; a gone match's apply link is hidden there (lists keep it until the job is opened), and a match gone for good (posting gone or past its ttl, board opted out) has it removed from the stored job then (`dropMatchedApply`, a conditional update); Remove the match (`DELETE /me/jobs/{jobId}/catalog-ref`) takes away `catalogRef` and the apply link it gave (audited `job.match_removed`).
+- #1020: a job a search found gets its facts the same way, when it opens (`catalogFacts` in `apps/api/src/jobs.ts`): its level and skills, and the pay, job type and workplace its feed left out, only while the catalog gives the job out. Nothing is stored, and lists read none of it. A brought job gets none: its match may be wrong.
 
 ## Bridge links (#498)
 

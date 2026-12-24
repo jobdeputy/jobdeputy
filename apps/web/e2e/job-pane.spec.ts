@@ -61,6 +61,36 @@ test('on a phone, the menu bar hides nothing of the job’s pane', async ({ page
   await marked(page, 'Jobs');
 });
 
+test('a job’s facts fit a phone, with the pay’s note, and are left out when not held (#1020)', async ({
+  page,
+}) => {
+  await open(page, 'matches-job-facts');
+  const sheet = pane(page);
+  await expect(
+    sheet.getByText('$150,000–$190,000 a year · Full-time · Senior · Hybrid', { exact: true }),
+  ).toBeVisible();
+  await expect(sheet.getByText(/^Pay is shown as the employer posted it/)).toBeVisible();
+  await expect(sheet.getByText(/ · Posted 3 hours ago$/)).toBeVisible();
+  await expect(
+    sheet.getByRole('region', { name: 'Skills in the posting' }).getByRole('listitem'),
+  ).toHaveText(['TypeScript', 'Node.js', 'PostgreSQL', 'AWS', 'Docker', 'Terraform']);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    // Nothing runs past the pane's side.
+    await expect
+      .poll(() => sheet.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(0);
+  }
+});
+
+test('a job with no facts shows no empty place for them (#1020)', async ({ page }) => {
+  await open(page, 'matches-job-no-facts');
+  const sheet = pane(page);
+  await expect(sheet.getByText('Job facts · San Francisco, CA', { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/^Pay is shown as|Not listed|On-site|Hybrid|Remote/)).toHaveCount(0);
+  await expect(sheet.getByRole('heading', { name: 'Skills in the posting' })).toHaveCount(0);
+});
+
 test('the pane opened from an application goes back to Applications', async ({ page }) => {
   await open(page, 'applications-job');
   await expect(page).toHaveURL(/\/applications\/[^/]+$/);

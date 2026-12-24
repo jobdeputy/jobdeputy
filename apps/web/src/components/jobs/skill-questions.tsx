@@ -339,14 +339,20 @@ function SkillQuestions({ gaps }: { gaps: SkillGaps }) {
 const LINK_BUTTON =
   'min-h-10 cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
-const CHIP_CLASS =
+export const CHIP_CLASS =
   'rounded-full border border-line bg-paper px-3 py-1 text-[0.8125rem] font-[620] text-ink-soft [overflow-wrap:anywhere]';
 
 /** At most this many chips show before "Show all" (#121: a long posting's list stays short). */
 const CHIPS_SHOWN = 8;
 
 /** A wrapped row of chips: the first `CHIPS_SHOWN`, then Show all (and Show fewer) for the rest. */
-function Chips({ items, children }: { items: string[]; children: (item: string) => ReactNode }) {
+export function Chips({
+  items,
+  children,
+}: {
+  items: string[];
+  children: (item: string) => ReactNode;
+}) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, CHIPS_SHOWN);
   return (

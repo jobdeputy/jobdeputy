@@ -2015,6 +2015,7 @@ export function createFakeApi({
                 hasDescription: true,
                 description: FAKE_DESCRIPTION,
                 descriptionTruncated: false,
+                ...(withId.origin === 'catalog' ? FAKE_CATALOG_FACTS : {}),
               }
         ) as T;
       }
@@ -2222,6 +2223,8 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
         // #554: a link with "sponsors" in it: its first job's employer has an H-1B record, its
         // second's posting offers sponsorship (the third: nothing known).
         ...(/sponsors/i.test(url.href) ? fakeSponsorship(i, named.companyName ?? slug) : {}),
+        // #1020: a link with "job-facts" in it: its first job has every fact, its third none.
+        ...(/job-facts/i.test(url.href) ? fakeFacts(i, String(crawl.createdAt)) : {}),
         firstSeenAt: String(crawl.createdAt),
         // The third job's board shared no text.
         hasDescription: !job.title.startsWith('Staff'),
@@ -2231,6 +2234,25 @@ function fakeCompanies(views: Record<string, unknown>[]): Record<string, unknown
   }
   return companies;
 }
+
+/** #1020: the facts the API's list gives of a fake job, by its place on the board. */
+function fakeFacts(index: number, readAt: string): Record<string, unknown> {
+  if (index === 0) {
+    return {
+      salary: { min: 150_000, max: 190_000, currency: 'USD', period: 'year' },
+      employmentType: 'full_time',
+      origin: 'catalog',
+      postedAt: new Date(Date.parse(readAt) - 3 * 60 * 60 * 1000).toISOString(),
+    };
+  }
+  return index === 2 ? { workplace: undefined } : {};
+}
+
+/** #1020: what the API reads in the catalog when that job opens. */
+const FAKE_CATALOG_FACTS = {
+  level: 'senior',
+  skills: ['TypeScript', 'Node.js', 'PostgreSQL', 'AWS', 'Docker', 'Terraform'],
+};
 
 /** #554: what the API says of a fake job's visa sponsorship, by its place on the board. */
 function fakeSponsorship(index: number, company: string): Record<string, unknown> {
