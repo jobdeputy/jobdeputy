@@ -64,6 +64,18 @@ export async function toUnreadResume(page: Page) {
   await page.getByText('We couldn’t read your sections well.').waitFor();
 }
 
+/** #943: a letter for a made-up job, with a sentence of the person's own. */
+export async function toCheckedLetter(page: Page) {
+  await page
+    .getByLabel('The job post')
+    .fill('Example Shop is hiring a Support Analyst.\nRequirements: SQL and Python.');
+  await press(page.getByRole('button', { name: 'Write my letter' }));
+  const letter = page.getByRole('textbox', { name: /^Your letter/ });
+  await letter.waitFor();
+  await letter.fill(`${await letter.inputValue()}\n\nI answered 40 questions a day with SQL.`);
+  await page.locator('[data-finding="number"][data-state="ok"]').waitFor();
+}
+
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
 const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 
@@ -104,6 +116,15 @@ export const SCREENS: Screen[] = [
   // #773: the free cover letter page, before anything is chosen.
   // Still, as the templates' page below: a drifting wash was caught in one of two places (#912).
   { name: 'cover-letter', path: '/cover-letter', still: true, ready: '#cover-letter-title' },
+  // #943: a letter written from a made-up post, two lines typed, its check beside it.
+  { name: 'cover-letter-check', path: '/cover-letter', still: true, steps: toCheckedLetter },
+  {
+    name: 'cover-letter-check-night',
+    path: '/cover-letter',
+    before: chooseNight,
+    still: true,
+    steps: toCheckedLetter,
+  },
   // #602: the free résumé templates page and its gallery.
   {
     name: 'resume-templates',

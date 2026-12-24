@@ -19,6 +19,7 @@ import {
 } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { withTemplates } from '@/lib/template-words.ts';
 import { clearHandOvers } from '@/lib/tool-hand-over.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -631,7 +632,7 @@ const TOOL_PATHS = { ats: ATS_PATH, letter: COVER_LETTER_PATH, resume: RESUME_TE
 
 /** #602: under a tool's result, the other two free tools, so finishing one leads to the next. */
 export function RelatedTools({ here }: { here: keyof typeof TOOL_PATHS }) {
-  const t = copy.toolLinks;
+  const t = withTemplates(copy.toolLinks);
   const others = (['ats', 'letter', 'resume'] as const).filter((id) => id !== here);
   return (
     <nav aria-label={t.label} className="mt-8 grid gap-3">

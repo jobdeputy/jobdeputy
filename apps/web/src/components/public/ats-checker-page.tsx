@@ -3,7 +3,6 @@ import { fill } from '@jobdeputy/shared/text';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
 import { AtsDeputy, type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
-import { atsFaqData } from '@/components/public/page-head.ts';
 import {
   AgentLog,
   DeputyMore,
@@ -18,6 +17,7 @@ import {
   StepTitle,
   ToolFaq,
 } from '@/components/public/tool-page.tsx';
+import { useFaqData } from '@/components/public/use-faq-data.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import {
@@ -767,21 +767,6 @@ function Below({ onSignUp, signedIn }: { onSignUp: (mode: AuthMode) => void; sig
   );
 }
 
-/**
- * The page's FAQ as schema.org data, in the head while the page is open. The page's own file
- * already carries it (#603): that one is replaced, so there is never a second.
- */
-function useFaqData() {
-  useEffect(() => {
-    document.querySelector('head script[type="application/ld+json"]')?.remove();
-    const data = document.createElement('script');
-    data.type = 'application/ld+json';
-    data.textContent = atsFaqData();
-    document.head.append(data);
-    return () => data.remove();
-  }, []);
-}
-
 /** The deputy's log for this check: what he reads, with this résumé's own numbers. */
 function logOf(resume: Resume, report: AtsReport): string[] {
   const words = resume.text.split(/\s+/).filter(Boolean).length;
@@ -818,7 +803,7 @@ export function AtsCheckerPage({
   /** Signed out: the landing's sign-up (App's useSignInButtons). */
   control?: AuthControl;
 }) {
-  useFaqData();
+  useFaqData(copy.atsPage.faq);
   const [used, setUsed] = useState(() => usedAtsChecks());
   const [resume, setResume] = useState<Resume | null>(null);
   const [job, setJob] = useState('');

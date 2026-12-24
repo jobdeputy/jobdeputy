@@ -5693,7 +5693,10 @@ export const en = {
     title: 'Keep going',
     ats: { name: 'ATS checker', line: 'See how an ATS reads your résumé against the job.' },
     letter: { name: 'Cover letter', line: 'Write the letter for this job from your résumé.' },
-    resume: { name: 'Résumé templates', line: 'Put your résumé in one of six ATS-safe designs.' },
+    resume: {
+      name: 'Résumé templates',
+      line: 'Put your résumé in one of {templates} ATS-safe designs.',
+    },
   },
   toolPrivacy: {
     label: 'Your privacy',
@@ -5703,11 +5706,15 @@ export const en = {
     clear: 'Clear my data',
     cleared: 'Cleared from this tab',
   },
-  /** #602: the free résumé templates page (`/resume-templates`), no AI, in the ATS checker's look. */
+  /**
+   * #602: the free résumé templates page (`/resume-templates`), no AI, in the ATS checker's look.
+   * What is said of the templates here, in `toolLinks` and in `coverLetterPage` has slots filled
+   * from the templates themselves (lib/template-words.ts, #943): never a count or a name typed.
+   */
   resumeTemplatesPage: {
     tabTitle: 'Free ATS résumé templates',
     metaDescription:
-      'Free ATS-friendly résumé templates. Drop your résumé, pick one of six designs and download a PDF or Word file. Nothing is uploaded.',
+      'Free ATS-friendly résumé templates. Drop your résumé, pick one of {templates} designs and download a PDF or Word file. Nothing is uploaded.',
     eyebrow: 'Free résumé templates',
     titleLines: ['A clean résumé in a minute.', 'Built for an ATS.'],
     subline:
@@ -5729,10 +5736,10 @@ export const en = {
     remove: 'Remove {file}',
     onDevice: 'Read on your device. Never uploaded or stored.',
     stepDesign: 'Pick a template below',
-    stepDesignLine: 'Drop your résumé first, then press Use on any of the six below.',
+    stepDesignLine: 'Drop your résumé first, then press Use on any of the {templates} below.',
     needFile: 'Drop your résumé first, then press Use on a template.',
-    stepDesignMine: 'Press Use on any of the six, and your résumé opens in it.',
-    seeTemplates: 'See the 6 templates',
+    stepDesignMine: 'Press Use on any of the {templates}, and your résumé opens in it.',
+    seeTemplates: 'See the {templates} templates',
     designLabel: 'Design',
     designs: {
       proven: {
@@ -5749,7 +5756,7 @@ export const en = {
       fresh: { name: 'Fresh', line: 'Coral labels, Education first. For graduates.' },
     },
     note: 'Free, no sign-up. Nothing leaves your device.',
-    /** Under the tool, until a template is open: the three designs, each with the sample. */
+    /** Under the tool, until a template is open: the templates, each with the sample. */
     galleryLabel: 'The templates',
     galleryLine:
       'Use one with your own résumé, or download its sample to edit in Word. Each scores 100 in our own ATS checker, read from its PDF.',
@@ -6043,8 +6050,8 @@ export const en = {
       {
         label: 'Step 2',
         title: 'Pick a design',
-        line: 'Classic, Modern or Compact. Switch any time; your words stay.',
-        chips: ['3 designs', 'ATS-safe'],
+        line: '{templateNames}. Switch any time; your words stay.',
+        chips: ['{templates} designs', 'ATS-safe'],
       },
       {
         label: 'Step 3',
@@ -6149,7 +6156,7 @@ export const en = {
       ],
       [
         'Which design should I pick?',
-        'Classic suits any field. Modern adds a touch of colour. Compact fits more on one page if you have a long history.',
+        '{proven} and {banner} suit any field. {edge} is made for technical roles, {timeline} for long careers, {executive} for senior roles and {fresh} for graduates.',
       ],
       ['How do I get a PDF?', 'Click Download PDF, then choose “Save as PDF” in the print window.'],
       ['Is it free?', 'Yes, with no limit and no account.'],
@@ -6187,8 +6194,9 @@ export const en = {
     /** Under the tool card: the letter's design, changed in the templates below. */
     stepTone: 'Pick a tone',
     stepTemplate: 'Pick a template below',
-    templateNow: 'Your letter uses {design}. Press Use on any of the six below to change it.',
-    seeTemplates: 'See the 6 templates',
+    templateNow:
+      'Your letter uses {design}. Press Use on any of the {templates} below to change it.',
+    seeTemplates: 'See the {templates} templates',
     make: 'Write my letter',
     freeNote: '3 free letters. Then sign up free to keep going.',
     left: { one: '1 free letter left', other: '{count} free letters left' },
@@ -6364,11 +6372,59 @@ export const en = {
     editLabel: 'Your letter',
     editHint:
       'A blank line starts a new paragraph. Fill every highlighted blank before you send it.',
-    gapsLeft: {
-      one: '1 gap to fill in before you send it',
-      other: '{count} gaps to fill in before you send it',
+    /** #943: asked before the letter is written again over the person's own changes. */
+    replace: {
+      eyebrow: 'Your letter',
+      title: 'Replace what you changed?',
+      tone: 'A new tone writes the letter again. The changes you typed in it will be lost.',
+      again: 'This starts the letter again. The changes you typed in it will be lost.',
+      confirm: 'Replace my letter',
+      keep: 'Keep my changes',
     },
-    gapsNone: 'No gaps left. Read it once more, then send it.',
+    /**
+     * #943: the check beside the letter (lib/letter-check.ts). Advice, never a score: it asks for a
+     * skill or a number only if the person really has it.
+     */
+    check: {
+      title: 'Letter check',
+      line: 'Checked on your device as you type. It’s advice: you know your story best.',
+      toLookAt: { one: '1 thing to look at', other: '{count} things to look at' },
+      nothing: 'Nothing left to look at. Read it once more, then send it.',
+      /** Before each row, for screen readers: the tick and the dot are drawn. */
+      good: 'Good: ',
+      look: 'Look at this: ',
+      length: {
+        ok: 'Length: {words} words.',
+        short:
+          'Length: {words} words. We suggest {min} to {max}. Add something only you can say, or pick the Short tone.',
+        empty: 'Length: nothing written yet.',
+        long: 'Length: {words} words. We suggest {max} at most. Cut what your résumé already says.',
+      },
+      skills: {
+        ok: 'Skills: names {named}.',
+        fewShown:
+          'Skills: names {count} of the {asked} the post asks for. Your résumé also shows {others}.',
+        few: 'Skills: names {count} of the {asked} the post asks for. If you’ve really used {others}, say where.',
+      },
+      names: {
+        ok: 'Names: the company and the role are both there.',
+        company: 'Names: the letter doesn’t say {company}.',
+        role: 'Names: the letter doesn’t say which role: {role}.',
+        both: 'Names: the letter doesn’t say {company} or the role, {role}.',
+        oldCompany: 'Names: the letter still says {old} somewhere. Is that meant to be {company}?',
+      },
+      number: {
+        ok: 'Proof: there’s a number in it. Make sure it’s one you can explain.',
+        none: 'Proof: no number yet. If you have a real one, like people helped or hours saved, add it. If not, leave it.',
+      },
+      blanks: {
+        ok: 'Blanks: none left.',
+        left: {
+          one: 'Blanks: 1 left to fill in before you send it.',
+          other: 'Blanks: {count} left to fill in before you send it.',
+        },
+      },
+    },
     honesty:
       'Your deputy only writes about skills your résumé shows, using your own lines. Everything else is yours to fill in.',
     copyText: 'Copy text',
@@ -6395,52 +6451,6 @@ export const en = {
     galleryWord: 'Word',
     galleryPdf: 'PDF',
     word: 'Download Word',
-    featuresEyebrow: 'What goes in',
-    featuresTitle: 'What your deputy writes',
-    featuresLine: 'A letter a recruiter reads in a minute, built only from what is true.',
-    features: [
-      { title: 'The role and company', line: 'Named in the first line, read from the job post.' },
-      {
-        title: 'Skills they ask for',
-        line: 'The ones your résumé has, each with your own line that proves it.',
-      },
-      {
-        title: 'Honest gaps',
-        line: 'A skill they want that your résumé doesn’t show is left for you to write.',
-      },
-      { title: 'Your design', line: 'Classic, Modern or Compact, to match your résumé.' },
-    ],
-    featureGlyphs: ['✉', '✓', '?', 'Aa'],
-    howEyebrow: 'How it works',
-    howTitle: 'From your résumé to your letter',
-    howLine: 'Three steps, start to finish.',
-    how3: [
-      {
-        label: 'Step 1',
-        title: 'Drop your résumé',
-        line: 'A PDF or Word file, up to 5 MB. Your deputy reads it on your device.',
-        chips: ['PDF or DOCX', 'Never uploaded'],
-      },
-      {
-        label: 'Step 2',
-        title: 'Paste the job post',
-        line: 'Your deputy finds the role, the company and the skills they ask for.',
-        chips: ['Role and company', 'Their skills'],
-      },
-      {
-        label: 'Step 3',
-        title: 'Finish it, then send it',
-        line: 'Pick a tone and a design, fill the gaps, and download your PDF.',
-        chips: ['3 tones', '3 designs'],
-      },
-    ],
-    howScenes: {
-      file: 'resume.pdf',
-      read: 'Text pulled out',
-      job: 'AI Engineer',
-      letter: 'Dear Hiring Manager,',
-      gap: '[Your line here]',
-    },
     /** The deputy's log while he writes, with this résumé's and post's own findings. */
     log: {
       label: 'What your deputy is doing',
@@ -6457,7 +6467,8 @@ export const en = {
       blanks: 'Left {count} blanks for the skills the job asks for',
       tone: 'Wrote it in the {tone} tone',
     },
-    thinkEyebrow: 'Inside your deputy',
+    /** #943: the page's one "how it works", a worked example. */
+    thinkEyebrow: 'How it works',
     thinkTitle: 'How your deputy writes your letter',
     thinkLine: 'Every sentence comes from the job post or your résumé. Here’s an example.',
     think: [
@@ -6494,6 +6505,69 @@ export const en = {
     ],
     thinkNote:
       'Fixed rules on your device, no AI. Your deputy never claims a skill your résumé doesn’t show.',
+    /** #943: a letter's four hard lines, each two ways. Made-up examples; the blanks are yours. */
+    linesEyebrow: 'Say it better',
+    linesTitle: 'Weak line, stronger line',
+    linesLine: 'Made-up examples. The brackets are for your own facts.',
+    weak: 'Weak',
+    stronger: 'Stronger',
+    lines: [
+      {
+        title: 'The opening',
+        weak: 'I am writing to express my interest in the position you advertised.',
+        stronger:
+          'I’m applying for the Support Analyst role at Example Shop. Today I [what you do that this job needs] at [where you work].',
+        why: 'It names the job and the company, then says what you do now.',
+      },
+      {
+        title: 'The proof',
+        weak: 'I am a hard-working team player with great communication skills.',
+        stronger:
+          'At [where you worked], I [what you did], which helped [who] to [what got better]. [A real number, if you have one.]',
+        why: 'One thing you did says more than a list of qualities.',
+      },
+      {
+        title: 'A skill you don’t have yet',
+        weak: 'Unfortunately, I have no experience with SQL.',
+        stronger:
+          'SQL is new to me. The closest I’ve done is [something similar], and I’m learning it by [how].',
+        why: 'It’s honest, and it still gives them something to go on.',
+      },
+      {
+        title: 'The closing',
+        weak: 'I look forward to hearing from you at your earliest convenience.',
+        stronger:
+          'Thank you for reading. I’d be glad to talk about how I could help with [something the post says they need].',
+        why: 'It thanks them, and ends on their job.',
+      },
+    ],
+    /** #943: a paragraph to copy where a plain letter doesn't fit the person's story. */
+    storiesEyebrow: 'First job, new field, time away',
+    storiesTitle: 'If your story isn’t simple',
+    storiesLine:
+      'Copy the paragraph that fits, paste it into your letter and fill in the brackets.',
+    /** After "Copy text", for screen readers: which one. */
+    storyCopy: 'for “{story}”',
+    stories: [
+      {
+        title: 'Your first job',
+        line: 'School, volunteering and projects count. Say what you did there.',
+        paragraph:
+          'This would be my first job in [the field]. At [school, a project or volunteering], I [something you did that this job needs], and it taught me [what you learned]. I’d like to put that to work at [the company].',
+      },
+      {
+        title: 'A career change',
+        line: 'Lead with what carries over from the work you know.',
+        paragraph:
+          'I’m moving from [what you do now] to [the new field]. In my work I [something you did that this job needs too]. To prepare, I [a course, a project or practice]. This role at [the company] is the next step because [your reason].',
+      },
+      {
+        title: 'Time away from work',
+        line: 'A sentence or two is plenty. How much you say about why is up to you.',
+        paragraph:
+          'I was away from work from [month and year] to [month and year], [the reason, if you want to share it]. During that time I [something you kept up or learned, if you did]. I’m ready to return, and I’d like it to be as [the role] at [the company].',
+      },
+    ],
     moreEyebrow: 'After the letter',
     moreTitle: 'Your deputy can do more',
     moreLine:
@@ -6522,6 +6596,14 @@ export const en = {
     moreLink: 'See all features',
     faqTitle: 'Questions',
     faq: [
+      [
+        'Do I need a cover letter?',
+        'If the form asks for one, send one. If it’s optional, a short letter lets you say why you want this job and explain what a résumé can’t, like a career change. If there’s nowhere to add one, you can skip it.',
+      ],
+      [
+        'How long should it be?',
+        'No more than a page. We suggest {min} to {max} words, and the check beside your letter counts them for you. For a quick email, the Short tone is fine. If the form sets a limit, follow that.',
+      ],
       [
         'Does it use AI?',
         'No. Your deputy follows fixed rules on your device: it reads the job post and your résumé and fills our sentences with what it finds. Signed in, the app can also write a letter with AI on your own key.',
