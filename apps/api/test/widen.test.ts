@@ -297,6 +297,9 @@ describe('tech jobs alone (#997)', () => {
     ['tech jobs in Seattle', 'jobs in Seattle'],
     ['jobs in tech in Seattle', 'jobs in Seattle'],
     ['jobs at tech companies', ''],
+    ["I'm looking for tech jobs", ''],
+    ['I want a tech job', ''],
+    ['looking for tech jobs in Seattle', 'jobs in Seattle'],
     ['tech company jobs in Seattle', 'jobs in Seattle'],
     ['tech internships', 'internship'],
     ['tech internship in Seattle', 'internship in Seattle'],
@@ -304,11 +307,14 @@ describe('tech jobs alone (#997)', () => {
 
   it('reads "IT jobs" so in India alone', () => {
     expect(aloneWords('it jobs in Pune', ['IN'])).toBe('jobs in Pune');
+    expect(aloneWords('looking for it jobs', ['IN'])).toBe('');
     expect(aloneWords('it jobs', ['US'])).toBeUndefined();
   });
 
   it.each([
     'tech',
+    'alltech jobs',
+    'Newtech careers',
     'jobs in tech sales',
     'georgia tech jobs',
     'tech sales jobs',

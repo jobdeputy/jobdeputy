@@ -123,7 +123,7 @@ const IT_JOBS =
 export const isAnyTechJob = (line: string, home: readonly string[]): boolean =>
   TECH_JOBS.test(line) || (home[0] === 'IN' && IT_JOBS.test(line));
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
-const SAID =
+export const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =

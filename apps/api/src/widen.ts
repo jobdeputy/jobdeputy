@@ -1,7 +1,7 @@
 import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish } from './typed-wish.js';
+import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish, SAID } from './typed-wish.js';
 
 /**
  * #986: "paid", "paid or unpaid" and a student's visa before an internship: no title says them.
@@ -289,7 +289,7 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
   [/^(?:tech|technology) intern(?:s|ships?)?$/i, 'internship'],
   [
     // #997: "best tech jobs", "highest paying jobs".
-    /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?|(?:high|highest|best|top|good|well)[- ](?:paying|paid)) ?){0,3}(?:tech|technology)?$/i,
+    /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?|(?:high|highest|best|top|good|well)[- ](?:paying|paid))(?: |$)){0,3}(?:tech|technology)?$/i,
     'jobs',
   ],
 ];
@@ -303,6 +303,7 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
     .trim()
     .split(/\s+/)
     .join(' ')
+    .replace(SAID, '')
     // "Near US" is the country, unless the whole line is in capitals.
     .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
       /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
