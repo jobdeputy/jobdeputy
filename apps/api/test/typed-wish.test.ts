@@ -848,10 +848,37 @@ describe('a place first (#950)', () => {
     ['in NYC or NJ data analyst', 'data analyst', 'New York or NJ'],
     ['seattle software engineer level 2', 'software engineer 2', 'Seattle'],
     ['boston or seattle software engineer', 'software engineer', 'Boston or Seattle'],
+    // #1116
+    ['dallas .net developer', '.net developer', 'Dallas'],
+    ['seattle c++ developer', 'c++ developer', 'Seattle'],
+    ['Seattle AI/ML engineer', 'AI/ML engineer', 'Seattle'],
+    ['austin senior c# developer', 'senior c# developer', 'Austin'],
+    ['nyc sql developer jobs', 'sql developer jobs', 'New York'],
+    ['seattle service desk analyst', 'service desk analyst', 'Seattle'],
+    ['seattle sdet', 'sdet', 'Seattle'],
+    ['dc sales engineer', 'sales engineer', 'DC'],
+    ['nc forward deployed engineer', 'forward deployed engineer', 'NC'],
+    ['atlanta release manager', 'release manager', 'Atlanta'],
+    ['dallas .net jobs', '.net jobs', 'Dallas'],
+    ['seattle c++ jobs', 'c++ jobs', 'Seattle'],
+    ['seattle director of engineering', 'director of engineering', 'Seattle'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);
     expect(wish.call).toMatchObject({ query, country: 'US' });
     expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads a place before a list of tools (#1116)', () => {
+    for (const [first, last] of [
+      ['seattle react or angular developer', 'react or angular developer seattle'],
+      ['dallas java or c# developer', 'java or c# developer dallas'],
+      ['dallas .net or java jobs', '.net or java jobs dallas'],
+    ] as const) {
+      expect(readWish(first, ['US']).understood, first).toMatchObject({
+        place: first.startsWith('seattle') ? 'Seattle' : 'Dallas',
+      });
+      expect(readWish(first, ['US']), first).toEqual(readWish(last, ['US']));
+    }
   });
 
   it('keeps "Dallas/Fort Worth" one place, with the cities around it', () => {
@@ -878,6 +905,17 @@ describe('a place first (#950)', () => {
   it.each([
     'new york times software engineer',
     'boston scientific software engineer',
+    'boston scientific .net developer',
+    'texas instruments sales engineer',
+    'mobile sales engineer',
+    'boston build jobs',
+    // A data center's, numerical control's and veterans'.
+    'dc build technician',
+    'nc build technician',
+    'va performance analyst',
+    'dc gpu technician',
+    'dc data or build technician',
+    'ga release manager',
     'texas instruments software engineer',
     'washington post data engineer',
     'phoenix developer',

@@ -785,6 +785,33 @@ const AROUND_JOB = new RegExp(
   `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|(?:level )?(?:[1-5]|i{1,3}|iv|v)))?(?: ${JOBS})?$`,
   'gi',
 );
+/** #1116: languages, tools and kinds of work that a place may stand before as well: "Dallas .NET developer". */
+const TOOL =
+  '(?:asp)?\\.net(?: core)?|c#|c\\+\\+|php|ruby(?: on rails)?|rails|rust|scala|kotlin|swift|flutter|react native|node(?:[ .]?js)?|next(?:[ .]?js)?|vue(?:[ .]?js)?|angular|typescript|django|laravel|spring boot|sql|etl|tableau|power bi|snowflake|databricks|kafka|spark|hadoop|airflow|docker|kubernetes|terraform|ansible|linux|gen ?ai|ai ?/ ?ml|llm|iam|unity|gpu|kernel|compiler|hpc';
+/** Not alone: a "build" or "sales" what. */
+const KIND = 'applied|founding|forward[ -]deployed|sales|release|build|performance';
+const TOOL_JOB = new RegExp(
+  `^(?:(?:(?:${TOOL}|${KIND}|${FIELD}) )+(?:${WHO})s?|sdets?|(?:director|head) of engineering)$`,
+  'i',
+);
+const TOOL_ALONE = new RegExp(`^(?:${TOOL}|${FIELD})(?: (?:${TOOL}|${FIELD}))*$`, 'i');
+const TOOL_JOBS = new RegExp(`^(?:(?:${TOOL}|${FIELD}) )+${JOBS}$`, 'i');
+/** "DC build technician" is a data center's, and "GA release manager" general availability's. */
+const isOtherWork = (code: string, plain: string): boolean =>
+  (OTHER_CODE.test(code) && /\b(?:build|release|performance|technicians?)\b/i.test(plain)) ||
+  (/^ga$/i.test(code) && /\brelease\b/i.test(plain));
+/** "React or Angular developer", ".NET / C# jobs". */
+function isToolJob(plain: string, rest: string): boolean {
+  if (TOOL_JOB.test(plain) || TOOL_JOBS.test(rest)) return true;
+  const parts = plain.split(/ or | \/ /i);
+  const last = parts.pop() ?? '';
+  if (parts.length === 0 || parts.length > 4) return false;
+  const isJob = (part: string) => oneJob(part) !== undefined || TOOL_JOB.test(part);
+  return (
+    (isJob(last) || TOOL_JOBS.test(rest.split(/ or | \/ /i).at(-1) ?? '')) &&
+    parts.every((part) => isJob(part) || TOOL_ALONE.test(part))
+  );
+}
 /**
  * #950: the place a line starts with, or the places: "Seattle software engineer", "NYC jobs". What
  * follows is a job we know, or no more than "jobs": "Boston Scientific software engineer" names an
@@ -805,7 +832,8 @@ function leadingPlace(
     const job = eitherLevel(rest)?.rest ?? rest;
     const plain = job.replace(AROUND_JOB, '');
     const isJob =
-      ONE_JOB.test(plain) ||
+      oneJob(plain) !== undefined ||
+      (isToolJob(plain, rest) && !isOtherWork(typed, plain)) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
