@@ -856,11 +856,26 @@ describe('a place first (#950)', () => {
     ['nyc sql developer jobs', 'sql developer jobs', 'New York'],
     ['seattle service desk analyst', 'service desk analyst', 'Seattle'],
     ['seattle sdet', 'sdet', 'Seattle'],
+    ['dallas .net jobs', '.net jobs', 'Dallas'],
+    ['seattle c++ jobs', 'c++ jobs', 'Seattle'],
     ['seattle director of engineering', 'director of engineering', 'Seattle'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);
     expect(wish.call).toMatchObject({ query, country: 'US' });
     expect(wish.understood).toEqual({ place });
+  });
+
+  it('reads a place before a list of tools (#1116)', () => {
+    for (const [first, last] of [
+      ['seattle react or angular developer', 'react or angular developer seattle'],
+      ['dallas java or c# developer', 'java or c# developer dallas'],
+      ['dallas .net or java jobs', '.net or java jobs dallas'],
+    ] as const) {
+      expect(readWish(first, ['US']).understood, first).toMatchObject({
+        place: first.startsWith('seattle') ? 'Seattle' : 'Dallas',
+      });
+      expect(readWish(first, ['US']), first).toEqual(readWish(last, ['US']));
+    }
   });
 
   it('keeps "Dallas/Fort Worth" one place, with the cities around it', () => {
@@ -890,6 +905,7 @@ describe('a place first (#950)', () => {
     'boston scientific .net developer',
     'texas instruments sales engineer',
     'mobile sales engineer',
+    'boston build jobs',
     'texas instruments software engineer',
     'washington post data engineer',
     'phoenix developer',

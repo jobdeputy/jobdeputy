@@ -787,11 +787,27 @@ const AROUND_JOB = new RegExp(
 );
 /** #1116: languages, tools and kinds of work that a place may stand before as well: "Dallas .NET developer". */
 const TOOL =
-  '(?:asp)?\\.net(?: core)?|c#|c\\+\\+|php|ruby(?: on rails)?|rails|rust|scala|kotlin|swift|flutter|react native|node(?:[ .]?js)?|next(?:[ .]?js)?|vue(?:[ .]?js)?|angular|typescript|django|laravel|spring boot|sql|etl|tableau|power bi|snowflake|databricks|kafka|spark|hadoop|airflow|docker|kubernetes|terraform|ansible|linux|gen ?ai|ai ?/ ?ml|llm|iam|unity|gpu|kernel|compiler|hpc|applied|founding|forward[ -]deployed|sales|release|build|performance';
+  '(?:asp)?\\.net(?: core)?|c#|c\\+\\+|php|ruby(?: on rails)?|rails|rust|scala|kotlin|swift|flutter|react native|node(?:[ .]?js)?|next(?:[ .]?js)?|vue(?:[ .]?js)?|angular|typescript|django|laravel|spring boot|sql|etl|tableau|power bi|snowflake|databricks|kafka|spark|hadoop|airflow|docker|kubernetes|terraform|ansible|linux|gen ?ai|ai ?/ ?ml|llm|iam|unity|gpu|kernel|compiler|hpc';
+/** Not alone: a "build" or "sales" what. */
+const KIND = 'applied|founding|forward[ -]deployed|sales|release|build|performance';
 const TOOL_JOB = new RegExp(
-  `^(?:(?:(?:${TOOL}|${FIELD}) )+(?:${WHO})s?|sdets?|(?:director|head) of engineering)$`,
+  `^(?:(?:(?:${TOOL}|${KIND}|${FIELD}) )+(?:${WHO})s?|sdets?|(?:director|head) of engineering)$`,
   'i',
 );
+const TOOL_ALONE = new RegExp(`^(?:${TOOL}|${FIELD})(?: (?:${TOOL}|${FIELD}))*$`, 'i');
+const TOOL_JOBS = new RegExp(`^(?:(?:${TOOL}|${FIELD}) )+${JOBS}$`, 'i');
+/** "React or Angular developer", ".NET / C# jobs". */
+function isToolJob(plain: string, rest: string): boolean {
+  if (TOOL_JOB.test(plain) || TOOL_JOBS.test(rest)) return true;
+  const parts = plain.split(/ or | \/ /i);
+  const last = parts.pop() ?? '';
+  if (parts.length === 0 || parts.length > 4) return false;
+  const isJob = (part: string) => oneJob(part) !== undefined || TOOL_JOB.test(part);
+  return (
+    (isJob(last) || TOOL_JOBS.test(rest.split(/ or | \/ /i).at(-1) ?? '')) &&
+    parts.every((part) => isJob(part) || TOOL_ALONE.test(part))
+  );
+}
 /**
  * #950: the place a line starts with, or the places: "Seattle software engineer", "NYC jobs". What
  * follows is a job we know, or no more than "jobs": "Boston Scientific software engineer" names an
@@ -813,7 +829,7 @@ function leadingPlace(
     const plain = job.replace(AROUND_JOB, '');
     const isJob =
       oneJob(plain) !== undefined ||
-      TOOL_JOB.test(plain) ||
+      isToolJob(plain, rest) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
