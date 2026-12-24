@@ -54,7 +54,14 @@ const WHOLE_LINE: readonly (readonly [RegExp, string])[] = [
   [/^go$/i, 'golang'],
   [/^node$/i, 'nodejs'],
   [/^spark$/i, 'apache spark'],
+  // #1058
+  [/^rails$/i, 'ruby on rails'],
 ];
+/** Not "payment rails engineer". */
+const RAILS =
+  /(?<!\bruby on )(?<!\b(?:bank|banking|payments?|card|money|crypto|guard|hand) )\brails(?= (?:developer|engineer|programmer)s?\b)/i;
+/** The catalog lists no C by itself: "C/C++", "C or C++". */
+const C_OR_CPP = /(?<![\p{L}\p{N}+#.-])(?<!objective )c ?(?:\/|,|&|and|or) ?c\+\+/giu;
 const LLM = /^(?:llms?|large language models?)$/i;
 /** "Data engineer spark", "Spark developer". Not "delivery driver spark", nor "Apache Spark", one as it is. */
 const SPARK =
@@ -65,7 +72,8 @@ const NODE = /\bnode\b(?![ .]?js)/i;
  * #909: the skills a search names, as the catalog's jobs list them, and its other words: "senior
  * python developer" is Python and "senior developer". Undefined when it names none.
  */
-export function askedSkills(query: string): { skills: string[]; rest: string } | undefined {
+export function askedSkills(typed: string): { skills: string[]; rest: string } | undefined {
+  const query = typed.replace(C_OR_CPP, 'c++');
   // One of two is not both: "PHP or Python developer".
   if (/\bor\b/i.test(query)) return undefined;
   // After "at" comes an employer, whatever else its name is: "engineer at Databricks".
@@ -81,6 +89,7 @@ export function askedSkills(query: string): { skills: string[]; rest: string } |
   // "Go" is a skill only before who writes it: descriptions, and people, use the word too.
   let rest = (WHOLE_LINE.find(([word]) => word.test(line))?.[1] ?? work)
     .replace(SPARK, 'apache spark')
+    .replace(RAILS, 'ruby on rails')
     .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
     .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js')
