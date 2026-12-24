@@ -762,6 +762,53 @@ describe('a place first (#950)', () => {
   });
 });
 
+describe('a place before who does the job (#1053)', () => {
+  const read = (line: string, home = ['US']) => readWish(line, home).call;
+
+  it.each([
+    ['seattle engineer', 'engineer', 'Seattle'],
+    ['new york city developers', 'developers', 'new york city'],
+    ['seattle senior engineer', 'senior engineer', 'Seattle'],
+    ['ny analyst', 'analyst', 'NY'],
+    ['austin designer jobs', 'designer jobs', 'Austin'],
+  ])('reads "%s"', (line, query, place) => {
+    expect(read(line)).toMatchObject({
+      query,
+      country: 'US',
+      place: expect.arrayContaining([place]),
+    });
+  });
+
+  it('reads the country so, and what is said before it', () => {
+    expect(read('usa developer')).toMatchObject({ query: 'developer', country: 'US' });
+    expect(read('us engineer')).toMatchObject({ query: 'engineer', country: 'US' });
+    expect(read('remote usa developer')).toMatchObject({
+      query: 'developer',
+      remote: true,
+      country: 'US',
+    });
+    expect(read('india developer', ['IN'])).toMatchObject({ query: 'developer', country: 'IN' });
+    expect(read('bangalore engineer', ['IN'])).toMatchObject({ query: 'engineer', country: 'IN' });
+    expect(read('london developer', ['GB'])).toMatchObject({ query: 'developer', country: 'GB' });
+  });
+
+  it.each([
+    'nc programmer',
+    'dc manager',
+    'va analyst',
+    'mobile engineer',
+    'commerce developer',
+    'enterprise engineer',
+    'boston scientific engineer',
+    'texas instruments engineer',
+    'georgia tech engineer',
+    'us bank developer',
+    'it manager',
+  ])('leaves "%s" as typed', (line) => {
+    expect(read(line)).toEqual({ query: line });
+  });
+});
+
 describe('tech jobs are any jobs (#997)', () => {
   it.each([
     ['remote tech jobs', { remote: true }],
