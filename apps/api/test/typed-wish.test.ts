@@ -848,6 +848,15 @@ describe('a place first (#950)', () => {
     ['in NYC or NJ data analyst', 'data analyst', 'New York or NJ'],
     ['seattle software engineer level 2', 'software engineer 2', 'Seattle'],
     ['boston or seattle software engineer', 'software engineer', 'Boston or Seattle'],
+    // #1116
+    ['dallas .net developer', '.net developer', 'Dallas'],
+    ['seattle c++ developer', 'c++ developer', 'Seattle'],
+    ['Seattle AI/ML engineer', 'AI/ML engineer', 'Seattle'],
+    ['austin senior c# developer', 'senior c# developer', 'Austin'],
+    ['nyc sql developer jobs', 'sql developer jobs', 'New York'],
+    ['seattle service desk analyst', 'service desk analyst', 'Seattle'],
+    ['seattle sdet', 'sdet', 'Seattle'],
+    ['seattle director of engineering', 'director of engineering', 'Seattle'],
   ])('reads "%s"', (typed, query, place) => {
     const wish = readWish(typed, ['US']);
     expect(wish.call).toMatchObject({ query, country: 'US' });
@@ -878,6 +887,9 @@ describe('a place first (#950)', () => {
   it.each([
     'new york times software engineer',
     'boston scientific software engineer',
+    'boston scientific .net developer',
+    'texas instruments sales engineer',
+    'mobile sales engineer',
     'texas instruments software engineer',
     'washington post data engineer',
     'phoenix developer',

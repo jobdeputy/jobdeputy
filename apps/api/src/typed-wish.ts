@@ -785,6 +785,13 @@ const AROUND_JOB = new RegExp(
   `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|(?:level )?(?:[1-5]|i{1,3}|iv|v)))?(?: ${JOBS})?$`,
   'gi',
 );
+/** #1116: languages, tools and kinds of work that a place may stand before as well: "Dallas .NET developer". */
+const TOOL =
+  '(?:asp)?\\.net(?: core)?|c#|c\\+\\+|php|ruby(?: on rails)?|rails|rust|scala|kotlin|swift|flutter|react native|node(?:[ .]?js)?|next(?:[ .]?js)?|vue(?:[ .]?js)?|angular|typescript|django|laravel|spring boot|sql|etl|tableau|power bi|snowflake|databricks|kafka|spark|hadoop|airflow|docker|kubernetes|terraform|ansible|linux|gen ?ai|ai ?/ ?ml|llm|iam|unity|gpu|kernel|compiler|hpc|applied|founding|forward[ -]deployed|sales|release|build|performance';
+const TOOL_JOB = new RegExp(
+  `^(?:(?:(?:${TOOL}|${FIELD}) )+(?:${WHO})s?|sdets?|(?:director|head) of engineering)$`,
+  'i',
+);
 /**
  * #950: the place a line starts with, or the places: "Seattle software engineer", "NYC jobs". What
  * follows is a job we know, or no more than "jobs": "Boston Scientific software engineer" names an
@@ -805,7 +812,8 @@ function leadingPlace(
     const job = eitherLevel(rest)?.rest ?? rest;
     const plain = job.replace(AROUND_JOB, '');
     const isJob =
-      ONE_JOB.test(plain) ||
+      oneJob(plain) !== undefined ||
+      TOOL_JOB.test(plain) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
