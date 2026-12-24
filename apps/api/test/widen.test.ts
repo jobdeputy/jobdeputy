@@ -301,6 +301,9 @@ describe('who asks, and of what employer (#999)', () => {
     'software engineer with equity',
     'software engineer equity',
     'software engineer unlimited pto',
+    'software engineer with equity and good benefits',
+    'software engineer at a faang or fortune 500 company',
+    'software engineer faang/big tech',
   ])('%s is software engineer', (typed) => expect(widened(typed)).toBe('software engineer'));
 
   it('leaves "paid" out after an internship too', () =>
@@ -311,6 +314,11 @@ describe('who asks, and of what employer (#999)', () => {
     'benefits analyst',
     'equity research analyst',
     'analyst private equity',
+    'compensation and benefits analyst',
+    'diversity and equity manager',
+    'data analyst home equity',
+    'data analyst for veterans affairs',
+    "product manager for women's health",
     'software engineer 4 day week',
     'software engineer no weekends',
     'fortune teller',

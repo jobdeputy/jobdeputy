@@ -52,6 +52,23 @@ const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
     '$2 $1',
   ],
 ];
+/** #999: the kind of employer, one or more: "at a FAANG or Fortune 500 company". */
+const KIND_OF_EMPLOYER =
+  '(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies))\\b';
+const KINDS_OF_EMPLOYER = new RegExp(
+  `,? ?\\b(?:(?:at|in|for)(?: an?| the)? )?${KIND_OF_EMPLOYER}(?:(?:,? (?:or|and) | ?[/,] ?)(?:an? )?${KIND_OF_EMPLOYER}){0,3}`,
+  'gi',
+);
+/**
+ * #999: what it pays beside the salary, said last after who does the job. "Compensation and
+ * benefits analyst" and "home equity" are the work itself.
+ */
+const BENEFIT =
+  '(?:(?:(?:good|great|best|full) )?benefits|unlimited (?:pto|vacation)|equity|stock options)';
+const BENEFITS = new RegExp(
+  `(?<=\\b(?:engineer|developer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|jobs?|roles?|remote|intern|internship)s?),? (?:with )?${BENEFIT}(?:(?:,? and |, ?| )${BENEFIT}){0,2}\\s*$`,
+  'gi',
+);
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -74,11 +91,9 @@ const UNLISTED = [
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
   // #999: who is asking. Not the work of a "veteran affairs analyst".
-  /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b/gi,
-  // The kind of employer, as "startup" above.
-  /,? ?\b(?:(?:at|in|for)(?: an?| the)? )?(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|(?:top|best)(?: tech)?(?= compan)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies))\b/gi,
-  // What it pays beside the salary, not a "benefits analyst" or "equity research".
-  /,? ?\b(?:with )?(?:(?:good|great|best|full) benefits|unlimited (?:pto|vacation)|(?:with |and )(?:equity|stock options|benefits)|(?<!\b(?:private|of|pay|brand|health|and) )equity(?=\s*$))\b/gi,
+  /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b(?!['’]| (?:affairs|health\w*|services?|benefits)\b)/gi,
+  KINDS_OF_EMPLOYER,
+  BENEFITS,
   /(?<=\bintern(?:s|ships?)?),? paid\b/gi,
   UNSAID_OF_INTERNSHIPS,
 ];
