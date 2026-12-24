@@ -150,7 +150,7 @@ CloudFormation allows 500 resources in a stack, so `infra/test/resource-budget.t
 - **Lambdas behind an API** go through `lambdaIntegration` (`infra/lib/constructs/api-integration.ts`): one permission for each API and Lambda, not one for every route.
 - **Queue policies:** each queue has its own policy that only refuses plain HTTP. One policy can cover them all (17 fewer in prod, 19 in dev). When changing it, check that deleting an old policy doesn't clear the new one: a queue holds only one.
 - **Role policies:** most functions have a role and a separate policy. Written into the role, that is about 29 fewer in prod and 33 in dev, but it changes every role.
-- **A stack of its own** for a feature that holds no data of its own. Moving a table to another stack is a migration, not a clean-up.
+- **A stack of its own** for a feature that holds no data of its own. A nested stack is the simplest: it counts as one resource, and deploys and goes with the cell's stack, on PR stacks too. The in-app chat is one (`infra/lib/constructs/chat.ts`, #857). Moving a table to another stack is a migration, not a clean-up.
 
 ## Running
 

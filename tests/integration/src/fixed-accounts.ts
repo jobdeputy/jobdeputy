@@ -165,10 +165,11 @@ export async function signInFixed(
   return (await signInTokens(outputs, role, cognito, tries, lane)).accessToken;
 }
 
-async function signInTokens(
+/** The same, with the ID token too (which the API must refuse). */
+export async function signInTokens(
   outputs: Record<string, string>,
   role: FixedTestRole,
-  cognito: Pick<CognitoIdentityProviderClient, 'send'>,
+  cognito: Pick<CognitoIdentityProviderClient, 'send'> = cognitoClient(),
   tries = SIGN_IN_TRIES,
   lane = testLane(),
 ): Promise<{ accessToken: string; idToken: string }> {

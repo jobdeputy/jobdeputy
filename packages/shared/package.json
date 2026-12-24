@@ -12,6 +12,7 @@
     "./auto-apply": "./src/auto-apply.ts",
     "./auth": "./src/auth.ts",
     "./bridges": "./src/bridges.ts",
+    "./chat": "./src/chat.ts",
     "./catalog-job": "./src/catalog-job.ts",
     "./workday-employers": "./src/workday-employers.ts",
     "./employer-sites": "./src/employer-sites.ts",

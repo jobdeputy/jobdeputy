@@ -9,6 +9,7 @@ export * from './brought-job.js';
 export * from './catalog-job.js';
 export * from './catalog-monitoring.js';
 export * from './catalog-switches.js';
+export * from './chat.js';
 export * from './company-rank.js';
 export * from './cover-letter.js';
 export * from './crawl.js';

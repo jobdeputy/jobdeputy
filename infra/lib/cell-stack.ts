@@ -16,6 +16,7 @@ import {
   VOLUNTARY_KMS_PURPOSE,
 } from '@jobdeputy/shared';
 import { ADMIN_INVITES_PATH } from '@jobdeputy/shared/admin';
+import { CHAT_BASE_PATH, CHAT_MESSAGES_PATH } from '@jobdeputy/shared/chat';
 import {
   EXTENSION_API_ROUTES,
   EXTENSION_DEV_IDS,
@@ -42,6 +43,7 @@ import {
 } from 'aws-cdk-lib';
 import {
   ApiMapping,
+  CfnApiMapping,
   CfnRoute,
   type CfnStage,
   CorsHttpMethod,
@@ -81,7 +83,7 @@ import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { CELLS, type CellId } from '../config/cells.js';
-import type { StageName } from '../config/stages.js';
+import { STAGES, type StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
 import { lambdaIntegration } from './constructs/api-integration.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
@@ -90,6 +92,7 @@ import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
 import { CatalogPublisher } from './constructs/catalog-publisher.js';
 import { CatalogRepair } from './constructs/catalog-repair.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
+import { Chat } from './constructs/chat.js';
 import { DailyPicks, picksEmailKeyParameter } from './constructs/daily-picks.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
@@ -1631,6 +1634,24 @@ export class CellStack extends Stack {
       autoDeploy: true,
       throttle: { rateLimit: stageThrottle.rate, burstLimit: stageThrottle.burst },
     });
+    // #857 (0036): the in-app chat, where the stage has it on (none of it exists elsewhere). A stack
+    // with no site of its own answers a web app on Vite's dev server.
+    const chatOrigin = props.siteOrigin ?? (isProd ? undefined : LOCAL_WEB_ORIGIN);
+    const chat =
+      STAGES[props.stage].chat && chatOrigin
+        ? new Chat(this, 'Chat', {
+            namePrefix: id,
+            removalPolicy,
+            userPool: auth.userPool,
+            clients: [auth.webClient, ...(auth.testsClient ? [auth.testsClient] : [])],
+            ...(auth.monitor ? { monitorClient: auth.monitor.client } : {}),
+            origin: chatOrigin,
+            usageTable,
+            usersTable,
+            limits: crawlLimits,
+          })
+        : undefined;
+    let chatUrl = chat?.url;
     // #359: on a shared stack with a site, the API answers at api.<site>, a regional custom
     // domain (free, as its ACM certificate), mapped to the one stage. The execute-api address
     // still answers, but nothing hands it out. Personal and PR stacks keep the execute-api
@@ -1663,6 +1684,17 @@ export class CellStack extends Stack {
       apiEndpoint = `https://${props.apiDomain.name}`;
       // With a trailing slash (paths are joined onto it).
       apiUrl = `${apiEndpoint}/`;
+      // #857: the chat's API under the same address. The longest matching path wins, so everything
+      // under /chat goes there and all else to the HTTP API.
+      if (chat) {
+        new CfnApiMapping(this, 'ChatDomainMapping', {
+          apiId: chat.api.restApiId,
+          domainName: domain.name,
+          stage: chat.api.deploymentStage.stageName,
+          apiMappingKey: CHAT_BASE_PATH,
+        });
+        chatUrl = `${apiEndpoint}${CHAT_MESSAGES_PATH}`;
+      }
     }
     // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
     // and what the web app's Connect page shows, from one value so they never differ (Cognito
@@ -1697,6 +1729,8 @@ export class CellStack extends Stack {
           // #54 PR D: the extensions the web app may hand a job to (Auto apply): the ones this
           // cell trusts, and only where it has the extension's sign-in.
           ...(auth.extension ? { extensionIds: [...trustedExtensionIds] } : {}),
+          // #857: where the web app sends a chat message; absent where the chat is off.
+          ...(chatUrl ? { chat: { url: chatUrl } } : {}),
           // #122: the Connect page's two values for an assistant: the MCP server and its public
           // OAuth client (PKCE, no secret), where the cell has one.
           ...(auth.mcpClient
@@ -2457,6 +2491,11 @@ export class CellStack extends Stack {
     // With a trailing slash (the integration tests join paths onto it); the web app's apiUrl is
     // the endpoint without one (its paths start with a slash).
     new CfnOutput(this, 'ApiUrl', { value: apiUrl });
+    // #857, for the tests: the chat's address, and the origin it answers in a browser.
+    if (chatUrl && chatOrigin) {
+      new CfnOutput(this, 'ChatUrl', { value: chatUrl });
+      new CfnOutput(this, 'ChatOrigin', { value: chatOrigin });
+    }
     new CfnOutput(this, 'UserPoolId', { value: auth.userPool.userPoolId });
     new CfnOutput(this, 'DocumentsBucketName', { value: documents.bucket.bucketName });
     // #369: for the catalog's workers and tests to come.
