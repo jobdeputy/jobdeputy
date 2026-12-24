@@ -630,7 +630,7 @@ const TIER = (() => {
   // "LI" is Long Island.
   const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:levels?|tiers?)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
-    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
+    '(?! (?:cit(?:y|ies)|towns?)\\b|\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
   const count =
     '(?!:|-\\d|/\\d\\d| to \\d|[ -]?(?:am|pm|on-?site|openings?|weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
@@ -654,14 +654,14 @@ const NO_SUPPORT_FIELD = new Set(
   [
     'sr snr jr jnr all my our some any good urgent urgently hiring immediate bilingual and or',
     'day days night nights evening evenings morning weekend weekends weekday weekdays overnight',
-    'graveyard swing rotating rotational shift shifts first second third 1st 2nd 3rd 24 7 24x7 365',
+    'graveyard swing rotating rotational shift shifts first second third 1st 2nd 3rd 24 7 24x7',
     'job jobs role roles position positions work opening openings vacancy vacancies career careers',
     'on site office person home based local nearby new best top paid paying high well experience now asap please',
   ].flatMap((words) => words.split(' ')),
 );
 /** Support with nothing that says of what: "support executive" and "support for SAP" say it. */
-function isAnySupport(work: string): boolean {
-  const [before = '', after] = work.toLowerCase().split(/\bsupport\b(.*)/s, 2);
+function isAny(kind: 'support' | 'soc', work: string): boolean {
+  const [before = '', after] = work.toLowerCase().split(new RegExp(`\\b${kind}\\b(.*)`, 's'), 2);
   // "Office support" is a kind of work; "in office support" says where.
   if (after === undefined || /(?<!\b(?:in|from)[ -])\b(?:office|home|career)s? $/.test(before))
     return false;
@@ -670,7 +670,11 @@ function isAnySupport(work: string): boolean {
     .split(/[^a-z0-9]+/)
     .every(
       (word) =>
-        !word || NO_SUPPORT_FIELD.has(word) || LINKS.has(word) || CATALOG_NO_FIELD.has(word),
+        !word ||
+        NO_SUPPORT_FIELD.has(word) ||
+        (kind === 'soc' && /^(?:cyber|cybersecurity|security|clearance|cleared)$/.test(word)) ||
+        LINKS.has(word) ||
+        CATALOG_NO_FIELD.has(word),
     );
 }
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
@@ -694,6 +698,7 @@ const TWO_JOBS =
  */
 export function withoutTier(typed: string, home: readonly string[] = []): string | undefined {
   const line = typed
+    .replace(/ [-–] (?=\d{1,2}[ -]?(?:month|week|year)s?[ -]contract)/gi, ', ')
     .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
     .replace(/\band ?\/ ?or\b/gi, 'or')
     // "Tier 1, 2 or 3 years experience" is one tier. No job lists the years.
@@ -705,6 +710,13 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .trim();
   if (line.search(TIER) < 0 || SOME_VISA.test(line)) return undefined;
+  // Not the jobs that were ruled out.
+  if (
+    /\b(?:no|not|non|except|excluding|without|never)[ -](?:a |an |any |in )?$/i.test(
+      line.slice(0, line.search(TIER)),
+    )
+  )
+    return undefined;
   if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const marked = line
     .replace(TIER, ' \n ')
@@ -758,9 +770,9 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
     .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
-  const named = /^soc(?: (?:night|day|evening|weekend) shifts?)?(?: at .+)?$/i.test(work)
+  const named = isAny('soc', work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
-    : isAnySupport(work) && !TWO_JOBS.test(work)
+    : isAny('support', work) && !TWO_JOBS.test(work)
       ? job.replace(/\bsupport\b/i, 'IT support').replace(/\ba (?=IT support)/i, 'an ')
       : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
         ? job
