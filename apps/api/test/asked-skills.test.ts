@@ -13,6 +13,9 @@ describe('askedSkills (#909)', () => {
     ['node.js developer', ['Node.js'], 'developer'],
     ['scikit-learn', ['scikit-learn'], ''],
     ['go developer', ['Go'], 'developer'],
+    // #1059
+    ['flutter developer', ['Flutter'], 'developer'],
+    ['flutter and dart engineer', ['Flutter'], 'engineer'],
     // #1058
     ['rails developer', ['Ruby'], 'developer'],
     ['senior rails engineer', ['Ruby'], 'senior engineer'],
