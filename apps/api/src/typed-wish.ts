@@ -20,7 +20,7 @@ import type { SearchCall } from './saved-search.js';
 /** What was read out of the words, as the answer names it. */
 export interface Understood {
   remote?: true;
-  workplace?: 'hybrid' | 'onsite';
+  workplace?: 'hybrid' | 'onsite' | 'remote_or_hybrid';
   employmentType?: 'full_time' | 'part_time' | 'contract';
   level?: 'junior' | 'mid' | 'senior';
   sponsor?: 'sponsors';
@@ -45,6 +45,12 @@ const HYBRID = new RegExp(
 );
 const ONSITE =
   /(?<!\b(?:not|no|non)[ -](?:fully[ -])?)\b(?:fully[ -]|100% )?(?:on[ -]?site|in-(?:office|person)|(?<=^|% |\bfully )in (?:office|person)|in (?:office|person)(?=$|,| [-–|]| (?:in|near) ))\b(?![ -](?:support|managers?|coordinators?|services?)\b)/i;
+/** #1014: "remote or hybrid", "hybrid/remote": both are wanted. Not "remote or hybrid cloud". */
+const REMOTE_OR_HYBRID = ((either: string) =>
+  new RegExp(
+    `${REMOTE.source}${either}${HYBRID.source}|${HYBRID.source}${either}${REMOTE.source}`,
+    'i',
+  ))(' ?(?:[/&]|\\b(?:and/or|or|and)\\b) ?');
 /** Not "Part-Time MBA Program Manager". */
 const hours = (part: 'full' | 'part') =>
   new RegExp(
@@ -680,8 +686,11 @@ export function readWish(
     understood.sponsor = 'sponsors';
   // Every such word is taken out, or it would have to be in a title. Of two, the last here is
   // meant: "hybrid remote" and "hybrid, onsite" are hybrid.
+  // Not of three: "onsite, hybrid or remote" leaves nothing out.
+  const isEither = !ONSITE.test(rest) && take(REMOTE_OR_HYBRID);
   if (take(ONSITE)) understood.workplace = 'onsite';
   if (take(HYBRID)) understood.workplace = 'hybrid';
+  if (isEither) understood.workplace = 'remote_or_hybrid';
   if (take(REMOTE) && !understood.workplace) understood.remote = true;
   if (take(MID)) understood.level = 'mid';
   if (take(JUNIOR)) understood.level = 'junior';

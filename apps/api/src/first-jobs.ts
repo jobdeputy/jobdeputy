@@ -271,7 +271,10 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
             needsSponsorshipIn,
           );
           if (!search) return NO_JOBS;
-          const found = await deps.search(call.remote && call.place ? openFrom(search) : search);
+          const isEither = call.workplace === 'remote_or_hybrid';
+          const open = call.place && (call.remote || isEither) ? openFrom(search) : search;
+          // #1014: a hybrid job is one in the place itself, so the place stays asked for.
+          const found = await deps.search(isEither ? { ...open, place: search.place } : open);
           return {
             ...(understood ? { understood } : {}),
             ...(savedFilters ? { savedFilters } : {}),
