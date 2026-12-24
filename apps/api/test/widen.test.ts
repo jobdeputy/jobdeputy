@@ -287,6 +287,60 @@ describe('in the industry (#992)', () => {
   });
 });
 
+describe('who asks, and of what employer (#999)', () => {
+  it.each([
+    'software engineer for veterans',
+    'veteran friendly software engineer',
+    'women in tech software engineer',
+    'faang software engineer',
+    'software engineer at a big tech company',
+    'software engineer fortune 500',
+    'software engineer at top tech companies',
+    'yc startup software engineer',
+    'software engineer good benefits',
+    'software engineer with equity',
+    'software engineer equity',
+    'software engineer unlimited pto',
+    'software engineer with equity and good benefits',
+    'software engineer at a faang or fortune 500 company',
+    'software engineer faang/big tech',
+    'software engineer at a startup or big tech company',
+    'software engineer at faang or startup',
+  ])('%s is software engineer', (typed) => expect(widened(typed)).toBe('software engineer'));
+
+  it.each([
+    'software engineer in Seattle with good benefits',
+    'software engineer with equity in Seattle',
+  ])('%s keeps its place', (typed) => expect(widened(typed)).toBe('software engineer in Seattle'));
+
+  it.each([
+    ['data internship paid summer 2027', 'data internship summer 2027'],
+    ['data internship paid or unpaid', 'data internship'],
+    ['software engineer with equity remote', 'software engineer remote'],
+    ['software engineer faang good benefits', 'software engineer'],
+    ['software engineer 5 years experience good benefits', 'software engineer'],
+    ['data internship at a startup paid', 'data internship'],
+    ['software engineer good benefits remote', 'software engineer remote'],
+    ['software engineer with good benefits Seattle', 'software engineer Seattle'],
+  ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));
+
+  it.each([
+    'veteran affairs analyst',
+    'benefits analyst',
+    'equity research analyst',
+    'analyst private equity',
+    'marketing intern paid social',
+    'compensation and benefits analyst',
+    'diversity and equity manager',
+    'data analyst home equity',
+    'data analyst for veterans affairs',
+    "product manager for women's health",
+    'software engineer 4 day week',
+    'software engineer no weekends',
+    'fortune teller',
+  ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
+});
+
 describe('tech jobs alone (#997)', () => {
   it.each([
     ['tech jobs', ''],
