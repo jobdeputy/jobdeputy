@@ -7,6 +7,7 @@ import {
   test,
 } from '@playwright/test';
 import { showScreen } from './screens.ts';
+import { press, settled } from './still.ts';
 
 /** The signed-in pages' own script (lib/signed-in-code.ts). */
 const CODE = /\/assets\/signed-in-pages-[^/]+\.js$/;
@@ -68,6 +69,21 @@ async function onPublicPage(
     await page.addInitScript((entries) => {
       for (const [key, value] of entries) sessionStorage.setItem(key, value);
     }, session);
+    // Every place Try again has had, from the frame it first shows: its layout's, so the page's rise
+    // under the boot loader (a transform) is no move.
+    await page.addInitScript(() => {
+      const places: number[] = [];
+      Object.assign(window, { retryPlaces: places });
+      const look = () => {
+        const button = [...document.querySelectorAll('main button')].find(
+          (one) => one.textContent === 'Try again',
+        );
+        const top = (button as HTMLElement | undefined)?.offsetTop;
+        if (top !== undefined && top !== places.at(-1)) places.push(top);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await page.route(CODE, async (route) => {
       while (code.answer === 'held') await new Promise((done) => setTimeout(done, 50));
       if (code.answer === 'sent') return route.fallback();
@@ -99,8 +115,13 @@ async function saysItFailed(tab: Page, code: { answer: Answer }, loads: () => nu
   ).toBeVisible();
   await expect(signOut(tab)).toBeVisible();
   expect(loads()).toBe(0);
+  // It stays where it showed once the profile is read too: moved as it is pressed, the press is lost.
+  await settled(tab);
+  expect(
+    await tab.evaluate(() => (window as unknown as { retryPlaces: number[] }).retryPlaces),
+  ).toHaveLength(1);
   code.answer = 'sent';
-  await tab.getByRole('button', { name: 'Try again' }).click();
+  await press(tab.getByRole('button', { name: 'Try again' }));
   await expect(app(tab)).toBeVisible();
   expect(loads()).toBe(1);
 }
