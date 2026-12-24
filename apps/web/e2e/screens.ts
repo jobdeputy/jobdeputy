@@ -701,6 +701,28 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsDue,
   },
+  // #1021: the person's note on an application: being written, saved in its pane, on its card.
+  {
+    name: 'applications-note-edit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsNoteEdit,
+  },
+  {
+    name: 'applications-note',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsNote,
+  },
+  {
+    name: 'applications-note-card',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsNoteCard,
+  },
   // #850: one in each group: a follow-up due, one ahead, and one rejected.
   {
     name: 'applications-groups',
@@ -3061,6 +3083,34 @@ async function toApplicationsDue(page: Page) {
   await page
     .getByRole('button', { name: 'Follow up today: Senior Backend Engineer at Acme' })
     .waitFor();
+}
+
+/** #1021: the note of an open application, being written. */
+async function toApplicationsNoteEdit(page: Page) {
+  await toApplicationsJob(page);
+  const pane = page.getByRole('region', { name: 'Your note' });
+  await press(pane.getByRole('button', { name: /^Add a note/ }));
+  await pane
+    .getByLabel('What do you want to remember?')
+    .fill(
+      'Robin says two more rounds: a system design call, then the team.\n\nAsk about on-call, and when they want someone to start.',
+    );
+}
+
+/** #1021: saved, as its pane shows it. */
+async function toApplicationsNote(page: Page) {
+  await toApplicationsNoteEdit(page);
+  const pane = page.getByRole('region', { name: 'Your note' });
+  await press(pane.getByRole('button', { name: 'Save' }));
+  await pane.getByRole('button', { name: /^Edit your note/ }).waitFor();
+}
+
+/** #1021: closed again: its first line on the card. */
+export async function toApplicationsNoteCard(page: Page) {
+  await toApplicationsNote(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.getByRole('article').getByText('Note:').waitFor();
 }
 
 /** #850: three jobs applied to: one's follow-up due, one's a week ahead, one then rejected. */

@@ -15,9 +15,12 @@ const applied = (jobId: string, over: Partial<JobSummaryItem> = {}): JobSummaryI
 const savedAt = '2026-12-14T00:00:00.000Z';
 
 describe('followUpsOn (#555)', () => {
-  it('finds the applications whose day it is, without the contact', async () => {
+  it('finds the applications whose day it is, without the contact or the note', async () => {
     const items = [
-      applied('due', { followUp: { savedAt, contact: { name: 'Sam', email: 'sam@example.com' } } }),
+      applied('due', {
+        followUp: { savedAt, contact: { name: 'Sam', email: 'sam@example.com' } },
+        note: { savedAt, text: 'Two more rounds' },
+      }),
       applied('own-day', {
         appliedAt: '2026-12-01T00:00:00.000Z',
         followUp: { savedAt, on: '2026-12-20' },

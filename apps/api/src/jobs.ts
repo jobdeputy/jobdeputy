@@ -29,6 +29,7 @@ import {
 } from '@jobdeputy/db';
 import {
   adaptersOnOrNone,
+  applicationNoteBody,
   applicationsCursor,
   applicationsPageQuery,
   BROUGHT_WINDOW_DAYS,
@@ -97,6 +98,7 @@ export interface JobsDeps {
     | 'listApplied'
     | 'setSentWith'
     | 'setFollowUp'
+    | 'setNote'
     | 'removeCatalogRef'
     | 'dropMatchedApply'
   >;
@@ -136,6 +138,11 @@ export interface JobsDeps {
    * change's own transaction: an assistant's record, or an undone apply.
    */
   autoApply?: Pick<AutoApplyRepository, 'changeItem' | 'commitItem'>;
+  /**
+   * #1021: whether the stage has a note on each application (`applicationNotes` in `STAGES`).
+   * Off, one sent is refused as any body the route doesn't know, so none is ever said saved.
+   */
+  applicationNotes?: boolean;
 }
 
 /** Arguments left out from the last one given (a call without them stays as it was). */
@@ -158,6 +165,7 @@ export function defaultDeps(): JobsDeps {
     CATALOG_JOBS_TABLE_NAME,
     CATALOG_BOARDS_TABLE_NAME,
     CATALOG_SWITCHES_PARAMETER,
+    APPLICATION_NOTES,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -197,6 +205,7 @@ export function defaultDeps(): JobsDeps {
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
     autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
+    applicationNotes: APPLICATION_NOTES === 'on',
     ...(CATALOG_JOBS_TABLE_NAME
       ? {
           catalogJob: (boardKey: string, jobId: string) =>
@@ -471,12 +480,14 @@ const isBrought = (j: Pick<JobSummaryItem, 'origin'>) =>
   j.origin === 'pasted' || j.origin === 'agent';
 
 /**
- * #555: the person's follow-up and contact, for the web app only: a contact is another person's
- * details, so an assistant (an AI) and the extension never get them, and `jobSummary`, which
- * assistants read too, leaves them out.
+ * #555, #1021: the person's follow-up, contact and note, for the web app only: a contact is another
+ * person's details, and a note may say anything of anyone, so an assistant (an AI) and the
+ * extension never get them, and `jobSummary`, which assistants read too, leaves them out.
  */
-const followUpOf = (j: Pick<JobSummaryItem, 'followUp'>) =>
-  j.followUp ? { followUp: j.followUp } : {};
+const webOnlyOf = (j: Pick<JobSummaryItem, 'followUp' | 'note'>) => ({
+  ...(j.followUp ? { followUp: j.followUp } : {}),
+  ...(j.note ? { note: j.note } : {}),
+});
 
 /** One job in full. Descriptions are plain text; clients must still render them as text. */
 export function jobView(j: Job) {
@@ -489,8 +500,7 @@ export function jobView(j: Job) {
     sourceIds: [...(j.sourceIds ?? [])].sort(),
     firstCrawlId: j.firstCrawlId,
     lastCrawlId: j.lastCrawlId,
-    ...(j.notes !== undefined ? { notes: j.notes } : {}),
-    ...followUpOf(j),
+    ...webOnlyOf(j),
   };
 }
 
@@ -957,7 +967,7 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       return json(200, {
         jobs: page.items.map((j) => ({
           ...jobSummary(j),
-          ...(caller.webScope ? followUpOf(j) : {}),
+          ...(caller.webScope ? webOnlyOf(j) : {}),
         })),
         ...(page.next !== undefined ? { nextCursor: encodeCursor(page.next) } : {}),
       });
@@ -1064,19 +1074,31 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const raw = parseJsonBody(event.body, event.isBase64Encoded);
       if (raw === undefined) return problem(400, 'Invalid JSON', { requestId });
-      const body = followUpBody.safeParse(raw);
+      // #1021: a body with `note` is the note alone, on this route so it needs none of its own.
+      const isNote = deps.applicationNotes === true && Object.hasOwn(Object(raw), 'note');
+      const body = isNote ? applicationNoteBody.safeParse(raw) : followUpBody.safeParse(raw);
       if (!body.success) return validationProblem(body.error, requestId);
+      const entity = { type: 'job', id: id.data };
       let result: FollowUpResult;
       try {
-        result = await deps.repo.setFollowUp(
-          caller.userId,
-          id.data,
-          body.data,
-          // Never the contact: another person's details don't belong in the history.
-          deps.audit('job.follow_up_changed', { type: 'job', id: id.data }, 'Follow-up changed', {
-            on: body.data.on ?? 'default',
-          }),
-        );
+        result =
+          'note' in body.data
+            ? await deps.repo.setNote(
+                caller.userId,
+                id.data,
+                body.data,
+                // Never the text: only that it changed.
+                deps.audit('job.note_changed', entity, 'Note changed'),
+              )
+            : await deps.repo.setFollowUp(
+                caller.userId,
+                id.data,
+                body.data,
+                // Never the contact: another person's details don't belong in the history.
+                deps.audit('job.follow_up_changed', entity, 'Follow-up changed', {
+                  on: body.data.on ?? 'default',
+                }),
+              );
       } catch (error) {
         const busy = concurrentUpdateProblem(error, requestId);
         if (busy) return busy;
@@ -1094,7 +1116,7 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (result.kind === 'conflict') {
         return problem(409, 'Conflict', {
           detail: 'This was changed elsewhere. Reload, then try again.',
-          code: 'follow-up-changed',
+          code: isNote ? 'note-changed' : 'follow-up-changed',
           requestId,
           job: jobView(result.job),
         });

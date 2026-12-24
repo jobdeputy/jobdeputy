@@ -81,6 +81,7 @@ Rolling back to a build that has the file publishes it again.
 |---|---|---|---|
 | `chat`: the in-app chat ([flow](../flows/chat.md#the-switch), #857) | on | off | its privacy and Help wording is merged and the maintainer says yes |
 | `interviewPacket`: `get_interview_packet`, the practice interview's tool ([flow](../flows/mcp.md#a-practice-interview-157), #157) | on | off | the maintainer has approved the tool's description, its line in the instructions and its rules |
+| `applicationNotes`: a private note on each application ([flow](../flows/applications.md#applications), #1021) | on | off | the maintainer has approved the privacy policy's sentence, and it is on the policy page |
 
 ## Maintainer steps (once)
 

@@ -29,6 +29,8 @@ export interface Config {
    * prod). Absent: there is no chat, and nothing of it shows.
    */
   readonly chat?: { readonly url: string };
+  /** #1021: an application has a note, on stages with that on (not prod yet). Absent: none shows. */
+  readonly applicationNotes?: true;
 }
 
 /** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
@@ -131,6 +133,7 @@ export async function readConfig(): Promise<Config | null> {
         : {}),
       ...(mcpOf(config.mcp) ?? {}),
       ...(chatOf(config.chat) ?? {}),
+      ...(config.applicationNotes === true ? { applicationNotes: true } : {}),
     };
   }
   // The deploy writes the config whole, so anything else is not ours: the app's own page means

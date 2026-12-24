@@ -11,13 +11,14 @@ const text = copy.applicationsPage.list;
 
 /**
  * #850: one application: the job (it opens the pane), its company and when it was applied to, the
- * one next thing (`nextThing`), its stage as steps (`stage`), and what was sent (`sent`), quietly.
+ * one next thing (`nextThing`), the start of its note (#1021), its stage as steps (`stage`), and what was sent (`sent`), quietly.
  * One layout from a 320px phone to a desktop: its rows wrap.
  */
 export function ApplicationCard({
   job,
   open,
   onOpen,
+  note,
   stage,
   sent,
 }: {
@@ -26,6 +27,8 @@ export function ApplicationCard({
   open: boolean;
   /** Opens the job; at its follow-up when that is what was pressed. */
   onOpen: (at?: 'follow-up') => void;
+  /** #1021: the person's note, its start shown on one line (absent: none, or the site has none). */
+  note?: string | undefined;
   stage: ReactNode;
   sent: ReactNode;
 }) {
@@ -87,6 +90,11 @@ export function ApplicationCard({
           </Button>
         )}
       </div>
+      {note && (
+        <p className="m-0 truncate text-sm text-ink-soft">
+          <span className="font-[650]">{text.note.onCard}</span> {note}
+        </p>
+      )}
       {stage}
       <div className="border-t border-line-soft pt-1">{sent}</div>
     </article>

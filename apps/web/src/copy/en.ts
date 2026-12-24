@@ -1597,7 +1597,7 @@ export const en = {
       before: 'Now',
       after: 'After',
       /** Back to Jobs for you: what the job recorded about applying goes. */
-      undone: 'This also clears the day you applied, what you sent and your follow-up.',
+      undone: 'This also clears the day you applied, what you sent, your follow-up and any note.',
       /** Titles left out of the new list. */
       removed: 'Removed, with anything else saved for them: {titles}.',
       confirm: 'Make this change',
@@ -2683,6 +2683,7 @@ export const en = {
           contactName: 'Contact name',
           contactEmail: 'Contact email',
           contactLink: 'Contact link',
+          note: 'Your note',
         },
       },
       /** #850: on a card, before the day it was applied to. */
@@ -2747,6 +2748,28 @@ export const en = {
         /** Said on the page: the row, and its pane with it, left Applications. */
         missing: '{title} at {company} is no longer in your jobs.',
         undone: '{title} at {company} is no longer marked as applied.',
+      },
+      /**
+       * #1021: in an open application: the person's own note. Its form's other words, and what is
+       * said when a save fails, are the follow-up's.
+       */
+      note: {
+        title: 'Your note',
+        none: 'No note yet.',
+        add: 'Add a note',
+        addFor: 'Add a note for {title} at {company}',
+        edit: 'Edit',
+        editFor: 'Edit your note for {title} at {company}',
+        label: 'What do you want to remember?',
+        left: 'Characters left: {count}',
+        tooLong: 'Too long to save. Characters to remove: {count}',
+        /** Read out once saved. */
+        saved: 'Note saved.',
+        cleared: 'Note cleared.',
+        /** Said on the page: it was closed before the save failed. */
+        lost: 'Your note for {title} at {company} may not have saved. Open it to check.',
+        /** On its card, before the start of the note. */
+        onCard: 'Note:',
       },
       /** #125: each opens that file's PDF (a fresh 5-minute link). */
       sent: {

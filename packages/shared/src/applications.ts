@@ -88,6 +88,29 @@ export interface FollowUp {
   savedAt: string;
 }
 
+/** #1021: the longest note on an application, in characters. */
+export const APPLICATION_NOTE_MAX = 2_000;
+
+/**
+ * #1021: the follow-up route's other body, a note alone, where the stage has notes on: the
+ * person's own text about an application, replaced whole; blank clears it. `savedAt` is the saved
+ * one the person saw (null: none yet): one changed meanwhile is refused with 409.
+ */
+export const applicationNoteBody = z.strictObject({
+  note: z.string().trim().max(APPLICATION_NOTE_MAX),
+  savedAt: z.iso.datetime().nullable(),
+});
+export type ApplicationNoteBody = z.infer<typeof applicationNoteBody>;
+
+/**
+ * #1021: as kept on the job (`jobs.note`), and as the web app reads it. A cleared note has no
+ * text, only when it was cleared, so an older read never brings the text back.
+ */
+export interface ApplicationNote {
+  text?: string;
+  savedAt: string;
+}
+
 /**
  * #555: the day (yyyy-mm-dd) to follow up on a job, or undefined when there is none: only a job
  * still at `applied` waits for a reply, and the person can turn the reminder off. The default counts
@@ -240,6 +263,8 @@ export const JOB_SUMMARY_FIELDS = [
   'appliedCoverLetterId',
   // #555: when to follow up, and the contact (the web app only: see the jobs API).
   'followUp',
+  // #1021: the person's own note (the web app only, as the contact).
+  'note',
   'starred',
   'filter',
   'limitState',

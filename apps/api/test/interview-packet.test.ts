@@ -140,7 +140,7 @@ describe('interviewPacket (#157)', () => {
     }
   });
 
-  it('never gives the application’s contact, notes, stage or packet', async () => {
+  it('never gives the application’s contact, note, stage or packet', async () => {
     const res = await read(
       deps(
         job({
@@ -155,14 +155,14 @@ describe('interviewPacket (#157)', () => {
             },
             savedAt: AT,
           },
-          notes: 'PRIVATE-NOTE',
+          note: { text: 'PRIVATE-NOTE', savedAt: AT },
           appliedPacket: { packetId: 'PACKET-1' },
           agentRating: { score: 41, reasons: ['RATING-REASON'] },
         }),
       ),
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).not.toMatch(/followUp|contact"?:\s*\{"name":"Robin|notes|appliedAt|"status"/);
+    expect(res.body).not.toMatch(/followUp|contact"?:\s*\{"name":"Robin|"note"|appliedAt|"status"/);
     for (const text of ['Robin', 'recruiter.example', 'people.example', 'PRIVATE-NOTE']) {
       expect(res.body).not.toContain(text);
     }

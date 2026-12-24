@@ -69,11 +69,13 @@ const JOB: JobSummary = {
   stageAt: '2026-11-25T03:00:00.000Z',
 };
 const rowOf = (job: JobSummary, timeZone = 'UTC') =>
-  applicationsCsv([job], timeZone).split('\r\n')[1];
+  applicationsCsv([job], { timeZone }).split('\r\n')[1];
 
 describe('applicationsCsv (#1038)', () => {
   it('has a row for each application, under the headings, in the order given', () => {
-    const rows = applicationsCsv([JOB, { ...JOB, title: 'Writer' }], 'UTC').split('\r\n');
+    const rows = applicationsCsv([JOB, { ...JOB, title: 'Writer' }], { timeZone: 'UTC' }).split(
+      '\r\n',
+    );
     expect(rows).toEqual([
       '\uFEFFCompany,Title,Place,Link,Stage,Date applied,Stage last changed,Follow-up date,Contact name,Contact email,Contact link',
       'Acme,Designer,"Austin, TX · London · Remote",https://jobs.example.com/1,Applied,2026-11-25,2026-11-25,2026-12-02,,,',
@@ -109,6 +111,29 @@ describe('applicationsCsv (#1038)', () => {
     expect(rowOf({ ...rest, applyUrl: 'https://jobs.example.com/apply' })).toContain(
       ',https://jobs.example.com/apply,',
     );
+  });
+
+  it('#1021: has the note last, only where applications have notes, never as a formula', () => {
+    const noted = (text: string) => ({
+      ...JOB,
+      note: { text, savedAt: '2026-12-24T00:00:00.000Z' },
+    });
+    const file = (text: string, notes: boolean) => applicationsCsv([noted(text)], { notes });
+    expect(file('Two more rounds', false)).not.toMatch(/Two more|Your note/);
+    const rows = file('Two more rounds', true).split('\r\n');
+    expect(rows[0]).toMatch(/,Contact link,Your note$/);
+    expect(rows[1]).toMatch(/,,,Two more rounds$/);
+    for (const start of ['=', '+', '-', '@']) {
+      expect(file(`${start}HYPERLINK`, true).split('\r\n')[1]).toMatch(
+        new RegExp(`,'\\${start}HYPERLINK$`),
+      );
+      // A line of its own inside the note, too: a list with dashes is the likely one.
+      expect(file(`Ask:\n${start}1+1`, true)).toContain(`"Ask:\n'${start}1+1"`);
+    }
+    // One cell whatever is in it, and none for a cleared note.
+    expect(file('Say "hi", then\nwait', true)).toContain(',"Say ""hi"", then\nwait"\r\n');
+    const cleared = { ...JOB, note: { savedAt: '2026-12-24T00:00:00.000Z' } };
+    expect(applicationsCsv([cleared], { notes: true }).split('\r\n')[1]).toMatch(/,,,$/);
   });
 
   it('never lets a title or a company be a formula', () => {

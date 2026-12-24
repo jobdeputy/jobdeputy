@@ -23,17 +23,31 @@ export interface StageConfig {
    * once the maintainer has approved the tool's words.
    */
   readonly interviewPacket: boolean;
+  /**
+   * #1021: whether a person can keep a private note on each application (the web app only). Off,
+   * the web app shows nothing of it and the API refuses one. Prod's goes on once the maintainer has
+   * approved the privacy policy's sentence.
+   */
+  readonly applicationNotes: boolean;
 }
 
 /** Dev runs only in the US; prod's code has three cells, and only the US one exists (0017). */
 export const STAGES: Record<StageName, StageConfig> = {
-  dev: { name: 'dev', cells: ['iad'], accounts: ['iad'], chat: true, interviewPacket: true },
+  dev: {
+    name: 'dev',
+    cells: ['iad'],
+    accounts: ['iad'],
+    chat: true,
+    interviewPacket: true,
+    applicationNotes: true,
+  },
   prod: {
     name: 'prod',
     cells: ['iad', 'bom', 'lhr'],
     accounts: ['iad'],
     chat: false,
     interviewPacket: false,
+    applicationNotes: false,
   },
 };
 

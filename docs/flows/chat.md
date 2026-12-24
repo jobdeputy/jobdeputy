@@ -153,7 +153,7 @@ It differs from the MCP server in five ways:
 
 - **Words.** Where a tool's description names a tool the chat doesn't have, the chat has its own. A test keeps any such name out.
 - **Links.** `get_tailoring` gives no download links. An answer starts with the address of the app's page instead.
-- **No web-only details.** The routes answer as they do to the MCP server: nothing that only the web app may see, such as an order of matches that hints at work-permit answers, or an application's follow-up date.
+- **No web-only details.** The routes answer as they do to the MCP server: nothing that only the web app may see, such as an order of matches that hints at work-permit answers, or an application's follow-up date, contact or note.
 - **No last-visit mark.** `GET /me/profile` notes the day of the visit in `usage`; from the chat it doesn't, so the function needs no right for it.
 - **Failures.** The app's words for a problem of the person's (nothing with that ID) go to the model. A fault of ours is only "Could not read that."
 

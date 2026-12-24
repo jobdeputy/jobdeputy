@@ -121,6 +121,8 @@ function deps(
         job: job({ status: 'applied', followUp: FOLLOW_UP }),
       }),
     ),
+    // #1021: its tests are in application-note.test.ts.
+    setNote: vi.fn(async (): Promise<FollowUpResult> => ({ kind: 'not-found' })),
     listApplied: vi.fn(
       async (): Promise<{ items: Job[]; next?: AppliedCursor }> => ({
         items: [],
