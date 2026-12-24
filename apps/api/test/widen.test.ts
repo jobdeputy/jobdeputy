@@ -338,6 +338,8 @@ describe('how students say it in the UK and India (#994)', () => {
     ['btech or be fresher', 'jobs entry level'],
     ['java developer btech required', 'java developer'],
     ['data analyst btech not required', 'data analyst'],
+    ['btech not required jobs in Pune', 'jobs in Pune'],
+    ['btech required jobs in Pune', 'jobs in Pune entry level'],
     ['btech or mca jobs', 'jobs entry level'],
     ['btech jobs remote', 'jobs remote entry level'],
     ['data analyst bca or mca', 'data analyst'],

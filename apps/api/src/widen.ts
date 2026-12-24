@@ -171,8 +171,11 @@ const CAMPUS_DRIVE = new RegExp(
 const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|[bm]\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
 const JOINED = '(?: ?[/,&] ?| or | and )';
 /** "BE" and "ME" without dots are words too, so only beside another degree: "BE/BTech". */
-const DEGREES = `(?:[bm]e${JOINED}){0,2}${DEGREE}(?:${JOINED}(?:${DEGREE}|[bm]e\\b)){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?(?: (?:is )?(?:not )?(?:required|needed|preferred|mandatory)\\b)?`;
-const NO_DEGREE = new RegExp(`,? ?\\b(?:no|without|non)[ -](?:an? )?${DEGREES}`, 'gi');
+const DEGREES = `(?:[bm]e${JOINED}){0,2}${DEGREE}(?:${JOINED}(?:${DEGREE}|[bm]e\\b)){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?(?: (?:is )?(?:required|needed|preferred|mandatory)\\b)?`;
+const NO_DEGREE = new RegExp(
+  `,? ?\\b(?:(?:no|without|non)[ -](?:an? )?${DEGREES}|${DEGREES} (?:is )?not (?:required|needed|preferred|mandatory|necessary)\\b)`,
+  'gi',
+);
 const DEGREE_IN_INDIA = new RegExp(
   `(?:,? ?\\b(?:or|and))?,? ?\\b(?:(?:for|with) (?:an? )?)?${DEGREES}(?: (?:or|and)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
   'gi',
