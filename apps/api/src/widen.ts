@@ -151,7 +151,7 @@ const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:(?:industrial|sandwich) )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #994: the UK's other names for that year. "2 year in industry" is experience. */
 const YEAR_IN_WORK =
-  /\b(?:(?:with|for|on|as) )?(?:an? )?(?:(?:sandwich|industrial) year(?: in (?:an? |the )?industry)?|placement year in (?:an? |the )?industry)\b(?: (?:placements?|students?)\b)?|(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\byear in (?:an? )?industry\b(?: placements?\b)?/gi;
+  /\b(?:(?:with|for|on|as) )?(?:an? )?(?:(?:sandwich|industrial) year(?: in (?:an? |the )?industry)?|(?:(?:sandwich|industrial) )?placement year in (?:an? |the )?industry)\b(?: (?:placements?|students?)\b)?|(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\byear in (?:an? )?industry\b(?: placements?\b)?/gi;
 /** #994: how India's new graduates say it: "2026 batch", "batch of 2025 or 2026". */
 const YEARS = '20[2-4]\\d(?:(?: ?[/,&-] ?| or | and )20[2-4]\\d){0,3}';
 const LEFT_COLLEGE = '(?:batch(?:es)?|pass(?:ed)?[ -]?outs?)';
@@ -162,7 +162,7 @@ const NEW_BY_YEAR = new RegExp(
 /** Left out with the other years of experience, below. */
 const FIRST_YEAR = /\b0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)\b/i;
 const CAMPUS_DRIVE =
-  /,? ?\b(?:off[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|(?:on|pool)[ -]campus (?:drives?|hiring|recruitment|placements?|interviews?))\b(?! (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\b)/gi;
+  /,? ?\b(?:off[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|(?:on|pool)[ -]campus (?:drives?|hiring|recruitment|placements?|interviews?))\b(?!(?: (?:drives?|hiring|recruitment|placements?|interviews?))? (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\b)/gi;
 /** A degree, which no title says. */
 const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|[bm]\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
 const JOINED = '(?: ?[/,&] ?| or | and )';
@@ -326,7 +326,11 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
  * or nothing else.
  */
-export function widened(query: string, home: readonly string[] = []): string | undefined {
+export function widened(
+  query: string,
+  home: readonly string[] = [],
+  now = new Date(),
+): string | undefined {
   // The search reads no brackets either: "engineer (no C2C)".
   const typed = query
     .replace(/[()[\]]/g, ' ')
@@ -403,8 +407,12 @@ export function widened(query: string, home: readonly string[] = []): string | u
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   const isInIndia = home[0] === 'IN';
+  // Who left college before last year has experience by now: "2021 batch".
+  const lastYear = now.getUTCFullYear() - 1;
+  const leftIn = (line.match(NEW_BY_YEAR)?.join(' ').match(/\d{4}/g) ?? []).map(Number);
+  take(NEW_BY_YEAR);
   const isNewInIndia = [
-    take(NEW_BY_YEAR),
+    leftIn.some((year) => year >= lastYear),
     FIRST_YEAR.test(line),
     isInIndia && take(CAMPUS_DRIVE),
   ].includes(true);
