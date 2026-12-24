@@ -208,7 +208,7 @@ export function atsReport(
 }
 
 /** Verbs a strong bullet starts with (Resume Worded's "action verbs"), lower case. */
-const ACTION_VERBS = new Set(
+export const ACTION_VERBS = new Set(
   (
     'achieved automated built changed cut created delivered designed developed drove enabled ' +
     'engineered established expanded grew implemented improved increased introduced launched led ' +
