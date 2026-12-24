@@ -474,7 +474,16 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   // #989
   [/^ml ?ops$/, ['mlops engineer']],
   // #1001
-  [/^(?:it )?(?:help ?desk|service ?desk)$/, ['help desk technician']],
+  [
+    /^(?:it )?(?:help|service) ?desk(?: support)?(?: (?:technicians?|specialists?|analysts?|engineers?|agents?))?$/,
+    ['help desk technician'],
+  ],
+  [/^it support (?:help ?|service ?)?desk$/, ['help desk technician']],
+  // #1106: employers call nearly all of them engineers.
+  [
+    /^(?:technical|tech) support(?: (?:technicians?|specialists?|analysts?|agents?))?$/,
+    ['technical support engineer'],
+  ],
   // #1010
   [
     /^(?:noc|network operations?(?: cent(?:er|re))?)$/,
