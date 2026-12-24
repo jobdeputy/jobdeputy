@@ -144,15 +144,18 @@ async function recordFrames(page: Page) {
 // #980: ready during its fade-in, the loader was held for its minimum: it finished fading in over
 // the drawn page, a piece of the logo showed, and it faded out again.
 test('a page ready while the loader fades in is never covered by it (#980)', async ({ page }) => {
-  // The 380 ms fade-in is drawn out to a minute, so the app is ready within it on any machine.
+  // The 380 ms fade-in is drawn out to a minute and put half-way through, where the loader shows
+  // and grows clearer by the frame, so the app is ready within it on any machine.
   const release = await openWithScriptHeld(page, async () => {
     await page.waitForFunction(() => {
       const reveal = document
         .getElementById('boot-loader')
         ?.getAnimations({ subtree: true })
         .find((animation) => (animation as CSSAnimation).animationName === 'boot-reveal');
-      reveal?.effect?.updateTiming({ duration: 60_000 });
-      return typeof reveal?.currentTime === 'number' && reveal.currentTime > 400;
+      if (typeof reveal?.currentTime !== 'number') return false;
+      reveal.effect?.updateTiming({ duration: 60_000 });
+      reveal.currentTime = 30_000;
+      return true;
     });
   });
   const frames = await recordFrames(page);

@@ -42,6 +42,19 @@ function revealAt(elapsed: number, end = SHOWN_MS) {
   return reveal;
 }
 
+/** How far a CSS cubic-bezier has got (0 to 1) at `time` (0 to 1) of its run. */
+function easedAt([x1, y1, x2, y2]: [number, number, number, number], time: number): number {
+  const along = (a: number, b: number, t: number) =>
+    3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t ** 2 * b + t ** 3;
+  let [from, to] = [0, 1];
+  for (let step = 0; step < 40; step += 1) {
+    const middle = (from + to) / 2;
+    if (along(x1, x2, middle) < time) from = middle;
+    else to = middle;
+  }
+  return along(y1, y2, from);
+}
+
 const loader = () => document.getElementById('boot-loader');
 const root = () => document.getElementById('root') as HTMLElement;
 const status = () => document.getElementById('boot-status')?.textContent;
@@ -295,6 +308,25 @@ describe('boot loader markup (index.html)', () => {
 
   it('fades out over BOOT_EXIT_MS', () => {
     expect(loader()?.className).toContain(`duration-[${BOOT_EXIT_MS}ms]`);
+  });
+
+  it('fades in slowly at first, so an app ready early in the fade shows no logo blink (#980)', () => {
+    const tokensCss = readFileSync('src/styles/tokens.css', 'utf8');
+    const [, duration, easing] =
+      /--animate-boot-reveal: boot-reveal (\d+)ms (.+) 300ms both;/.exec(animationsCss) ?? [];
+    // A token is followed to its curve.
+    const token = /^var\((--[\w-]+)\)$/.exec(easing ?? '')?.[1];
+    const curve = token ? tokensCss.split(`${token}: `)[1] : easing;
+    const points = /^cubic-bezier\(([^)]+)\)/
+      .exec(curve ?? '')?.[1]
+      ?.split(',')
+      .map(Number);
+    expect(points).toHaveLength(4);
+    const shown = (ms: number) =>
+      easedAt(points as [number, number, number, number], ms / Number(duration));
+    expect(shown(100)).toBeLessThan(0.1);
+    expect(shown(150)).toBeLessThan(0.2);
+    expect(shown(Number(duration))).toBeCloseTo(1);
   });
 
   it('reveals after the shared loading delay, with or without motion', () => {
