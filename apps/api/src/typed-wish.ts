@@ -81,9 +81,21 @@ const LISTED_LEVELS =
 const NEAR_ME = /,? ?\b(?:near|around|close to) (?:me|us)\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
-  /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
+  /^(?:latest|newest|(?:recently|newly|just) (?:posted|added|listed)|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
 export const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
+/**
+ * #1040: "new software engineer jobs", "new remote data analyst jobs in Austin": the newest come first
+ * anyway. Only before a job we know, and its "jobs": not "new grad", "New York" or "new business development".
+ */
+const NEW_JOBS =
+  /^new ((?:\S+ ){1,8}?)(?=(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies))\b)/i;
+const BESIDE_JOB =
+  /\b(?:remote|hybrid|on-?site|contract|(?:full|part)[- ]time|entry[- ]level|mid(?:dle)?(?:[- ]?level)?|(?<=\b(?:senior|staff|principal|lead|junior) )level|(?:senior|staff|principal|lead|junior)(?= or )|or) /gi;
+const withoutNew = (line: string): string =>
+  line.replace(NEW_JOBS, (said, job: string) =>
+    isFullJob(job.replace(BESIDE_JOB, '').trim()) ? job : said,
+  );
 /** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
 const WHO =
   'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher|(?<!\\b(?:business|product|research) )dev';
@@ -186,7 +198,7 @@ function eitherLevel(line: string): { rest: string; levels: TypedLevel[] } | und
 
 /** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
 const NO_WORK = new Set(
-  'job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+  'new newest latest recent recently newly posted added listed job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
     ' ',
   ),
 );
@@ -726,8 +738,11 @@ export function readWish(
     )
     .replace(/\b(?:usa?|united states)[- ]only\b/i, 'USA')
     .replace(HURRY_END, '')
-    .replace(HURRY_START, '')
-    .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
+    .replace(HURRY_START, '');
+  rest = withoutNew(rest).replace(
+    /\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i,
+    '$1',
+  );
   const pay = readsPay ? askedPay(rest, home[0]) : undefined;
   if (pay) rest = spaced(pay.rest);
   const take = (words: RegExp, listed = LISTED): boolean => {
@@ -811,7 +826,10 @@ export function readWish(
   // #916: "remote jobs" names no work: what the person saved says which. "Jobs" alone says nothing.
   const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
   const namesNone =
-    words.every((word) => NO_WORK.has(word.toLowerCase())) || isAnyTechJob(rest.trim(), home);
+    // "New Boston", a town we don't know, is not Boston.
+    (words.every((word) => NO_WORK.has(word.toLowerCase())) &&
+      !/^new$/i.test(words.at(-1) ?? '')) ||
+    isAnyTechJob(rest.trim(), home);
   if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
   const either = eitherJob(rest);
   const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };

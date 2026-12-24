@@ -320,6 +320,19 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
     'jobs',
   ],
 ];
+/** #1040: the words of a line that asks for no more than the newest jobs. */
+const UNIT = '(?:hours?|days?|weeks?|months?)';
+// A number only in "last 24 hours" or "2 days old": a "4 day week" and "6 month roles" are the work's.
+const LATELY = new RegExp(
+  `^(?:(?:the|all|any|new|newest|latest|recent|recently|newly|just|fresh|posted|added|listed|jobs?|roles?|positions?|openings?|vacancies|today|yesterday|(?:(?:in|within|from) (?:the )?)?(?:this|last|past) (?:\\d{1,3} |few )?${UNIT}|(?:\\d{1,3} )?${UNIT} old)(?: |$)){1,12}$`,
+  'i',
+);
+const POSTED_JOBS = /\b(?:posted|jobs?|roles?|positions?|openings?|vacancies)\b/i;
+const SAYS_WHEN =
+  /\b(?:new|newest|latest|recent|recently|newly|just|fresh|posted|today|yesterday|this|last|past|old)\b/i;
+const isLately = (words: string): boolean =>
+  LATELY.test(words) && POSTED_JOBS.test(words) && SAYS_WHEN.test(words);
+
 /**
  * #963: "stem opt", "programming jobs" or "latest jobs", with or without a place after them: read
  * before anything is searched, as "opt" starts "optical". Empty when any job will do; undefined for
@@ -341,7 +354,10 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
       /^(?:jobs?|roles?|careers?|positions?|openings?) (?:in|at|with) (?:tech|technology)(?: compan(?:y|ies))?(?= (?:in|near) |$)/i,
       'all jobs',
     );
-  if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
+  if (/^(?:jobs?|openings?|vacancies)$/i.test(line) || isLately(line)) return '';
+  // "Jobs posted in the last week in Seattle": the last "in" is the place's.
+  const [, lately = '', at = ''] = /^(.*)( (?:in|near) .+)$/i.exec(line) ?? [];
+  if (isLately(lately)) return `jobs${at}`;
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|careers?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
       line,

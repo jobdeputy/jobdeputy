@@ -1047,3 +1047,45 @@ describe('two levels in one line (#1035)', () => {
     expect(read(line)).toEqual({ query: line });
   });
 });
+
+describe('the newest jobs (#1040)', () => {
+  it.each([
+    ['new software engineer jobs', 'software engineer jobs'],
+    ['new data analyst jobs today', 'data analyst jobs'],
+    ['recently posted data engineer', 'data engineer'],
+    ['newly added data engineer jobs', 'data engineer jobs'],
+    ['new senior level data engineer jobs', 'senior data engineer jobs'],
+  ])('reads "%s" as "%s"', (line, query) => {
+    expect(readWish(line, ['US']).call).toEqual({ query });
+  });
+
+  it('reads the other words beside it', () => {
+    expect(readWish('new remote data analyst jobs in Austin', ['US']).call).toMatchObject({
+      query: 'data analyst jobs',
+      remote: true,
+      place: ['Austin'],
+    });
+    expect(readWish('new mid level data analyst jobs', ['US']).call).toEqual({
+      query: 'data analyst jobs',
+      level: 'mid',
+    });
+    expect(readWish('new senior or staff data analyst jobs', ['US']).call).toEqual({
+      query: 'data analyst jobs',
+      level: ['senior', 'lead'],
+    });
+    // No kind of work is left: what the person saved says which.
+    expect(readWish('new remote jobs posted today', ['US']).call).toEqual({ remote: true });
+  });
+
+  it('keeps the "New" of a town we do not know', () => {
+    for (const line of ['New Boston', 'jobs in New Boston', 'New Philadelphia'])
+      expect(readWish(line, ['US']).call.query).toMatch(/new/i);
+  });
+
+  it.each(['new grad software engineer jobs', 'new business development jobs', 'new relic jobs'])(
+    'leaves "%s" as it is',
+    (line) => {
+      expect(readWish(line, ['US']).call).toEqual({ query: line });
+    },
+  );
+});
