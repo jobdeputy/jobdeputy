@@ -1448,6 +1448,8 @@ describe('the catalog search (#608)', () => {
           line('18', { title: 'Network Operations Engineer' }),
           line('19', { title: 'Network Operations Technician' }),
           line('20', { title: 'NOC Technician' }),
+          line('21', { title: 'Full Stack Developer' }),
+          line('22', { title: 'MERN Developer' }),
         ],
       }),
     );
@@ -1480,6 +1482,12 @@ describe('the catalog search (#608)', () => {
       expect((await found(`${name} engineer`)).sort(), name).toEqual(['17', '18']);
       expect((await found(`${name} technician`)).sort(), name).toEqual(['19', '20']);
     }
+    // #1012
+    for (const query of ['mern', 'mern stack', 'MERN stack jobs', 'mern developer'])
+      expect((await found(query)).sort(), query).toEqual(['21', '22']);
+    for (const query of ['mean stack', 'MEAN stack developer', 'mean-stack engineer'])
+      expect(await found(query), query).toEqual(['21']);
+    expect(await found('mean')).toEqual([]);
     // Another word beside it asks for that.
     expect(await found('networking specialist')).toEqual(['6']);
     expect(await found('mobile marketing')).toEqual(['9']);
