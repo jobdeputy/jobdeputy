@@ -65,6 +65,8 @@ describe('tailored résumés (deployed)', () => {
         apiKey: STUB_KEY,
         modelId: 'stub-model',
         consent: true,
+        // #857: the chat reads the tailored version below with this key.
+        chatConsent: true,
       }),
       202,
     );
