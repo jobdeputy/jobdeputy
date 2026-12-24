@@ -669,6 +669,10 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   if (line.search(TIER) < 0 || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const left = line
     .replace(TIER, ' \n ')
+    // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
+    .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '')
+    // "Support for L2".
+    .replace(/(?: (?:with|for|in|as|at|of)){1,3} +\n *$/, '')
     // "Tier 1 and 3 month contract": the word that joined them.
     .replace(/\n +(?:and|&|or) (?=\d)/gi, ' ')
     // "L2 support or L3". "Portland OR tier 1" is a place, as is "tier 1 help desk portland or".
@@ -678,7 +682,6 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .replace(/(?: ?,)+/g, ',')
     .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
     .replace(/ with(?: an?)? experience\b/i, '')
-    .replace(/(?: (?:with|for|in|as|at|of)){1,3}$/i, '')
     .trim();
   // First without what no job lists, or "support 5 years experience" would end as any support. This
   // reads "Seattle desktop support" too.
