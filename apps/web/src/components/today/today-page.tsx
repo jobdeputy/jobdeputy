@@ -3,9 +3,10 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { BriefcaseIcon, ClipboardIcon, DocumentIcon } from '@/components/icons.tsx';
 import { nextThing } from '@/components/jobs/application-next.ts';
 import { nextCoolingEnd, useRedrawAt } from '@/components/jobs/cooldown.ts';
+import { type Fact, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
-import { dayHere, pickedDay, postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { dayHere, pickedDay, postedDay } from '@/components/jobs/job-text.ts';
 import { useListVersion, useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import {
   APPLICATIONS_TAB,
@@ -160,7 +161,7 @@ export function TodayPage({
                   key={job.jobId}
                   title={job.title}
                   company={companyName(job)}
-                  facts={[applied(job)]}
+                  facts={applied(job)}
                   action={copy.applicationsPage.list.next.due}
                   main={isFirst()}
                   onAct={() => openApplication(job, FOLLOW_UP_HASH)}
@@ -214,7 +215,7 @@ export function TodayPage({
                   key={job.jobId}
                   title={job.title}
                   company={companyName(job)}
-                  facts={[whereText(job), posted(job), picked(job)]}
+                  facts={[...whereFacts(job), ...posted(job), ...picked(job)]}
                   marks={
                     <>
                       {isFresh(job) && <Fresh />}
@@ -233,11 +234,11 @@ export function TodayPage({
                   company={job.companyName}
                   href={job.jobUrl}
                   facts={[
-                    whereText({
+                    ...whereFacts({
                       locations: job.locations.map((place) => ({ text: place })),
                       ...(job.workplace ? { workplace: job.workplace } : {}),
                     }),
-                    posted(job),
+                    ...posted(job),
                   ]}
                   marks={isFresh(job) && <Fresh />}
                   credit={job.credit}
@@ -302,7 +303,7 @@ export function TodayPage({
                     key={job.jobId}
                     title={job.title}
                     company={companyName(job)}
-                    facts={[planned ? applied(job) : next?.words]}
+                    facts={planned ? applied(job) : factOf('next', next?.words)}
                     action={planned ? next.words : text.waiting.open}
                     // Nothing waits for the person here, so it is never the filled one.
                     main={false}
@@ -475,30 +476,31 @@ function firstName({ preferredName, firstName }: Profile): string | undefined {
 
 const counts = (shown: number, count: number) => ({ shown: String(shown), count: String(count) });
 
-function applied(job: JobSummary): string | null {
+function applied(job: JobSummary): Fact[] {
   const day = dayHere(job.appliedAt);
-  return day && fill(text.review.due, { date: day });
+  return factOf('applied', day && fill(text.review.due, { date: day }));
 }
 
-function posted(job: { postedAt?: string }): string | null {
+function posted(job: { postedAt?: string }): Fact[] {
   const day = postedDay(job);
-  return day && fill(firstText.posted, { date: day });
+  return factOf('posted', day && fill(firstText.posted, { date: day }));
 }
 
-function picked(job: JobSummary): string | null {
+function picked(job: JobSummary): Fact[] {
   const day = pickedDay(job);
-  return day && fill(copy.matchesPage.list.dailyPick, { date: day });
+  return factOf('picked', day && fill(copy.matchesPage.list.dailyPick, { date: day }));
 }
 
 /** What a job in For you to review is, and its button. */
-function toAct({ stage, draftedBy }: StandingJob): { facts: string[]; action: string } {
+function toAct({ stage, draftedBy }: StandingJob): { facts: Fact[]; action: string } {
   const words = text.review;
-  if (stage === 'review') return { facts: [words.resume], action: words.reviewResume };
+  if (stage === 'review')
+    return { facts: factOf('ready', words.resume), action: words.reviewResume };
   if (stage === 'draft' || stage === 'draft-read') {
     const name = draftedByName(draftedBy, copy.matchesPage.draft.someoneStart);
-    return { facts: [fill(words.draft, { name })], action: words.reviewDraft };
+    return { facts: factOf('ready', fill(words.draft, { name })), action: words.reviewDraft };
   }
-  return { facts: [words.ready], action: words.apply };
+  return { facts: factOf('ready', words.ready), action: words.apply };
 }
 
 /** The job's pane, in Jobs for you: Back comes back here, its own Close goes to Jobs for you. */

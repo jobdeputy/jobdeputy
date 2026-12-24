@@ -8,7 +8,7 @@ import {
   useRedrawAt,
 } from '@/components/jobs/cooldown.ts';
 import { LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
-import { FactLine, whereFacts } from '@/components/jobs/fact-line.tsx';
+import { FactLine, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, jobLayers, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
@@ -509,7 +509,9 @@ function columnsFor(
       cell: (job) => {
         const where = whereFacts(job);
         return where.length > 0 ? (
-          <FactLine facts={where} />
+          <div className="wrap-break-word">
+            <FactLine facts={where} />
+          </div>
         ) : (
           <span className="text-muted-foreground">{text.whereNone}</span>
         );
@@ -598,20 +600,19 @@ function compactLine(job: JobSummary, needs: ReadonlySet<string>) {
   const posted = postedDay(job);
   const picked = pickedDay(job);
   // A value the board didn't give is left out.
-  const fact = (key: string, words: string | null) => (words === null ? [] : [{ key, words }]);
   return (
     <FactLine
       facts={[
         { key: 'fit', words: <FitLabel fit={fitOf(job)} /> },
-        ...fact('company', companyName(job)),
-        ...fact(
+        ...factOf('company', companyName(job)),
+        ...factOf(
           'cooling',
           until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
         ),
         // #554: for a person who needs visa sponsorship in the job's country.
-        ...fact('sponsor', sponsorship ? sponsorShort(sponsorship) : null),
+        ...factOf('sponsor', sponsorship ? sponsorShort(sponsorship) : null),
         ...whereFacts(job),
-        ...fact(
+        ...factOf(
           'match',
           !job.match
             ? text.scoreNone
@@ -619,9 +620,9 @@ function compactLine(job: JobSummary, needs: ReadonlySet<string>) {
               ? text.compactNotScored
               : fill(text.compactScore, { score: String(job.match.score) }),
         ),
-        ...fact('letter', job.materials?.coverLetterDocumentId ? text.letterReady : null),
-        ...fact('posted', posted ? fill(text.compactPosted, { date: posted }) : null),
-        ...fact('picked', picked ? fill(text.dailyPick, { date: picked }) : null),
+        ...factOf('letter', job.materials?.coverLetterDocumentId ? text.letterReady : null),
+        ...factOf('posted', posted ? fill(text.compactPosted, { date: posted }) : null),
+        ...factOf('picked', picked ? fill(text.dailyPick, { date: picked }) : null),
       ]}
     />
   );

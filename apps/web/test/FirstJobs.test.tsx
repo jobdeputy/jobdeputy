@@ -6,6 +6,7 @@ import { MatchesPage } from '../src/components/jobs/matches-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { FirstJobsReply } from '../src/lib/api/first-jobs.ts';
 import { ApiContext, ApiError } from '../src/lib/api/index.ts';
+import { readOut } from './facts-read.ts';
 
 afterEach(() => {
   cleanup();
@@ -42,6 +43,9 @@ function open(api: FakeApi, queries = memory()) {
 
 const TITLE = 'Open jobs that fit';
 const section = async () => within(await screen.findByRole('region', { name: TITLE }));
+/** Each job's line of facts, as read out. */
+const facts = (jobs: Awaited<ReturnType<typeof section>>) =>
+  jobs.getAllByRole('listitem').map((job) => readOut(job.querySelector('p')));
 const ADD = 'Keep this job: Backend engineer at Tailspin Toys';
 const URL = 'https://jobs.lever.co/tailspin/0b1c2d3e-0000-4000-8000-000000000002';
 const posts = (api: FakeApi) =>
@@ -55,9 +59,8 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     const link = jobs.getByRole('link', { name: /^Backend engineer \(opens in a new tab\)$/ });
     expect(link.getAttribute('href')).toBe(URL);
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(
-      jobs.getByText('Tailspin Toys · United States · Remote · Posted Dec 16, 2026'),
-    ).toBeTruthy();
+    // #1095: the dots between the facts aren't read out; a pause is.
+    expect(facts(jobs)).toContain('Tailspin Toys, United States, Remote, Posted Dec 16, 2026');
   });
 
   it('says Remote once for a job whose place says it (#1092)', async () => {
@@ -66,9 +69,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     open(
       await person((_method, path) => (path === '/me/first-jobs' ? { ...reply, jobs } : undefined)),
     );
-    expect(
-      (await section()).getByText('Tailspin Toys · Remote - US · Posted Dec 16, 2026'),
-    ).toBeTruthy();
+    expect(facts(await section())).toContain('Tailspin Toys, Remote - US, Posted Dec 16, 2026');
   });
 
   it('comes with the counts of the saved search in the test build, when switched on (#1025)', async () => {

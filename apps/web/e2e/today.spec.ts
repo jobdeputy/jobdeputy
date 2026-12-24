@@ -140,7 +140,7 @@ test('a draft saved while the app was closed shows on the first load (#889)', as
   await show(page, toToday, readBefore);
   const review = section(page, 'For you to review');
   await expect(review.getByRole('listitem')).toHaveCount(1);
-  await expect(review.getByText('Drafted · Claude drafted your résumé')).toBeVisible();
+  await expect(review.getByText('Claude drafted your résumé', { exact: true })).toBeVisible();
   await expect(page.getByText('A résumé is ready for you to review.')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);

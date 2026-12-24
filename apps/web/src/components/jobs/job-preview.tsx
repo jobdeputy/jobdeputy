@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { FactLine, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { FitBox } from '@/components/jobs/fit-box.tsx';
 import { JobFacts, JobSkills } from '@/components/jobs/job-facts.tsx';
-import { dayHere, postedAgo, whereText } from '@/components/jobs/job-text.ts';
+import { dayHere, postedAgo } from '@/components/jobs/job-text.ts';
 import { Posting } from '@/components/jobs/posting.tsx';
 import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -70,7 +71,7 @@ export function JobPreview({
   }, []);
   const stage = summary.status && summary.status !== 'new' ? summary.status : undefined;
   // On-site, hybrid or remote is among the facts under this line (JobFacts), unless said here.
-  const where = whereText({ locations: summary.locations });
+  const where = whereFacts({ locations: summary.locations });
   return (
     <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
       {/* #121: what the job is and how to apply, first. Not pinned as the sheet scrolls: with
@@ -91,8 +92,14 @@ export function JobPreview({
                 {summary.title}
               </h2>
             </SheetTitle>
-            <p className="m-0 text-sm text-muted-foreground">
-              {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
+            <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <FactLine
+                facts={[
+                  ...factOf('company', companyName(summary)),
+                  ...where,
+                  ...factOf('posted', postedText(summary)),
+                ]}
+              />
             </p>
             <JobFacts job={{ ...(job.data ?? summary), locations: summary.locations }} />
           </div>

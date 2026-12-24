@@ -7,6 +7,7 @@ import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { companyName, fitOf, matchesKey } from '../src/lib/api/jobs.ts';
+import { readOut } from './facts-read.ts';
 
 /**
  * A link pressed here never navigates: happy-dom would open the employer's real page (a request
@@ -94,7 +95,9 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(document.activeElement).toBe(
       pane.getByRole('heading', { level: 2, name: 'Senior Backend Engineer' }),
     );
-    expect(pane.getByText('Acme · New York, NY · Posted Nov 20, 2026')).toBeTruthy();
+    expect(readOut(document.querySelector('#job-preview header p'))).toBe(
+      'Acme, New York, NY, Posted Nov 20, 2026',
+    );
     // #1020: the facts held, on their own line.
     expect(pane.getByText('Hybrid')).toBeTruthy();
     expect(pane.getByRole('heading', { level: 3, name: 'Fit: strong' })).toBeTruthy();
@@ -233,7 +236,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       }),
     );
     openJob('Senior Backend Engineer');
-    expect(preview().getByText('Acme · New York, NY · Posted Nov 3, 2026')).toBeTruthy();
+    expect(preview().getByText('Posted Nov 3, 2026')).toBeTruthy();
   });
 
   it('says when the AI scored a job without giving its reasons', async () => {
@@ -254,7 +257,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
       }),
     );
     openJob('Senior Backend Engineer');
-    expect(preview().getByText('Acme · New York, NY · Posted Nov 3, 2026')).toBeTruthy();
+    expect(preview().getByText('Posted Nov 3, 2026')).toBeTruthy();
   });
 
   it('says a job taken down since is gone, with nothing to try again', async () => {

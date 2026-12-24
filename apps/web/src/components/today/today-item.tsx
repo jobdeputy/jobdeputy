@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ExternalIcon } from '@/components/icons.tsx';
+import { type Fact, FactLine, factOf } from '@/components/jobs/fact-line.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 
@@ -10,7 +11,7 @@ export interface TodayItemProps {
   /** The posting, for a job the person doesn't have yet (nothing here shows it to them). */
   href?: string | undefined;
   /** After the company: what it is, or facts about the job. */
-  facts: (string | null | undefined)[];
+  facts: Fact[];
   /** After them, each on its own: New, how well it fits. */
   marks?: ReactNode;
   /** A credit its source requires. */
@@ -67,7 +68,7 @@ export function TodayItem({
         </h3>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="m-0 min-w-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
-            {[company, ...facts].filter(Boolean).join(' · ')}
+            <FactLine facts={[...factOf('company', company), ...facts]} />
           </p>
           {marks}
         </div>
