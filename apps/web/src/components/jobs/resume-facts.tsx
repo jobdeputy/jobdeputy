@@ -4,11 +4,22 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import {
+  type Certification,
+  certificationsFrom,
+  certificationsOf,
+  educationFrom,
+  type School,
+  schoolMissing,
+  schoolsOf,
+} from './resume-education.tsx';
 
 // #1022, #1039: the base résumé's own facts in its editor (contact details and links, each job's
-// dates, a project's link), as the person types them. A tailored version's editor has none of these.
+// dates, a project's link), as the person types them; education and certifications have their fields in
+// resume-education.tsx. A tailored version's editor has none of these.
 
 const text = copy.resumesPage.edit.facts;
+const { schoolNeeded } = copy.resumesPage.edit.education;
 
 /** The schema's limits (packages/shared resume.ts), kept here as the form's. */
 const MAX = {
@@ -30,6 +41,8 @@ export interface Facts {
   dates: { start: string; end: string }[];
   /** By the project's place in the résumé. */
   projectLinks: string[];
+  schools: School[];
+  certifications: Certification[];
 }
 
 export function factsOf(resume: StructuredResume, nextKey: () => number): Facts {
@@ -45,6 +58,8 @@ export function factsOf(resume: StructuredResume, nextKey: () => number): Facts 
     },
     dates: resume.experience.map(({ start = '', end = '' }) => ({ start, end })),
     projectLinks: resume.projects.map(({ link = '' }) => link),
+    schools: schoolsOf(resume, nextKey),
+    certifications: certificationsOf(resume, nextKey),
   };
 }
 
@@ -66,6 +81,7 @@ export function withFacts(
   facts: Facts,
 ): { resume: StructuredResume } | { problem: string } {
   if (nameMissing(original, facts)) return { problem: text.nameNeeded };
+  if (facts.schools.some(schoolMissing)) return { problem: schoolNeeded };
   const { name, email, phone, location, links } = facts.contact;
   let contact = { ...original.contact, name: name.trim() || original.contact.name };
   contact = put(contact, 'email', email);
@@ -79,6 +95,8 @@ export function withFacts(
       experience: original.experience.map((job, i) =>
         put(put(job, 'start', facts.dates[i]?.start), 'end', facts.dates[i]?.end),
       ),
+      education: educationFrom(original, facts.schools),
+      certifications: certificationsFrom(original, facts.certifications),
       projects: original.projects.map((project, i) => put(project, 'link', facts.projectLinks[i])),
     },
   };
@@ -86,23 +104,35 @@ export function withFacts(
 
 const HELP: Partial<Record<ResumeFindingId, string>> = text.help;
 
-/** Words for the fields that need a look, by field (`email`, `contact-link-<key>`, `start-0`, …). */
+/**
+ * Words for the fields that need a look, by field (`email`, `contact-link-<key>`, `start-0`,
+ * `education-end-<key>`, …).
+ */
 export type Help = ReadonlyMap<string, string>;
 
 /**
  * What would read better in a field, by the check's own rules (`resumeFindings`), so the form and
- * the check never disagree. Help only: none of it stops a save, but a missing name, which the API
- * refuses.
+ * the check never disagree. Help only: none of it stops a save, but a missing name (the person's or
+ * a school's), which the API refuses.
  */
 export function helpFor(original: StructuredResume, facts: Facts, now: Date): Help {
   const help = new Map<string, string>();
   if (nameMissing(original, facts)) help.set('name', text.nameNeeded);
+  for (const row of facts.schools) {
+    if (schoolMissing(row)) help.set(`education-school-${row.key}`, schoolNeeded);
+  }
   const { links, ...contact } = facts.contact;
   const typed: StructuredResume = {
     contact: { ...contact, links: links.map((link) => link.text) },
     skills: [],
     experience: original.experience.map((job, i) => ({ ...job, ...facts.dates[i], bullets: [] })),
-    education: [],
+    education: facts.schools.map(({ school, start, end }) => ({
+      id: '',
+      school,
+      start,
+      end,
+      details: [],
+    })),
     certifications: [],
     projects: original.projects.map((project, i) => ({
       ...project,
@@ -119,7 +149,9 @@ export function helpFor(original: StructuredResume, facts: Facts, now: Date): He
         ? `contact-link-${links[at]?.key}`
         : section === 'contact'
           ? where.field
-          : `${where.field}-${at}`;
+          : section === 'education'
+            ? `education-${where.field}-${facts.schools[at]?.key}`
+            : `${where.field}-${at}`;
     if (!help.has(field)) help.set(field, words);
   }
   return help;

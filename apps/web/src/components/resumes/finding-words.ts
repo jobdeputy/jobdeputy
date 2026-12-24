@@ -1,6 +1,6 @@
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import type { ResumeFinding } from '@jobdeputy/shared/resume-findings';
-import { distinct, type EditorPlace } from '@/components/jobs/resume-editor.tsx';
+import { distinct, type EditorPlace, schoolNames } from '@/components/jobs/resume-editor.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 
 // #1022: a finding (packages/shared resume-findings.ts gives only its ID, place and numbers) in
@@ -13,17 +13,13 @@ const number = (value: number | undefined) =>
 
 /** An entry by the résumé's own words; two alike get their place, as in the editor. */
 function entryName(resume: StructuredResume, section: string, index: number | undefined): string {
+  if (section === 'education') return schoolNames(resume)[index ?? -1] ?? '';
   const names =
     section === 'experience'
       ? resume.experience.map((e) => fill(text.place.job, { title: e.title, employer: e.employer }))
-      : section === 'education'
-        ? resume.education.map((e) => {
-            const degree = e.degree ?? e.field;
-            return degree ? fill(text.place.school, { degree, school: e.school }) : e.school;
-          })
-        : section === 'projects'
-          ? resume.projects.map((p) => p.name)
-          : [];
+      : section === 'projects'
+        ? resume.projects.map((p) => p.name)
+        : [];
   return distinct(names.map((label) => ({ label })))[index ?? -1]?.label ?? '';
 }
 
@@ -98,8 +94,8 @@ export interface FindingEdit {
 
 /**
  * How the editor can clear a finding, or null where it can't: it changes the contact details, the
- * summary, the skills, the jobs' points and dates, and the projects' points and links
- * (`resumeOf` in resume-editor.tsx).
+ * summary, the skills, the jobs' points and dates, the schools and their dates, and the projects'
+ * points and links (`resumeOf` in resume-editor.tsx).
  */
 export function editFor(finding: ResumeFinding, resume: StructuredResume): FindingEdit | null {
   const { id, section, where } = finding;
@@ -117,6 +113,15 @@ export function editFor(finding: ResumeFinding, resume: StructuredResume): Findi
       label: text.open.contact,
       of: text.open.contactField[at],
       at: { part: 'contact', entry: where?.entryIndex, field: at },
+    };
+  }
+  if (section === 'education') {
+    if (id === 'education-empty') return { label: text.open.education, at: { part: 'education' } };
+    if (field !== 'start' && field !== 'end') return null;
+    return {
+      label: text.open.education,
+      of: fill(text.open.forEntry, { place: placeName(finding, resume) }),
+      at: { part: 'education', entry: where?.entryIndex, field },
     };
   }
   if (section !== 'experience' && section !== 'projects') return null;

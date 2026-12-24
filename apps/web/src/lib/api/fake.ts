@@ -2806,7 +2806,7 @@ function firstDraftResume(): StructuredResume {
       },
     ],
     education: [{ id: 'd1', school: 'State University', degree: 'BSc', details: [] }],
-    certifications: [],
+    certifications: [{ id: 'c1', name: 'Example Safety Course', date: '2017' }],
     projects: [],
   };
 }
