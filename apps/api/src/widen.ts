@@ -646,6 +646,8 @@ const TIERED_WORK =
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
+/** A visa named by its tier or grade ("tier 4 visa", "visa L1"): without it, "visa" finds the company. */
+const SOME_VISA = /(?<!\b(?:h-?1-?b|sponsor(?:s|ing)?) )\bvisas?\b(?! sponsor)/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
   /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
@@ -666,7 +668,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .split(/\s+/)
     .join(' ')
     .trim();
-  if (line.search(TIER) < 0 || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
+  if (line.search(TIER) < 0 || SOME_VISA.test(line)) return undefined;
+  if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const left = line
     .replace(TIER, ' \n ')
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
