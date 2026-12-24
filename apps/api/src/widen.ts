@@ -642,13 +642,13 @@ const TIER = (() => {
 })();
 /** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
 const TIERED_WORK =
-  /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations cent(?:er|re))\b/i;
+  /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations (?:cent(?:er|re)|analyst|engineer|technician|specialist)s?)\b/i;
 /** A job by its noun: "software engineer L2, customer support" has the grade of the engineer. */
 const JOB_NOUN =
   /\b(?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
-/** Support with no field said before it, nor a job's noun after it. */
+/** Support with no field said before it (a shift is none), nor a job's noun after it. */
 const ANY_SUPPORT =
-  /^support\b(?! (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b)/i;
+  /^(?:(?:(?:night|day|evening|graveyard|weekend|rotating) shifts?|nights?|weekends?|24 ?[x/] ?7|bilingual|urgent) )*support\b(?! (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b)/i;
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
@@ -662,7 +662,7 @@ const WORKPLACE =
   /\b(?:(?:fully|100%)[ -])?(?:remote|hybrid|on[ -]?site|in[ -](?:office|person)|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
 /** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
 const TWO_JOBS =
-  /(?:^| )or |\bsupport, support\b|\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
+  /(?:^| )or |\bsupport, support\b|\b(?:support|(?:help|service)?desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?!(?:maintenance|operations)\b)(?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
 
 /**
  * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
@@ -679,6 +679,12 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const marked = line
     .replace(TIER, ' \n ')
+    // "NOC/L1 analyst", and "L1 support or L2 in Austin".
+    .replace(/\/ +(?=\n)/g, ' ')
+    .replace(
+      /(?<=\n.*\b(?:support|desk|noc|soc|analyst|engineer|technician)s?) (?:or|and) +(?=\n +(?:$|,|in |near |remote|hybrid))/gi,
+      ' ',
+    )
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
     .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
   const isGrade = marked
@@ -687,14 +693,14 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
       (part) =>
         part.includes('\n') &&
         JOB_NOUN.test(part) &&
-        !/\b(?:support|desk|noc|soc|operations)\b/i.test(part),
+        !/\b(?:support|(?:help|service)?desk|noc|soc|operations)\b/i.test(part),
     );
   if (isGrade) return undefined;
   const left = marked
-    .replace(/ with(?: an?)? +\n +experience\b/gi, ' ')
+    .replace(/(?: with(?: an?)?)? +\n +experience\b/gi, ' ')
     // "Support for L2 in Austin".
     .replace(
-      /(?<=\b(?:support|desk|noc|soc|analyst|engineer|technician|specialist)s?(?: jobs?| roles?)?)(?: (?:with|for|in|as|at|of)){1,3} +(?=\n)/gi,
+      /(?<=\b(?:support|(?:help|service)?desk|noc|soc|analyst|engineer|technician|specialist)s?(?: jobs?| roles?)?)(?: (?:with|for|in|as|at|of)){1,3} +(?=\n)/gi,
       ' ',
     )
     .replace(/(?: (?:with|for|in|as|at|of)){1,3} +\n *$/, '')
@@ -720,7 +726,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
     .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
-  const named = /^soc$/i.test(work)
+  const named = /^soc(?: (?:night|day|evening|weekend) shift)?$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
     : ANY_SUPPORT.test(work) && !TWO_JOBS.test(work)
       ? job.replace(/\bsupport\b/i, 'IT support')
