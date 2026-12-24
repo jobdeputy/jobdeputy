@@ -111,32 +111,42 @@ test('a slow boot shows the loader, then hands over to the app', async ({ page }
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 });
 
-/** One painted frame of a boot, as `recordFrames` saw it. */
-type Frame = { drawn: boolean; logo: boolean; revealed: number; shown: number };
+/** One look at a boot, as `recordFrames` saw it: a painted frame, or the loader changing state. */
+type Frame = { drawn: boolean; logo: boolean; painted: boolean; revealed: number; shown: number };
 
 /**
  * Records every frame until the loader has gone: whether the page is drawn, whether the logo shows,
  * how far the loader has faded in, and how clearly it shows (its fade-in and fade-out together).
+ * Also looks the moment the loader's state changes: with slow frames (Linux WebKit) its fade-out
+ * can be over before the next one, and no painted frame has both the loader and the page.
  */
 async function recordFrames(page: Page) {
   await page.evaluate(() => {
     const frames: Frame[] = [];
     Object.assign(window, { bootFrames: frames });
     const opacity = (element: Element) => Number(getComputedStyle(element).opacity);
-    const look = () => {
+    const look = (painted: boolean) => {
       const loader = document.getElementById('boot-loader');
       const reveal = loader?.firstElementChild;
       const logo = loader?.querySelector('img');
-      if (!loader || !reveal || !logo) return;
+      if (!loader || !reveal || !logo) return false;
       frames.push({
         drawn: document.querySelector('#root h1') !== null,
         logo: getComputedStyle(logo).visibility === 'visible',
+        painted,
         revealed: opacity(reveal),
         shown: opacity(reveal) * opacity(loader),
       });
-      requestAnimationFrame(look);
+      return true;
     };
-    requestAnimationFrame(look);
+    const everyFrame = () => {
+      if (look(true)) requestAnimationFrame(everyFrame);
+    };
+    requestAnimationFrame(everyFrame);
+    new MutationObserver(() => look(false)).observe(
+      document.getElementById('boot-loader') as HTMLElement,
+      { attributeFilter: ['data-state'] },
+    );
   });
   return () => page.evaluate(() => (window as unknown as { bootFrames: Frame[] }).bootFrames);
 }
@@ -170,7 +180,7 @@ test('a page ready while the loader fades in is never covered by it (#980)', asy
     const seen = (window as unknown as { bootFrames: Frame[] }).bootFrames;
     return (
       typeof reveal?.startTime === 'number' &&
-      seen.some((frame) => frame.logo && frame.revealed > 0)
+      seen.some((frame) => frame.painted && frame.logo && frame.revealed > 0)
     );
   });
   release();
@@ -181,11 +191,12 @@ test('a page ready while the loader fades in is never covered by it (#980)', asy
   expect(all.some((frame) => !frame.drawn && frame.logo && frame.revealed > 0)).toBe(true);
   const over = all.filter((frame) => frame.drawn);
   expect(over.length).toBeGreaterThan(0);
-  // Over the drawn page: no logo in any frame, and the loader only ever gets fainter.
+  // Over the drawn page: no logo at any look, and the loader only ever gets fainter on screen.
   expect(over.filter((frame) => frame.logo)).toEqual([]);
+  const painted = over.filter((frame) => frame.painted);
   for (const key of ['revealed', 'shown'] as const) {
-    const rises = over.filter(
-      (frame, at) => at > 0 && frame[key] > (over[at - 1]?.[key] ?? 1) + 0.001,
+    const rises = painted.filter(
+      (frame, at) => at > 0 && frame[key] > (painted[at - 1]?.[key] ?? 1) + 0.001,
     );
     expect(rises, key).toEqual([]);
   }
