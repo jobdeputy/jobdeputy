@@ -18,6 +18,12 @@ const code = (file: string) =>
     .filter((line) => !line.trim().startsWith('#'));
 
 describe('the workflows', () => {
+  it('delete a left-over PR stack by its own name, never a nested stack of it (#857)', () => {
+    // delete-pr-stack.sh refuses a nested stack's name, which would end the clean-up there.
+    const cleanup = code(join(github, 'workflows', 'integration-cleanup.yml')).join('\n');
+    expect(cleanup).toMatch(/startswith\("jobdeputy-dev-pr"\)[^']*select\(\.ParentId == null\)/);
+  });
+
   it('pin every outside action to a commit, never a tag that can be moved', () => {
     const unpinned = files.flatMap((file) =>
       code(file)

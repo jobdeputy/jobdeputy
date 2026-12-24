@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCostMode,
   CRAWL_ERRORS,
   type CrawlErrorCode,
   crawlLimitsConfig,
@@ -230,6 +231,18 @@ describe('tiers (#74)', () => {
     expect(() =>
       crawlLimitsConfig.parse({ dailyDefault: 20, dailyMax: 50, agentCallsPerMinute: 0 }),
     ).toThrow();
+  });
+
+  it('a person gets 50 chat messages a day whatever their tier, 10 in low-cost mode (#857)', () => {
+    const config = crawlLimitsConfig.parse({ dailyDefault: 20, dailyMax: 50 });
+    const lowCost = { ...config, costMode: 'low-cost' as const };
+    for (const tier of ['free', 'premium'] as const) {
+      expect(limitsForTier(config, tier).chatMessagesPerDay).toBe(50);
+      expect(limitsForTier(lowCost, tier).chatMessagesPerDay).toBe(10);
+    }
+    // Never raised by low-cost mode; and 0 is no setting (paused is how the chat stops).
+    expect(applyCostMode({ ...lowCost, chatMessagesPerDay: 4 }).chatMessagesPerDay).toBe(4);
+    expect(crawlLimitsConfig.safeParse({ ...config, chatMessagesPerDay: 0 }).success).toBe(false);
   });
 
   it('a setting without them gets 10 tailorings a month, and the built-in premium values', () => {

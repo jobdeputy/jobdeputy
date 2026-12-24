@@ -1,7 +1,8 @@
-import { App, CfnResource, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { App, CfnResource, NestedStack, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { CfnNatGateway } from 'aws-cdk-lib/aws-ec2';
 import { Key } from 'aws-cdk-lib/aws-kms';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Bucket, type CfnBucket } from 'aws-cdk-lib/aws-s3';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -169,6 +170,16 @@ describe('guards catch violations', () => {
     );
     expect(refused(policy([]))).toBe(true);
     expect(refused(policy(['https://claude.ai/oauth/mcp-oauth-client-metadata']))).toBe(false);
+  });
+
+  it('looks inside a nested stack too (#857)', () => {
+    const app = appWith((s) => {
+      new LogGroup(new NestedStack(s, 'Nested'), 'Forever', { retention: RetentionDays.INFINITE });
+    });
+    expect(checkGuards(app)).toContainEqual({
+      stack: 'probe/Nested',
+      message: expect.stringContaining('log retention'),
+    });
   });
 
   it('rejects S3 replication', () => {

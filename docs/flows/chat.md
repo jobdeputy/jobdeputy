@@ -1,0 +1,105 @@
+# Flow: the in-app chat (#857)
+
+A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
+
+**Built so far (slice 2a):** the endpoint, its limits and its stream. No model is called yet: the reply is one fixed sentence. On in dev and on personal and PR stacks, off in prod. No screen uses it yet.
+
+- **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
+
+```mermaid
+sequenceDiagram
+  actor P as Person
+  participant W as Web app (slice 3)
+  participant G as Chat's REST API
+  participant C as Chat function
+  participant DB as DynamoDB
+  P->>W: writes a message
+  W->>G: POST /chat/messages {message, conversation}
+  G->>G: checks the sign-in (Cognito, web scope) and its own rate limit
+  G->>C: invokes with response streaming
+  C->>C: checks the token's app client and the body (chatRequest)
+  C->>DB: users: is the account being deleted? (410)
+  C->>C: the admin's limits (SSM, kept 5 minutes): paused? (429)
+  C->>DB: usage: one more this minute, one more today (or 429, when to try again)
+  C-->>W: 200, text/event-stream
+  loop until the reply ends, 55 seconds at most
+    C-->>W: text, notice
+  end
+  C-->>W: done, or error
+```
+
+## The switch
+
+`chat` in `STAGES` (`infra/config/stages.ts`): `true` for dev, `false` for prod.
+
+- **Off:** none of the chat's resources exist, so there is nothing to call and nothing to pay for. A request to `/chat/messages` gets the HTTP API's 404.
+- **On:** the web app's `/config.json` has `chat: { url }`, the address to send a message to. Slice 3 reads it. Absent means off, as with `mcp`.
+- **To stop it quickly** where it is on: the cost mode `paused` ([runbook](../runbooks/crawl-limits.md#cost-modes-275)) refuses every message within 5 minutes, with all other AI work.
+
+## The address
+
+`https://api.<site>/chat/messages` on a stack with a site, `https://<id>.execute-api.…/chat/messages` elsewhere.
+
+- Only a REST API can stream, so the chat has one of its own beside the HTTP API. Both answer under `api.<site>` ([0033](../decisions/0033-api-at-its-own-domain.md)): requests under `/chat` go to the chat's, all others to the HTTP API. An infra test keeps the HTTP API free of routes under `/chat`.
+- One address means the site's security policy (CSP) already allows it.
+- It is not under `/me`, as other personal routes are, because the HTTP API owns that path.
+
+## The request
+
+`chatRequest` in `packages/shared/src/chat.ts`. Any other field is refused.
+
+| Field | Rule | Past it |
+|---|---|---|
+| `message` | 1 to 2,000 characters | 400, says the limit |
+| `conversation` | Turns `{role, text}`, `role` `user` or `assistant`, each answer after a message; at most 200 turns | 400 |
+| Exchanges read | The last 10 (a person's turn and its answer) | Older ones are dropped; the stream says so (`older_dropped`) |
+| Characters read | 24,000 in those exchanges | 400, says the limit |
+
+The conversation comes from the browser, so it is untrusted: it can't carry a permission, a tool call or a tool result.
+
+## The answer
+
+A refusal is a normal problem answer (`application/problem+json`). Otherwise the status is 200 and the body is server-sent events, each one `data:` line of JSON (`chatEvent`):
+
+| `type` | Holds | When |
+|---|---|---|
+| `text` | `text`: the next piece | Any number of times |
+| `notice` | `notice`: `older_dropped`, `partial` (stopped early, the best so far) or `cut_short` (the model's longest answer) | When it applies |
+| `error` | `problem`: as the API's problem answers | Last, if the reply failed. What came before stays |
+| `done` | `usage`: `inputTokens`, `outputTokens` | Last, otherwise |
+
+API Gateway refuses a bad sign-in itself, with a bare `{ message }`: 401 for no token or an ID token, and 403 for a forged one. The web app should take either as a sign-in to renew; which one an expired token gets isn't tested.
+
+A stream that ends with neither `done` nor `error` was cut off. The browser's `EventSource` can't send a `POST`, so the web app reads the stream with `fetch`.
+
+## Limits
+
+| Limit | Value | Refused with |
+|---|---|---|
+| Messages a minute, per person | 5 | 429 `chat-minute-limit`, `retryAfter` in seconds |
+| Messages a UTC day, per person, every tier | `chatMessagesPerDay`: 50, or 10 in low-cost mode ([runbook](../runbooks/crawl-limits.md)) | 429 `chat-daily-limit`, `resetAt` |
+| While paused | none | 429 `cost-paused` |
+| At the gateway, everyone together | 2 a second, burst 4 | 429 from API Gateway |
+| Time per message | 55 seconds (the function: 60) | The answer ends with `partial` |
+
+- Every 429 from our code has `Retry-After`.
+- A message is counted before the reply starts and never given back, so a failure can't be repeated for free. One refused for its body, or while paused, isn't counted.
+- AWS keeps a streaming function running after the browser leaves, so the 55 seconds are what bounds the cost of a message. They cover everything the function does.
+
+## Its rights
+
+The function may write only its counters in `usage` (those attributes and no others), and read whether the account is being deleted (`users`) and the admin's limits (SSM). It may not decrypt a key or call a model. Slice 2b adds what the reply needs.
+
+## Stored and logged
+
+- **Stored:** the counters `GRANT#chat#MIN#…` (a day) and `GRANT#chat#DAY#…` (7 days) in `usage` ([data model](../data-model.md)).
+- **Logged:** the outcome, the time taken and the token counts. Never the message, the conversation or the reply, also not inside an error: a unit test checks every path.
+
+## Where the code is
+
+| What | Where |
+|---|---|
+| The contract | `packages/shared/src/chat.ts` |
+| The function | `apps/api/src/chat.ts` |
+| The reply (a `ReplyRunner`; slice 2b replaces the placeholder) | `apps/api/src/chat-reply.ts` |
+| The API and the function's rights | `infra/lib/constructs/chat.ts`, a nested stack of the cell's |

@@ -1,4 +1,6 @@
-import type { App } from 'aws-cdk-lib';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type App, NestedStack } from 'aws-cdk-lib';
 import { ALL_REGIONS } from '../config/cells.js';
 
 /** Resource types that cost money while idle or break Region isolation. */
@@ -36,15 +38,30 @@ interface Template {
   Resources?: Record<string, { Type: string; Properties?: Record<string, unknown> }>;
 }
 
-/** Returns every guardrail violation across all stacks in the app. */
+/** Returns every guardrail violation across all stacks in the app, nested ones (#857) included. */
 export function checkGuards(app: App): GuardViolation[] {
   const assembly = app.synth();
   const violations: GuardViolation[] = [];
+  const stacks = [
+    ...assembly.stacks.map((artifact) => ({
+      stack: artifact.stackName,
+      region: artifact.environment.region,
+      template: artifact.template as Template,
+    })),
+    // A nested stack's template is a file of its parent's assets, not a stack of the assembly.
+    ...app.node
+      .findAll()
+      .filter((node) => NestedStack.isNestedStack(node))
+      .map((nested) => ({
+        stack: nested.node.path,
+        region: nested.region,
+        template: JSON.parse(
+          readFileSync(join(assembly.directory, nested.templateFile), 'utf8'),
+        ) as Template,
+      })),
+  ];
 
-  for (const artifact of assembly.stacks) {
-    const stack = artifact.stackName;
-    const region = artifact.environment.region;
-    const template = artifact.template as Template;
+  for (const { stack, region, template } of stacks) {
     const text = JSON.stringify(template);
 
     if (!ALL_REGIONS.includes(region)) {

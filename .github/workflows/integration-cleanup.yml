@@ -45,6 +45,8 @@ jobs:
               .StackSummaries[]
               | select(.StackName | startswith("jobdeputy-dev-pr"))
               | select(.StackStatus != "DELETE_COMPLETE")
+              # A nested stack (#857) goes with its parent.
+              | select(.ParentId == null)
               | select(.CreationTime < $cutoff)
               | .StackName' | sort -u | tr '\n' ' ')
           fi

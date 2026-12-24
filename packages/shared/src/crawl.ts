@@ -6,6 +6,7 @@ import {
 } from './applications.js';
 import { DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS } from './auto-apply.js';
 import { SPONSOR_FILTERS } from './catalog-job.js';
+import { DEFAULT_CHAT_MESSAGES_PER_DAY, LOW_COST_CHAT_MESSAGES_PER_DAY } from './chat.js';
 import { DERIVED_PREFIX, ulidId } from './documents.js';
 import { DEFAULT_LIST_COMPANIES, DEFAULT_LISTS_PER_DAY } from './lists.js';
 
@@ -261,6 +262,7 @@ export const lowCostLimits = z.strictObject({
   platformTailoringsPerMonth: z.number().int().min(0).max(1000).default(1),
   relevanceMaxJobs: z.number().int().min(1).max(50).default(20),
   agentCallsPerDay: z.number().int().min(1).max(20_000).default(300),
+  chatMessagesPerDay: z.number().int().min(1).max(1000).default(LOW_COST_CHAT_MESSAGES_PER_DAY),
 });
 export type LowCostLimits = z.infer<typeof lowCostLimits>;
 export const DEFAULT_LOW_COST_LIMITS: LowCostLimits = lowCostLimits.parse({});
@@ -311,6 +313,8 @@ export const crawlLimitsConfig = z
     /** #241 (0027): an agent's tool calls per grant, in a UTC minute and a UTC day. */
     agentCallsPerMinute: z.number().int().min(1).max(120).default(DEFAULT_AGENT_CALLS_PER_MINUTE),
     agentCallsPerDay: z.number().int().min(1).max(20_000).default(DEFAULT_AGENT_CALLS_PER_DAY),
+    /** #857 (0036): a person's messages to the in-app chat in a UTC day, the same for every tier. */
+    chatMessagesPerDay: z.number().int().min(1).max(1000).default(DEFAULT_CHAT_MESSAGES_PER_DAY),
     /**
      * #248 (0028): the least time between an application packet and its record for the record to
      * count toward auto-apply's clean streak.
@@ -353,6 +357,7 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimitsConfig = {
   applyCooldownDays: DEFAULT_APPLY_COOLDOWN_DAYS,
   agentCallsPerMinute: DEFAULT_AGENT_CALLS_PER_MINUTE,
   agentCallsPerDay: DEFAULT_AGENT_CALLS_PER_DAY,
+  chatMessagesPerDay: DEFAULT_CHAT_MESSAGES_PER_DAY,
   autoApplyMinGapSeconds: DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS,
   premium: { ...DEFAULT_PREMIUM_LIMITS },
   costMode: 'normal',
@@ -381,6 +386,7 @@ export function applyCostMode(config: CrawlLimitsConfig): CrawlLimitsConfig {
     ),
     relevanceMaxJobs: Math.min(config.relevanceMaxJobs, low.relevanceMaxJobs),
     agentCallsPerDay: Math.min(config.agentCallsPerDay, low.agentCallsPerDay),
+    chatMessagesPerDay: Math.min(config.chatMessagesPerDay, low.chatMessagesPerDay),
   };
 }
 
