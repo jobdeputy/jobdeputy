@@ -665,6 +665,7 @@ const TWO_JOBS =
 export function withoutTier(typed: string, home: readonly string[] = []): string | undefined {
   const line = typed
     .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
+    .replace(/\band ?\/ ?or\b/gi, 'or')
     .split(/\s+/)
     .join(' ')
     .trim();

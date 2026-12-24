@@ -870,6 +870,8 @@ describe('a support job without its tier (#1091)', () => {
     ['senior L2 support', 'senior IT support'],
     ['L2 support vacancies', 'IT support vacancies'],
     ['L2-support', 'IT support'],
+    ['L1 and/or L2 support', 'IT support'],
+    ['help desk tier 1 and/or tier 2', 'help desk'],
     ['help desk tier 1 h1b visa', 'help desk h1b visa'],
     ['tier 1 help desk Fort Wayne, IN', 'help desk Fort Wayne, IN'],
     ['tier 1 help desk Columbus, IN', 'help desk Columbus, IN'],
