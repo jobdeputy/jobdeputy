@@ -955,6 +955,22 @@ const LEVEL_LAST = new RegExp(
   'i',
 );
 const SAYS_WHO = new RegExp(`\\b(?:${WHO})s?\\b`, 'i');
+/** Not "job": "job developer" is a title. */
+const JOBS_FIRST =
+  /^(jobs|roles|positions|openings|vacancies|careers),? (?:(senior|sr\.?)(?: |$))?(.*)$/i;
+/**
+ * #1124: "jobs senior", "jobs senior Seattle" as "senior jobs" there, and "jobs data analyst" as
+ * the job alone.
+ */
+function jobsFirst(line: string, home: readonly string[]): string {
+  const [, jobs, level, after = ''] = JOBS_FIRST.exec(line) ?? [];
+  if (!jobs) return line;
+  if (level && (!after || placeAlone(after.replace(/^(?:in|near|around) /i, ''), home)))
+    return spaced(`${level} ${jobs} ${after}`);
+  const job = endingPlaces(codesLast(after, home), home)?.rest ?? after;
+  const isJob = SAYS_WHO.test(job) || job.split(' ').every((word) => WORK_WORD.test(word));
+  return isJob ? spaced(`${level ?? ''} ${after}`) : line;
+}
 /** "Senior" after a place is a level; "help desk Seattle staff" is the staff. */
 function levelFirst(line: string, home: readonly string[]): string {
   const [, said = '', senior, other] = LEVEL_LAST.exec(line) ?? [];
@@ -1086,7 +1102,7 @@ export function readWish(
     understood.sponsor = 'sponsors';
   }
   // #1118: "software engineer Seattle senior".
-  rest = levelFirst(rest, home);
+  rest = levelFirst(jobsFirst(rest, home), home);
   rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
