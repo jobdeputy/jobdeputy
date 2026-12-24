@@ -256,6 +256,32 @@ describe('IT or tech beside an industry (#989)', () => {
   ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
 });
 
+describe('in the industry (#992)', () => {
+  it.each([
+    ['software engineer in the defense industry', 'software engineer in defense'],
+    ['data analyst in finance industry in New York', 'data analyst in finance in New York'],
+    ['product manager in the banking sector remote', 'product manager in banking remote'],
+    ['software engineer in the real estate industry', 'software engineer in real estate'],
+    ['software engineer in the tech industry', 'software engineer'],
+    ['data analyst in the information technology sector', 'data analyst'],
+    ['jobs in the healthcare industry', 'jobs in healthcare'],
+  ])('%s is %s', (typed, asked) => expect(widened(typed) ?? typed).toBe(asked));
+
+  it.each([
+    'software engineer in the public sector',
+    'software engineer in private sector',
+    'engineer in the oil and gas industry',
+    'industry analyst',
+    'sector lead in Texas',
+  ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
+
+  it('reads jobs in the tech industry as any job', () => {
+    expect(aloneWords('jobs in the tech industry')).toBe('');
+    expect(aloneWords('programming jobs in the IT sector')).toBe('software developer');
+    expect(aloneWords('jobs in the healthcare industry')).toBeUndefined();
+  });
+});
+
 describe('a field of study, and what a job is not (#942)', () => {
   it.each([
     ['computer science jobs', 'software developer'],

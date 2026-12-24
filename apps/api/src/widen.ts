@@ -26,6 +26,12 @@ const PLAIN_FILTER = '(?:remote|hybrid|on-?site|(?:full|part)[- ]time|entry[- ]l
 const JOB_ENDED = `(?=(?:\\s+${PLAIN_FILTER}){0,3}(?:\\s*(?:,|$)|\\s+(?:in|near)\\b))`;
 const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
+  // #992: "in the defense industry". Titles do say "Public Sector".
+  [new RegExp(`\\s+in\\s+(?:the\\s+)?(?:${IT}|software)\\s+(?:industry|sector)\\b`, 'gi'), ''],
+  [
+    /\bin\s+(?!(?:the\s+)?(?:public|private)\s)(?:the\s+)?([\w-]{1,20}(?:\s+(?!in\b)[\w-]{1,20})?)\s+(?:industry|sector)\b/gi,
+    'in $1',
+  ],
   [
     new RegExp(`(?<![\\w-])(${INDUSTRY})\\s+${IT}(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`, 'gi'),
     '$1',
@@ -33,7 +39,7 @@ const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   // Not "health tech jobs in government", which asks for more.
   [
     new RegExp(
-      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
+      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})${JOB_ENDED}`,
       'gi',
     ),
     '$2 $1',
@@ -256,7 +262,9 @@ export function aloneWords(typed: string): string | undefined {
     // "Near US" is the country, unless the whole line is in capitals.
     .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
       /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
-    );
+    )
+    // #992: every job here is in it.
+    .replace(/ in (?:the )?(?:tech|technology|it|software) (?:industry|sector)$/i, '');
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
