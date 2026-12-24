@@ -29,7 +29,7 @@ function dateText(chosen: string | undefined, before: string | undefined): strin
 }
 
 /** An entry ID the résumé doesn't use yet (`e1`, `d1`, …, as its schema allows). */
-function freshIds(prefix: string, taken: Iterable<string>) {
+export function freshIds(prefix: string, taken: Iterable<string>) {
   const used = new Set(taken);
   let n = 0;
   return () => {

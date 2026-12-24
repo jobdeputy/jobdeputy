@@ -1154,6 +1154,21 @@ export const SCREENS: Screen[] = [
     steps: (page) =>
       toFindingField(page, 'Edit dates of Web Developer at Example Maps', 'End date'),
   },
+  // #1039: at a school's date, with one added below it.
+  {
+    name: 'resumes-edit-education',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toFindingField(page, 'Edit education for BSc at State University', 'End date');
+      const dialog = page.getByRole('dialog');
+      await press(dialog.getByRole('button', { name: 'Add a school' }));
+      await dialog.getByRole('group', { name: 'New school 1' }).waitFor();
+      const school = dialog.getByRole('group', { name: 'BSc at State University' });
+      await scrolledTo(school.getByRole('textbox', { name: 'End date' }));
+    },
+  },
   // Adding on the Résumés page: one in, being checked; one not added (not a PDF or DOCX).
   {
     name: 'resumes-adding',

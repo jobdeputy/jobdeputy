@@ -219,8 +219,6 @@ const IN_FILE: ResumeFindingId[] = [
   'experience-empty',
   // Its advice is a line about the gap, not another date.
   'employment-gap',
-  'education-empty',
-  'education-dates-missing',
 ];
 /** The rest, each with its button. A new finding is in neither until someone chooses. */
 const IN_EDITOR: Partial<Record<ResumeFindingId, string>> = {
@@ -244,6 +242,8 @@ const IN_EDITOR: Partial<Record<ResumeFindingId, string>> = {
   'date-unclear': 'Edit dates',
   'date-in-future': 'Edit dates',
   'employment-overlap': 'Edit dates',
+  'education-empty': 'Edit education',
+  'education-dates-missing': 'Edit education',
   'bullets-missing': 'Edit points',
   'bullets-many': 'Edit points',
   'bullets-without-number': 'Edit points',
@@ -312,10 +312,18 @@ describe('where a finding is changed', () => {
     }
   });
 
-  it('leaves a school’s dates to the person’s own file', () => {
+  it.each<ResumeFindingId>([
+    'dates-reversed',
+    'date-unclear',
+    'date-in-future',
+    'education-dates-missing',
+  ])('%s about a school opens its date', (id) => {
     const school = { section: 'education', where: { entryIndex: 0, field: 'end' } } as const;
-    expect(editFor(sample('dates-reversed', school), RESUME)).toBeNull();
-    expect(editFor(sample('date-unclear', school), RESUME)).toBeNull();
+    expect(editFor(sample(id, school), RESUME)).toEqual({
+      label: 'Edit education',
+      of: 'for BSc at State University',
+      at: { part: 'education', entry: 0, field: 'end' },
+    });
   });
 
   it('opens it at the place', () => {
@@ -365,14 +373,19 @@ describe('the list', () => {
 
   it('groups the findings under real headings, with where each is changed', () => {
     const onEdit = vi.fn();
-    // A school whose dates are the wrong way round: nothing in the editor changes those.
+    // A gap between two jobs: its advice is a line about it, which the editor has no field for.
+    const [first, second] = RESUME.experience;
     const [school] = RESUME.education;
-    if (!school) throw new Error('no school');
+    if (!first || !second || !school) throw new Error('no job or school');
     const resume = {
       ...RESUME,
+      experience: [
+        { ...first, start: 'Mar 2021', end: 'Present' },
+        { ...second, start: 'Jan 2015', end: 'Mar 2018' },
+      ],
       education: [
         school,
-        { ...school, id: 'd2', school: 'City College', start: '2018', end: '2015' },
+        { ...school, id: 'd2', school: 'City College', start: '2014', end: '2011' },
       ],
     };
     render(<Findings resume={resume} onEdit={onEdit} />);
@@ -384,14 +397,17 @@ describe('the list', () => {
       name: 'Edit contact details at your email',
     });
     const dates = fix.getByText('BSc at City College ends before it starts. Check both dates.');
-    expect(dates.closest('li')?.textContent).toContain('Change this in your own file.');
-    expect(dates.closest('li')?.querySelector('button')).toBeNull();
+    within(dates.closest('li') as HTMLElement).getByRole('button', {
+      name: 'Edit education for BSc at City College',
+    });
     // What is often fine as it is isn't told to change.
     const note = within(screen.getByRole('list', { name: 'Worth a look' }));
-    note.getByText('If you want to change this, do it in your own file.');
+    const gap = note.getByText(/^There are \d+ months between Clerk/).closest('li');
+    expect(gap?.textContent).toContain('If you want to change this, do it in your own file.');
+    expect(gap?.querySelector('button')).toBeNull();
     expect(note.queryByText('Change this in your own file.')).toBeNull();
     screen.getByText(
-      /^Edit changes your contact details, summary, skills and points, your job dates and your links\./,
+      /^Edit changes your contact details, summary, skills and points, your job dates, your schools and their dates, and your links\./,
     );
     const open = screen.getAllByRole('button', {
       name: 'Edit points under Map Editor at Example Maps',

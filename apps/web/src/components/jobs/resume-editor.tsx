@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type Dispatch,
   type FormEvent,
+  Fragment,
   type RefObject,
   type SetStateAction,
   useEffect,
@@ -33,6 +34,7 @@ import {
   tailoringsKey,
 } from '@/lib/api/tailorings.ts';
 import { cn } from '@/lib/utils.ts';
+import { CertificationFields, EducationFields } from './resume-education.tsx';
 import {
   type ContactField,
   ContactFields,
@@ -85,11 +87,11 @@ interface Point {
 
 /** #1022: a place in the form to open it at, by the résumé's own indexes (from 0). */
 export interface EditorPlace {
-  part: 'contact' | 'summary' | 'skills' | 'experience' | 'projects';
-  /** The skills group, job or project; in the contact's links, the link. */
+  part: 'contact' | 'summary' | 'skills' | 'experience' | 'education' | 'projects';
+  /** The skills group, job, school or project; in the contact's links, the link. */
   entry?: number | undefined;
   point?: number | undefined;
-  /** #1039: a fact's field: a contact detail, a job's date, a project's link. */
+  /** #1039: a fact's field: a contact detail, a job's or a school's date, a project's link. */
   field?: ContactField | 'links' | 'link' | 'start' | 'end' | undefined;
 }
 
@@ -111,6 +113,8 @@ function controlAt(
     return at(`contact-links-${moved < 0 ? entry : moved}`) ?? at('contact-links-add');
   }
   if (part === 'contact') return at(`contact-${field}`);
+  // A school removed in a kept draft, or none in the résumé: where one is added.
+  if (part === 'education') return at(`education-${entry}-${field}`) ?? at('education-add');
   if (field) return at(`${part}-${entry}-${field}`);
   if (part === 'skills') return at(`skills-${entry}`) ?? at('skills-0') ?? at('skills-add');
   const words = original[part][entry]?.bullets[point];
@@ -137,6 +141,26 @@ export function distinct<T extends { label: string }>(entries: T[]): T[] {
     return { ...e, label: fill(text.sameName, { label: e.label, n: String(n) }) };
   });
 }
+
+/** A school by the résumé's own words: "BSc at State University", or the school alone. */
+export function schoolNames(resume: StructuredResume): string[] {
+  const names = resume.education.map(({ degree, field, school }) => {
+    const studied = degree ?? field;
+    return {
+      label: studied
+        ? fill(copy.resumesPage.check.place.school, { degree: studied, school })
+        : school,
+    };
+  });
+  return distinct(names).map(({ label }) => label);
+}
+
+const entryNames = (resume: StructuredResume) => ({
+  schools: schoolNames(resume),
+  certifications: distinct(resume.certifications.map(({ name }) => ({ label: name }))).map(
+    ({ label }) => label,
+  ),
+});
 
 /** What the form starts from; `facts`: with the base résumé's own facts. */
 export function draftOf(resume: StructuredResume, facts = false): Draft {
@@ -479,7 +503,8 @@ export function refusalWords(failure: unknown): string {
  * #124: the résumé's section form (summary, skills, each entry's points), shared by the tailored
  * version's editor and the base résumé's (Résumés). `submit` saves the edited résumé and returns
  * the words to say when it was refused, else nothing; then `onDone`. #1039: `facts` adds the base
- * résumé's own: contact details and links, each job's dates, a project's link.
+ * résumé's own: contact details and links, each job's dates, education, certifications, a project's
+ * link.
  */
 export function ResumeForm({
   original,
@@ -529,6 +554,11 @@ export function ResumeForm({
       if (!was.facts) return was;
       return { ...was, facts: typeof change === 'function' ? change(was.facts) : change };
     });
+  const setSchools = (change: (schools: Facts['schools']) => Facts['schools']) =>
+    setFacts((was) => ({ ...was, schools: change(was.schools) }));
+  const setCertifications = (
+    change: (certifications: Facts['certifications']) => Facts['certifications'],
+  ) => setFacts((was) => ({ ...was, certifications: change(was.certifications) }));
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
 
   async function save(event: FormEvent) {
@@ -568,6 +598,9 @@ export function ResumeForm({
         i === index ? { ...entry, bullets: change(entry.bullets) } : entry,
       ),
     }));
+
+  /** The schools and certifications by their names as read: they don't change as one is typed. */
+  const named = useMemo(() => entryNames(original), [original]);
 
   return (
     <form
@@ -691,8 +724,27 @@ export function ResumeForm({
         )}
       </fieldset>
 
-      {(['experience', 'projects'] as const).map((part) =>
-        draft[part].length === 0 ? null : (
+      {(['experience', 'education', 'projects'] as const).map((part) =>
+        part === 'education' ? (
+          draft.facts && (
+            <Fragment key={part}>
+              <EducationFields
+                schools={draft.facts.schools}
+                labels={named.schools}
+                help={help}
+                pending={pending}
+                nextKey={nextKey}
+                onChange={setSchools}
+              />
+              <CertificationFields
+                certifications={draft.facts.certifications}
+                labels={named.certifications}
+                pending={pending}
+                onChange={setCertifications}
+              />
+            </Fragment>
+          )
+        ) : draft[part].length === 0 ? null : (
           <fieldset key={part} className="m-0 grid gap-5 border-0 p-0" disabled={pending}>
             <legend className="mb-1 p-0 font-[750]">
               {part === 'experience' ? text.experience : text.projects}

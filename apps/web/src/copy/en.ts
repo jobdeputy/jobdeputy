@@ -3994,7 +3994,32 @@ export const en = {
           'dates-reversed': 'This is before the start date. Check both.',
         },
         /** What is not edited here. */
-        rest: 'Everything else, such as your job titles, employers and education, stays as it is.',
+        rest: 'Everything else, such as your job titles, employers and degrees, stays as it is.',
+      },
+      /**
+       * #1022, #1039: education and certifications. A degree and a certification's name count as
+       * proof of skills when a résumé is tailored, so they are not typed here.
+       */
+      education: {
+        education: 'Education',
+        degreeStays:
+          'A degree stays as your file says it, because it counts as proof of your skills. To add or change one, use your own file.',
+        school: 'School or university',
+        schoolNeeded: 'Write the school’s name, or remove this entry.',
+        start: 'Start date',
+        startHint: 'You can leave this out.',
+        end: 'End date',
+        endHint: 'The year is enough. Still studying? Write when you expect to finish.',
+        add: 'Add a school',
+        newEntry: 'New school {n}',
+        remove: 'Remove',
+        removeEntry: 'Remove {entry}',
+        certifications: 'Certifications',
+        nameStays:
+          'A certification’s name stays as your file says it, because it counts as proof of your skills. To add one, or bring back one you removed, use your own file.',
+        issuer: 'Issued by',
+        date: 'Date',
+        dateHint: 'The year is enough.',
       },
     },
     /**
@@ -4030,7 +4055,7 @@ export const en = {
       },
       /** What the editor has no field for, and what the person can do instead. */
       inFileNote:
-        'Edit changes your contact details, summary, skills and points, your job dates and your links. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
+        'Edit changes your contact details, summary, skills and points, your job dates, your schools and their dates, and your links. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
       inFile: 'Change this in your own file.',
       /** The same for what is often fine as it is (Worth a look). */
       inFileMaybe: 'If you want to change this, do it in your own file.',
@@ -4054,6 +4079,8 @@ export const en = {
         dates: 'Edit dates',
         link: 'Edit link',
         ofEntry: 'of {place}',
+        education: 'Edit education',
+        forEntry: 'for {place}',
       },
       /** A finding's place, in the résumé's own words. */
       place: {

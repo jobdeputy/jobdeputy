@@ -1,4 +1,5 @@
 import type { StructuredResume } from '@jobdeputy/shared/resume';
+import { evidenceText } from '@jobdeputy/shared/resume-checks';
 import { type ResumeFindingId, resumeFindings } from '@jobdeputy/shared/resume-findings';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +7,8 @@ import { type EditorPlace, ResumeForm } from '../src/components/jobs/resume-edit
 import { editFor } from '../src/components/resumes/finding-words.ts';
 import { Dialog } from '../src/components/ui/dialog.tsx';
 
-// #1022, #1039: the base résumé's own facts in its editor: contact details, links, dates.
+// #1022, #1039: the base résumé's own facts in its editor: contact details, links, dates, and what
+// may be typed of education and certifications.
 
 afterEach(cleanup);
 
@@ -182,6 +184,202 @@ describe('the base résumé’s facts', () => {
   });
 });
 
+const entry = (name: string) => within(screen.getByRole('group', { name }));
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+/** With a degree, its field and details, which the form shows no field for. */
+const STUDIED: StructuredResume = {
+  ...RESUME,
+  education: [
+    {
+      id: 'd1',
+      school: 'State University',
+      degree: 'BSc',
+      field: 'Geography',
+      start: '2014',
+      end: '2018',
+      details: ['Honours'],
+    },
+    { id: 'd3', school: 'City College', details: [] },
+  ],
+  certifications: [
+    { id: 'c1', name: 'Survey licence', issuer: 'Example Board', date: '2019' },
+    { id: 'c2', name: 'First aid', date: '2020' },
+  ],
+};
+const [uni, college] = STUDIED.education as [
+  StructuredResume['education'][number],
+  StructuredResume['education'][number],
+];
+const [licence, aid] = STUDIED.certifications as [
+  StructuredResume['certifications'][number],
+  StructuredResume['certifications'][number],
+];
+const UNI = 'BSc at State University';
+
+describe('education and certifications', () => {
+  it.each<[string, string, string, string, Partial<StructuredResume>]>([
+    [
+      'a school',
+      UNI,
+      'School or university',
+      'North University',
+      { education: [{ ...uni, school: 'North University' }, college] },
+    ],
+    [
+      'a start date',
+      UNI,
+      'Start date',
+      'Sep 2014',
+      { education: [{ ...uni, start: 'Sep 2014' }, college] },
+    ],
+    [
+      'an end date',
+      'City College',
+      'End date',
+      '2012',
+      { education: [uni, { ...college, end: '2012' }] },
+    ],
+    [
+      'an issuer',
+      'First aid',
+      'Issued by',
+      'Sample Clinic',
+      { certifications: [licence, { ...aid, issuer: 'Sample Clinic' }] },
+    ],
+    [
+      'a certification’s date',
+      'Survey licence',
+      'Date',
+      'May 2021',
+      { certifications: [{ ...licence, date: 'May 2021' }, aid] },
+    ],
+  ])('saves %s as typed, and nothing else changes', async (_, group, name, typed, change) => {
+    const submit = open(STUDIED);
+    type(field(name, entry(group)), `  ${typed} `);
+    save();
+    expect(await sent(submit)).toEqual({ ...STUDIED, ...change });
+  });
+
+  it('leaves out a date or an issuer that was cleared', async () => {
+    const submit = open(STUDIED);
+    type(field('Start date', entry(UNI)), '');
+    type(field('Issued by', entry('Survey licence')), ' ');
+    save();
+    const { start: _, ...undated } = uni;
+    const { issuer: __, ...bare } = licence;
+    expect(await sent(submit)).toEqual({
+      ...STUDIED,
+      education: [undated, college],
+      certifications: [bare, aid],
+    });
+  });
+
+  it('adds a school with an ID of its own, and leaves out one left empty', async () => {
+    const submit = open(STUDIED);
+    click('Add a school');
+    click('Add a school');
+    type(field('School or university', entry('New school 1')), 'Example Institute');
+    type(field('End date', entry('New school 1')), '2022');
+    save();
+    expect(await sent(submit)).toEqual({
+      ...STUDIED,
+      education: [
+        uni,
+        college,
+        { id: 'd2', school: 'Example Institute', end: '2022', details: [] },
+      ],
+    });
+  });
+
+  it('removes a school and a certification, and the others keep what they had', async () => {
+    const submit = open(STUDIED);
+    click(`Remove ${UNI}`);
+    click('Remove Survey licence');
+    type(field('End date', entry('City College')), '2012');
+    save();
+    expect(await sent(submit)).toEqual({
+      ...STUDIED,
+      education: [{ ...college, end: '2012' }],
+      certifications: [aid],
+    });
+  });
+
+  it('takes up to six schools, and no field more than the API does', () => {
+    open(STUDIED);
+    for (let n = 0; n < 4; n += 1) click('Add a school');
+    expect(screen.queryByRole('button', { name: 'Add a school' })).toBeNull();
+    const school = entry(UNI);
+    expect(field('School or university', school).maxLength).toBe(160);
+    expect(field('Start date', school).maxLength).toBe(40);
+    expect(field('End date', school).maxLength).toBe(40);
+    expect(field('Issued by', entry('First aid')).maxLength).toBe(120);
+    expect(field('Date', entry('First aid')).maxLength).toBe(40);
+  });
+
+  it.each([
+    ['one in the résumé', UNI, 'School or university', ' '],
+    ['a new one with only a date', 'New school 1', 'End date', '2020'],
+  ])(
+    'asks for the school’s name, which the API takes none without: %s',
+    (_, group, name, typed) => {
+      const submit = open(STUDIED);
+      click('Add a school');
+      type(field(name, entry(group)), typed);
+      save();
+      expect(screen.getByRole('alert').textContent).toMatch(/^Write the school’s name/);
+      const school = field('School or university', entry(group));
+      expect(school.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(school.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toMatch(/^Write the school’s name/);
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['an end before its start', 'End date', '2011', /before the start/],
+    ['an odd date', 'Start date', '09/14', /more than one way/],
+  ])(
+    'says what to look at in %s, at that school only, and still saves',
+    async (_, name, typed, words) => {
+      const submit = open(STUDIED);
+      // The one above is gone: the help still finds its own school.
+      click('Remove City College');
+      click('Add a school');
+      type(field('School or university', entry('New school 1')), 'Example Institute');
+      const input = field(name, entry(UNI));
+      type(input, typed);
+      fireEvent.focus(field('Name'));
+      expect(
+        document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toMatch(words);
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+      save();
+      expect((await sent(submit))?.education).toHaveLength(2);
+    },
+  );
+
+  it('takes nothing typed as proof of a skill in the honesty checks', async () => {
+    const submit = open(STUDIED);
+    click('Add a school');
+    const inputs = [UNI, 'City College', 'New school 1', 'Survey licence', 'First aid'].flatMap(
+      (name) => entry(name).getAllByRole('textbox'),
+    );
+    expect(inputs).toHaveLength(3 * 3 + 2 * 2);
+    for (const input of inputs) type(input, 'Kubernetes');
+    save();
+    const resume = await sent(submit);
+    if (!resume) throw new Error('nothing sent');
+    expect(resume.education).toHaveLength(3);
+    expect(evidenceText(resume, [])).toBe(evidenceText(STUDIED, []));
+  });
+
+  it('has no certifications part where the résumé has none', () => {
+    open({ ...STUDIED, certifications: [] });
+    expect(screen.queryByText('Certifications')).toBeNull();
+  });
+});
+
 describe('the help in the form', () => {
   const described = (input: HTMLElement) =>
     document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent;
@@ -270,17 +468,25 @@ describe('opened from a finding', () => {
     ['date-unclear', one({ start: '01/19', end: '2020' }), 'Start date'],
     ['date-in-future', one({ start: '2018', end: '2098' }), 'End date'],
     ['employment-overlap', one({ start: 'Jan 2020', end: 'Dec 2022' }), 'Start date'],
+    ['education-empty', { ...RESUME, education: [] }, 'Add a school'],
+    ['education-dates-missing', { ...STUDIED, education: [uni, college] }, 'End date'],
+    ['dates-reversed', { ...STUDIED, education: [{ ...uni, end: '2011' }] }, 'End date'],
+    ['date-unclear', { ...STUDIED, education: [{ ...uni, start: '09/14' }] }, 'Start date'],
   ])('%s: the focus is in its field', (id, resume, name) => {
     const finding = resumeFindings(resume, { now: new Date() }).findings.find((f) => f.id === id);
     if (!finding) throw new Error(`No ${id}`);
     const edit = editFor(finding, resume);
-    expect(edit?.label).toMatch(/^Edit (contact details|dates|link)$/);
+    expect(edit?.label).toMatch(/^Edit (contact details|dates|link|education)$/);
     open(resume, { startAt: edit?.at });
     const at = document.activeElement as HTMLInputElement;
     expect(at.labels?.[0]?.textContent ?? at.textContent).toBe(name);
     if (finding.section === 'experience') {
       const n = finding.where?.entryIndex ?? 0;
       expect(dates([EDITOR, CLERK][n] as string).getByRole('textbox', { name })).toBe(at);
+    }
+    if (finding.section === 'education' && finding.where) {
+      const n = finding.where.entryIndex ?? 0;
+      expect(entry([UNI, 'City College'][n] as string).getByRole('textbox', { name })).toBe(at);
     }
   });
 });
@@ -299,13 +505,14 @@ describe('a tailored version’s editor', () => {
       'Point 1 for Trail Finder',
     ]);
     expect(screen.queryByRole('button', { name: 'Add a link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a school' })).toBeNull();
     screen.getByText('Your contact details, education, and certifications stay as they are.');
   });
 
-  it('keeps contact details, links and dates as they were in what it saves', async () => {
-    const submit = open(RESUME, { facts: false });
+  it('keeps contact details, links, dates and education as they were in what it saves', async () => {
+    const submit = open(STUDIED, { facts: false });
     type(field('Summary'), 'My own words.');
     save();
-    expect(await sent(submit)).toEqual({ ...RESUME, summary: 'My own words.' });
+    expect(await sent(submit)).toEqual({ ...STUDIED, summary: 'My own words.' });
   });
 });
