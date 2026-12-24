@@ -1,11 +1,20 @@
 import { copy, fill, perPeriod, plural } from '@/copy/index.ts';
-import type { MinPay, SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
+import type { LeftOut, MinPay, SavedFilters, Understood } from '@/lib/api/open-jobs.ts';
 
-const { filters: text, moreRoles, sponsorNames } = copy.searchPage.role;
+const { filters: text, leftOut: left, moreRoles, sponsorNames } = copy.searchPage.role;
 const names = copy.profilePage.search;
 
 /** How many roles, places, or words left out, are named before the rest are only counted. */
 const NAMED = 3;
+
+/** The filters counted, in the order they are named. */
+const LEFT_OUT = [
+  'excludeCompanies',
+  'excludeWords',
+  'postedWithin',
+  'payStatedOnly',
+  'minPay',
+] as const satisfies readonly (keyof LeftOut)[];
 
 const lower = (word: string) => word.toLocaleLowerCase(copy.locale);
 
@@ -92,6 +101,18 @@ export function savedFiltersText(saved: SavedFilters | undefined): string | unde
     ...(excludeCompanies.length > 0 ? [plural(text.companies, excludeCompanies.length)] : []),
   ];
   return parts.length > 0 ? parts.join(', ') : undefined;
+}
+
+/**
+ * #1036: how many jobs each filter alone left out, in words ("4 from companies you leave out, 12
+ * with no stated pay"); undefined when none left out any.
+ */
+export function leftOutText(leftOut: LeftOut | undefined): string | undefined {
+  const parts = LEFT_OUT.flatMap((filter) => {
+    const count = leftOut?.[filter] ?? 0;
+    return count > 0 ? [plural(left[filter], count)] : [];
+  });
+  return parts.length > 0 ? fill(left.line, { list: parts.join(', ') }) : undefined;
 }
 
 /**

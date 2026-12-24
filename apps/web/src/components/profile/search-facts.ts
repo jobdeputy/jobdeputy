@@ -26,7 +26,7 @@ export function kindFacts(saved: Settings): [FactRow, FactRow, FactRow] {
   ];
 }
 
-export function whereFacts(saved: Settings): [FactRow, FactRow, FactRow] {
+export function whereFacts(saved: Settings): [FactRow, FactRow] {
   const places = (Array.isArray(saved.locations) ? (saved.locations as Place[]) : []).map((p) =>
     [p.city, p.region, copy.profilePage.countries[p.country] ?? p.country]
       .filter(Boolean)
@@ -45,21 +45,25 @@ export function whereFacts(saved: Settings): [FactRow, FactRow, FactRow] {
           })
         : undefined,
     ],
-    [text.where.exclude, listOf(saved.excludeKeywords).join(', ') || undefined],
   ];
 }
 
+/** The words that rule a job out by its title. */
+export const wordsFact = (saved: Settings): FactRow => [
+  text.leaveOut.words,
+  listOf(saved.excludeKeywords).join(', ') || undefined,
+];
+
 /**
- * #1036: the companies left out, how recently a job was posted, and only stated pay: the ones that
- * are on. No form here sets them yet, so one that is off has no row to fill in.
+ * #1036: the companies left out, how recently a job was posted, and only stated pay; one that is
+ * off has no value.
  */
-export function leaveOutFacts(saved: Settings): FactRow[] {
+export function leaveOutFacts(saved: Settings): [FactRow, FactRow, FactRow] {
   const { leaveOut } = text;
-  const companies = listOf(saved.excludeCompanies).join(', ');
   const within = typeof saved.postedWithin === 'string' ? saved.postedWithin : undefined;
   return [
-    ...(companies ? [[leaveOut.companies, companies] as const] : []),
-    ...(within ? [[leaveOut.posted, leaveOut.postedWithin[within] ?? within] as const] : []),
-    ...(saved.payStatedOnly === true ? [[leaveOut.pay, leaveOut.payStated] as const] : []),
+    [leaveOut.companies, listOf(saved.excludeCompanies).join(', ') || undefined],
+    [leaveOut.posted, within && (leaveOut.postedWithin[within] ?? within)],
+    [leaveOut.pay, saved.payStatedOnly === true ? leaveOut.payStated : undefined],
   ];
 }

@@ -32,7 +32,7 @@ export function lookingForFacts(profile: Profile, search: SavedAnswers): FactRow
         : undefined,
     ],
     // #1036: a filter that is on is never out of sight where the list may be empty for it.
-    ...leaveOutFacts(search),
+    ...leaveOutFacts(search).filter(([, value]) => value?.length),
   ];
 }
 

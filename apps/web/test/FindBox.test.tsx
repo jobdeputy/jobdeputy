@@ -238,11 +238,17 @@ describe('Find jobs’ one box (#851)', () => {
       total: 1,
       partial: true,
       savedFilters: { countries: ['US'], workplace: ['remote'], levels: ['senior'] },
+      leftOut: { payStatedOnly: 12, excludeCompanies: 1, minPay: 0 },
     }));
     expect(await screen.findByRole('heading', { name: '1 open job for “nurse”' })).toBeTruthy();
     const line = screen.getByText(/^Using your saved filters: Remote, United States, senior\./);
     const way = within(line).getByRole('link', { name: 'Change them' });
-    expect(way.getAttribute('href')).toBe('/profile#preferences');
+    expect(way.getAttribute('href')).toBe('/profile#search');
+    // #1036: how many each filter alone left out, with the count of jobs, so it is read out too.
+    const left = screen.getByText(
+      'Left out: 1 from a company you leave out, 12 with no stated pay.',
+    );
+    expect(left.closest('[role="status"]')).toBeTruthy();
     expect(screen.getByText(text.role.partial)).toBeTruthy();
     // One page: nothing more to say.
     expect(screen.queryByText(/ shown$/)).toBeNull();

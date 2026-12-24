@@ -1,11 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import {
+  leftOutText,
   savedFiltersText,
   savedRolesText,
   understoodParts,
 } from '../src/components/jobs/saved-filters.ts';
 import { perPeriod } from '../src/copy/index.ts';
-import type { SavedFilters, Understood } from '../src/lib/api/open-jobs.ts';
+import type { LeftOut, SavedFilters, Understood } from '../src/lib/api/open-jobs.ts';
+
+describe('how many jobs each filter left out, in words (#1036)', () => {
+  it.each<[string, LeftOut | undefined, string | undefined]>([
+    ['no count given', undefined, undefined],
+    ['none left out', {}, undefined],
+    ['a count of none', { excludeCompanies: 0 }, undefined],
+    ['one company’s job', { excludeCompanies: 1 }, 'Left out: 1 from a company you leave out.'],
+    [
+      'two, in the page’s order',
+      { payStatedOnly: 12, excludeCompanies: 4 },
+      'Left out: 4 from companies you leave out, 12 with no stated pay.',
+    ],
+    [
+      'one of each',
+      { excludeCompanies: 1, excludeWords: 1, postedWithin: 1, payStatedOnly: 1, minPay: 1 },
+      'Left out: 1 from a company you leave out, 1 with a word you leave out, 1 posted earlier, 1 with no stated pay, 1 that pays less than you want.',
+    ],
+    [
+      'several of the rest',
+      { excludeWords: 2, postedWithin: 3, minPay: 5 },
+      'Left out: 2 with words you leave out, 3 posted earlier, 5 that pay less than you want.',
+    ],
+    ['a filter newer than this page', { newer: 3 } as LeftOut, undefined],
+  ])('%s', (_, leftOut, words) => {
+    expect(leftOutText(leftOut)).toBe(words);
+  });
+});
 
 describe('the saved filters a search used, in words (#875)', () => {
   it.each<[string, SavedFilters | undefined, string | undefined]>([
