@@ -848,6 +848,13 @@ describe('a support job without its tier (#1091)', () => {
     ['L0/L1 support', 'IT support'],
     ['2nd level support', 'IT support'],
     ['help-desk tier 1', 'help-desk'],
+    ['L1 support engineer visa sponsorship', 'IT support engineer visa sponsorship'],
+    ['looking for tier 1 help desk', 'looking for help desk'],
+    ['looking for L2 support', 'looking for IT support'],
+    ['contract L2 support', 'contract IT support'],
+    ['tier 1–2 help desk', 'help desk'],
+    ['L1 - L3 support', 'IT support'],
+    ['SOC L2 senior analyst', 'SOC senior analyst'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(withoutTier(typed)).toBe(left);
   });
@@ -862,13 +869,22 @@ describe('a support job without its tier (#1091)', () => {
     'L3Harris help desk',
     'Level 3 Communications support engineer',
     'H1B or L1 help desk',
+    'IT support L2 visa',
+    'help desk L2 EAD',
+    'L3 Technologies help desk',
+    'design verification engineer L3, SoC',
+    'software engineer L2 or support engineer L1',
+    'tier 1 or help desk',
     'IT support L1 or H1B',
     'IT support IAT level 2',
     'help desk IAT level II',
     'IT support entry level 2-3 years',
-  ])('leaves "%s": a grade, a visa, a certificate, an employer, years, or no tier', (typed) => {
-    expect(withoutTier(typed)).toBeUndefined();
-  });
+  ])(
+    'leaves "%s": a grade, a visa, a certificate, an employer, years, two jobs, or no tier',
+    (typed) => {
+      expect(withoutTier(typed)).toBeUndefined();
+    },
+  );
 });
 
 describe('words that name no work, alone (#963)', () => {
