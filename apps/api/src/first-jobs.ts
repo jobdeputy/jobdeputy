@@ -36,7 +36,7 @@ import {
   SEARCH_PAGE_MAX,
   searchWords,
 } from './catalog-search.js';
-import { respelled } from './respell.js';
+import { placesRespelled, respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { readWish, type Understood } from './typed-wish.js';
 import { aloneWords, inSupportLines, widened, withoutSkills } from './widen.js';
@@ -297,9 +297,22 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         if (found.total > 0) return json(200, found);
         // #902: only a search that finds nothing is read as misspelled; then (#925) without the
         // words no job lists.
+        // #1033: a place first, in the words no place was read in: "san fransisco usa".
+        const { call: read } = readLine(asked.data.query);
+        const isPlaceOff = placesRespelled(read.query ?? '') !== undefined;
+        const placed = isPlaceOff ? placesRespelled(asked.data.query) : undefined;
+        const both = placed && respelled(placed);
         const right = respelled(asked.data.query);
         // The words as typed too: "Exxon Mobil" is no misspelling.
-        const lines = [right, right && widened(right, home), widened(asked.data.query, home)];
+        const lines = [
+          placed,
+          placed && widened(placed, home),
+          both,
+          both && widened(both, home),
+          right,
+          right && widened(right, home),
+          widened(asked.data.query, home),
+        ];
         // #958: "L2 support" as the UK says it; last, the job without the skills no open one names.
         for (const other of [inSupportLines, withoutSkills])
           for (const line of [asked.data.query, ...lines]) lines.push(line && other(line, home));
