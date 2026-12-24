@@ -112,6 +112,17 @@ describe('the public pages’ own HTML (#603)', () => {
     }
   });
 
+  it('says on the home page that the companies strip shows examples (#1031)', () => {
+    const page = parse(file('home.html'));
+    const rows = [...page.querySelectorAll('li')].filter((row) => /% fit/.test(row.textContent));
+    expect(rows).toHaveLength(copy.landing.companies.finds.length * 2);
+    for (const row of rows) expect(row.textContent).toMatch(/example/i);
+    const titles = [...page.querySelectorAll('h2')].map((one) => one.textContent.trim());
+    expect(titles).toContain(copy.landing.companies.title);
+    expect(copy.landing.companies.title).toMatch(/\bexample/i);
+    expect(text(file('home.html'))).not.toMatch(/found \d+\s?[mh] ago/);
+  });
+
   it('carries the ATS checker’s words and questions', () => {
     const html = file('ats-checker.html');
     expect(html).toContain(`<title>${copy.atsPage.tabTitle} · JobDeputy</title>`);

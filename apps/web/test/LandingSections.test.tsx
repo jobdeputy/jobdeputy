@@ -36,7 +36,7 @@ describe('App (landing sections)', () => {
     await renderApp();
     for (const label of [
       'Things people ask their deputy',
-      'Companies whose roles you can apply to',
+      'Example roles at companies you can apply to',
     ]) {
       const list = screen.getByRole('list', { name: label });
       const copyOfIt = list.nextElementSibling;
@@ -48,6 +48,23 @@ describe('App (landing sections)', () => {
         'Claude Code',
       ),
     ).toBeTruthy();
+  });
+
+  it('says the companies strip shows examples: its title, its name and every row (#1031)', async () => {
+    await renderApp();
+    const section = document.getElementById('companies-title')?.closest('section') as HTMLElement;
+    expect(within(section).getByRole('heading', { level: 2 }).textContent).toMatch(/\bexample/i);
+    const list = within(section).getByRole('list');
+    expect(list.getAttribute('aria-label')).toMatch(/\bexample/i);
+    // Both rows of the loop: the one read aloud and its hidden copy, which is on screen too.
+    const rows = [...section.querySelectorAll('li')];
+    expect(rows).toHaveLength(copy.landing.companies.finds.length * 2);
+    for (const row of rows) {
+      expect(row.textContent).toMatch(/% fit/);
+      expect(row.textContent).toMatch(/example/i);
+      // Nor a time, which reads as a live find.
+      expect(row.textContent).not.toMatch(/\bago\b|\bfound\b|just now/i);
+    }
   });
 
   it('keeps the hero the only section that is a direct child of main', async () => {
@@ -62,7 +79,7 @@ describe('App (landing sections)', () => {
       .map((heading) => heading.textContent);
     expect(titles).toEqual([
       'Applying to 100 jobs manually? Those days are over.',
-      'Roles we find at companies like these',
+      'Example roles at companies like these',
       '47 tabs open. 5 résumé versions. Which one did you send?',
       'From search to interview, handled.',
       'Put your deputy to work. Free.',
