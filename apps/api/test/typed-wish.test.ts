@@ -930,6 +930,18 @@ describe('a place first (#950)', () => {
 });
 
 describe('"jobs senior" (#1124)', () => {
+  // #1125
+  it.each([
+    ['jobs IT', 'IT jobs'],
+    ['jobs IT in Pune', 'IT jobs in Pune'],
+    ['remote jobs IT', 'remote IT jobs'],
+    ['jobs IT Pune', 'IT jobs Pune'],
+    ['jobs tech', 'tech jobs'],
+  ])('reads "%s" as "%s"', (line, usual) => {
+    for (const home of ['IN', 'US'])
+      expect(readWish(line, [home])).toEqual(readWish(usual, [home]));
+  });
+
   it.each([
     ['jobs senior', 'senior jobs'],
     ['remote jobs senior', 'senior remote jobs'],

@@ -1570,6 +1570,21 @@ describe('the catalog search (#608)', () => {
     expect(await found('iOS Swift designer')).toEqual([]);
   });
 
+  it('reads the older names of Microsoft 365 (#1125)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Principal IT Engineer, Microsoft 365' }),
+          line('2', { title: 'Office Administrator' }),
+          line('3', { title: 'Azure Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['Office 365', 'O365 admin', 'm365 jobs', 'Microsoft 365 administrator'])
+      expect(await found(query), query).toEqual(['1']);
+  });
+
   it('reads a certificate or a field by the name its jobs have (#1114)', async () => {
     const { search } = searcher(
       published({

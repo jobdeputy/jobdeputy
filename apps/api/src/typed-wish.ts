@@ -968,6 +968,9 @@ function jobsFirst(line: string, home: readonly string[]): string {
   const isPlace = () => endingPlaces(codesLast(`jobs ${after}`, home), home)?.rest === 'jobs';
   if (level && (!after || isPlace())) return spaced(`${level} ${jobs} ${after}`);
   const job = endingPlaces(codesLast(after, home), home)?.rest ?? after;
+  // #1125: "jobs IT in Pune" as "IT jobs" there, which may be any job.
+  if (/^(?:it|information technology|tech|technology)$/i.test(job) && after.startsWith(job))
+    return spaced(`${level ?? ''} ${job} ${jobs}${after.slice(job.length)}`);
   const isJob =
     SAYS_WHO.test(job) ||
     eitherJob(job) !== undefined ||
@@ -1105,7 +1108,9 @@ export function readWish(
     understood.sponsor = 'sponsors';
   }
   // #1118: "software engineer Seattle senior".
-  rest = levelFirst(jobsFirst(rest, home), home);
+  const inOrder = jobsFirst(rest, home);
+  const isMoved = inOrder !== rest;
+  rest = levelFirst(inOrder, home);
   rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
@@ -1134,7 +1139,7 @@ export function readWish(
       !/^new$/i.test(words.at(-1) ?? '')) ||
     isAnyTechJob(rest.trim(), home);
   if (namesNone && !notLevel.notLevel && Object.keys(understood).length === 0)
-    return { call: { query: typed } };
+    return { call: { query: isMoved ? rest : typed } };
   const bySkill = namesNone ? undefined : eitherSkill(rest);
   const either = bySkill ? undefined : eitherJob(rest);
   const work = namesNone

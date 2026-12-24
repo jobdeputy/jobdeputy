@@ -521,6 +521,11 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   ],
   // #1114
   [/^cc(?:na|np|ie)$/, ['network engineer']],
+  // #1125: no title says its older names, nor "administrator" beside it.
+  [
+    /^(?:(?:microsoft|ms|office|ms office|microsoft office) 365|[om]365)(?: (?:administrators?|admins?|engineers?))?$/,
+    ['microsoft 365'],
+  ],
   [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
   [
     /^(?:autonomous (?:vehicles?|cars?|driving)|self driving(?: (?:cars?|vehicles?))?)$/,

@@ -1252,3 +1252,19 @@ describe('a line that asks for no more than the newest jobs (#1040)', () => {
     expect(aloneWords(line, ['US'])).toBeUndefined();
   });
 });
+
+describe('"jobs IT" as "IT jobs" (#1125)', () => {
+  it.each([
+    ['jobs IT', 'IT jobs'],
+    ['jobs IT in Pune', 'IT jobs in Pune'],
+    ['jobs tech', 'tech jobs'],
+    ['openings technology in Pune', 'technology openings in Pune'],
+  ])('reads "%s"', (line, usual) => {
+    expect(aloneWords(line, ['IN'])).toBe(aloneWords(usual, ['IN']));
+    expect(aloneWords(line, ['IN'])).toBeDefined();
+  });
+
+  it('leaves IT support alone', () => {
+    expect(aloneWords('jobs IT support', ['IN'])).toBeUndefined();
+  });
+});
