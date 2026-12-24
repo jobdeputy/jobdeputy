@@ -14,6 +14,31 @@ const UNSAID_OF_INTERNSHIPS = new RegExp(
   `,? ?\\b(?:unpaid(?: or | ?/ ?)${PAID}|${PAID}(?:(?: or | ?/ ?)unpaid)?|${VISA_OF_STUDENTS}(?:(?: or | and | ?/ ?)${VISA_OF_STUDENTS})?)(?= (?:[\\w-]{1,20} ){0,4}intern(?:s|ships?)?\\b)`,
   'gi',
 );
+/**
+ * #989: every job here is an IT job, so "IT" or "tech" beside an industry adds nothing. Not of
+ * "automotive tech", a mechanic.
+ */
+const INDUSTRY =
+  '(?:(?:federal |us )?government|federal|public sector|health ?care|financ(?:e|ial)|banking|insurance|defen[cs]e|education|retail|pharma|energy|aerospace)';
+const IT = '(?:information\\s+technology|it|tech|technology)';
+const PLAIN_FILTER = '(?:remote|hybrid|on-?site|(?:full|part)[- ]time|entry[- ]level)';
+/** Nothing more of the job's own name, as in "healthcare IT remote support". */
+const JOB_ENDED = `(?=(?:\\s+${PLAIN_FILTER}){0,3}(?:\\s*(?:,|$)|\\s+(?:in|near)\\b))`;
+const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
+const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
+  [
+    new RegExp(`(?<![\\w-])(${INDUSTRY})\\s+${IT}(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`, 'gi'),
+    '$1',
+  ],
+  // Not "health tech jobs in government", which asks for more.
+  [
+    new RegExp(
+      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
+      'gi',
+    ),
+    '$2 $1',
+  ],
+];
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -366,6 +391,7 @@ export function widened(query: string, home: readonly string[] = []): string | u
     return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ');
+  for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
       .replace(framework, language)

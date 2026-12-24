@@ -217,6 +217,45 @@ describe('an internship by what no title says (#986)', () => {
   ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
 });
 
+describe('IT or tech beside an industry (#989)', () => {
+  it.each([
+    ['government it jobs', 'government jobs'],
+    ['Federal Government IT', 'Federal Government'],
+    ['public sector it jobs in Texas', 'public sector jobs in Texas'],
+    ['healthcare technology jobs', 'healthcare jobs'],
+    ['tech jobs in healthcare', 'healthcare jobs'],
+    ['it jobs in the public sector', 'public sector jobs'],
+    ['tech jobs in the banking industry in New York', 'banking jobs in New York'],
+    ['remote healthcare it jobs', 'remote healthcare jobs'],
+    ['government it jobs remote', 'government jobs remote'],
+    ['healthcare it jobs full time', 'healthcare jobs full time'],
+    ['tech jobs in healthcare remote', 'healthcare jobs remote'],
+    ['healthcare it remote', 'healthcare remote'],
+    ['healthcare it full time remote in Texas', 'healthcare full time remote in Texas'],
+    ['information technology jobs in healthcare', 'healthcare jobs'],
+    ['healthcare information technology jobs', 'healthcare jobs'],
+    ['remote tech jobs in healthcare', 'remote healthcare jobs'],
+    ['government it jobs 5 years experience', 'government jobs'],
+    ['government it 5 years experience', 'government'],
+    ['tech jobs in healthcare no degree', 'healthcare jobs'],
+  ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));
+
+  it.each([
+    'automotive tech jobs',
+    'government it support',
+    'healthcare it manager',
+    'healthcare it senior manager',
+    'healthcare it remote support',
+    'government it contract manager',
+    'government it contract jobs in Texas',
+    'non-tech jobs in healthcare',
+    'non-government it jobs',
+    'health tech jobs in government',
+    'tech jobs in Texas',
+    'it jobs',
+  ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
+});
+
 describe('a field of study, and what a job is not (#942)', () => {
   it.each([
     ['computer science jobs', 'software developer'],
