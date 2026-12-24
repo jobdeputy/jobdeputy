@@ -227,6 +227,13 @@ describe('IT or tech beside an industry (#989)', () => {
     ['it jobs in the public sector', 'public sector jobs'],
     ['tech jobs in the banking industry in New York', 'banking jobs in New York'],
     ['remote healthcare it jobs', 'remote healthcare jobs'],
+    ['government it jobs remote', 'government jobs remote'],
+    ['healthcare it jobs full time', 'healthcare jobs full time'],
+    ['tech jobs in healthcare remote', 'healthcare jobs remote'],
+    ['healthcare it remote', 'healthcare remote'],
+    ['government it jobs 5 years experience', 'government jobs'],
+    ['government it 5 years experience', 'government'],
+    ['tech jobs in healthcare no degree', 'healthcare jobs'],
   ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));
 
   it.each([
@@ -236,12 +243,6 @@ describe('IT or tech beside an industry (#989)', () => {
     'tech jobs in Texas',
     'it jobs',
   ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
-
-  it('reads MLOps alone as the job', () => {
-    expect(aloneWords('MLOps')).toBe('mlops engineer');
-    expect(aloneWords('ml ops jobs in Seattle')).toBe('mlops engineer in Seattle');
-    expect(aloneWords('mlops engineer')).toBeUndefined();
-  });
 });
 
 describe('a field of study, and what a job is not (#942)', () => {

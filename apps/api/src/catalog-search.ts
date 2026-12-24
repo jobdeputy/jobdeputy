@@ -439,6 +439,8 @@ function whoDoes(query: string): string | undefined {
 /** #972: a field typed alone, by the jobs in it, where few titles have the field's own word. */
 const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^devops$/, ['devops engineer']],
+  // #989
+  [/^ml ?ops$/, ['mlops engineer']],
   [
     /^(?:cyber|cyber ?security|information security|infosec)$/,
     ['security engineer', 'security analyst'],

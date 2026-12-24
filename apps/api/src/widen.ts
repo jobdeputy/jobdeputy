@@ -20,18 +20,21 @@ const UNSAID_OF_INTERNSHIPS = new RegExp(
  */
 const INDUSTRY =
   '(?:(?:federal |us )?government|federal|public sector|health ?care|financ(?:e|ial)|banking|insurance|defen[cs]e|education|retail|pharma|energy|aerospace)';
-const JOBS_ENDED = '(?= (?:in|near) |,|$)';
+/** Nothing more of the job's own name: the end, a place, or a filter's word. */
+const JOB_ENDED =
+  '(?=\\s*(?:,|$)|\\s+(?:in|near|remote|hybrid|on-?site|(?:full|part)[- ]time|contract|(?:entry|mid|senior)[- ]level|junior|senior|visa|sponsor\\w*|with|over|paying)\\b)';
+const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   [
     new RegExp(
-      `\\b(${INDUSTRY}) (?:it|tech|technology)( (?:jobs?|roles?|positions?|careers?))?${JOBS_ENDED}`,
+      `\\b(${INDUSTRY})\\s+(?:it|tech|technology)(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`,
       'gi',
     ),
-    '$1$2',
+    '$1',
   ],
   [
     new RegExp(
-      `\\b(?:it|tech|technology) (jobs?|roles?|positions?|careers?) in (?:the )?(${INDUSTRY})(?: (?:sector|industry))?${JOBS_ENDED}`,
+      `\\b(?:it|tech|technology)\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
       'gi',
     ),
     '$2 $1',
@@ -236,8 +239,6 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
   ],
   // #973: the language, not the payments network, when nothing is beside it.
   [/^swift$/i, 'swift developer'],
-  // #989: few titles say it, and many jobs are it.
-  [/^ml ?ops$/i, 'mlops engineer'],
   [
     /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?) ?){1,3}$/i,
     'jobs',
