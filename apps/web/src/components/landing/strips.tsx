@@ -88,7 +88,7 @@ export function IntegrationsStrip() {
   );
 }
 
-/** Under the intro: companies whose roles people apply to, sized like the AI apps strip. */
+/** Under the intro: example roles at companies people apply to, sized like the AI apps strip. */
 export function CompaniesStrip() {
   const { companies } = copy.landing;
   return (
@@ -103,12 +103,13 @@ export function CompaniesStrip() {
       <LogoMarquee
         label={companies.label}
         className="max-w-[1100px] [--marquee-duration:72s] sm:[--marquee-duration:60s]"
-        items={companies.finds.map(({ company, ago }) => {
+        items={companies.finds.map((company) => {
           const fit = FITS[company] ?? 80;
           const logo = COMPANY_LOGOS.find((l) => l.name === company);
           return {
             key: company,
-            // A role the deputy kept: the company, the role, how well it fits and when.
+            // A role as the deputy shows one: the company, the role, how well it fits, and that it is
+            // an example (#1031).
             content: (
               <span className="grid min-w-[13rem] gap-1.5 rounded-2xl border border-line-soft bg-white px-4 py-2.5 shadow-sm">
                 <span className="flex items-center justify-between gap-3">
@@ -131,7 +132,9 @@ export function CompaniesStrip() {
                   <span className="font-semibold whitespace-nowrap text-ink-soft">
                     {companies.roles[company]}
                   </span>
-                  <span className="whitespace-nowrap text-muted-foreground">{ago}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">
+                    {companies.example}
+                  </span>
                 </span>
               </span>
             ),

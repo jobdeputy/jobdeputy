@@ -299,7 +299,7 @@ test.describe('landing page', () => {
       if (!wash.onScreen) expect(wash.state).toBe('paused');
     }
     // The companies strip, far below the first screen, stands still until it is scrolled to.
-    const strip = page.getByRole('list', { name: 'Companies whose roles you can apply to' });
+    const strip = page.getByRole('list', { name: 'Example roles at companies you can apply to' });
     const track = strip.locator('xpath=..');
     await expect(track).toHaveCSS('animation-play-state', 'paused');
     await strip.scrollIntoViewIfNeeded();

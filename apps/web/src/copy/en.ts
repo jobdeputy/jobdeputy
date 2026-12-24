@@ -539,7 +539,7 @@ export const en = {
       },
     },
     companies: {
-      title: 'Roles we find at companies like these',
+      title: 'Example roles at companies like these',
       /** A role each company in the strip hires for, by the company's name in brand-logos.ts. */
       roles: {
         Google: 'Software Engineer',
@@ -552,19 +552,23 @@ export const en = {
         Airbnb: 'Data Scientist',
         Spotify: 'Machine Learning Engineer',
       } as Record<string, string>,
-      label: 'Companies whose roles you can apply to',
-      /** The finds strip (strips.tsx): example roles the deputy kept, and when (fits: FITS there). */
+      label: 'Example roles at companies you can apply to',
+      /**
+       * The finds strip (strips.tsx): made-up rows, not live finds, so each one says so and none
+       * shows a time (#1031). The fits are FITS there.
+       */
       fit: '{fit}% fit',
+      example: 'Example',
       finds: [
-        { company: 'Spotify', ago: 'found 2m ago' },
-        { company: 'Stripe', ago: 'found 9m ago' },
-        { company: 'Google', ago: 'found 14m ago' },
-        { company: 'Airbnb', ago: 'found 21m ago' },
-        { company: 'Microsoft', ago: 'found 33m ago' },
-        { company: 'Netflix', ago: 'found 1h ago' },
-        { company: 'Apple', ago: 'found 1h ago' },
-        { company: 'Meta', ago: 'found 2h ago' },
-        { company: 'Amazon', ago: 'found 3h ago' },
+        'Spotify',
+        'Stripe',
+        'Google',
+        'Airbnb',
+        'Microsoft',
+        'Netflix',
+        'Apple',
+        'Meta',
+        'Amazon',
       ],
     },
     journey: {
