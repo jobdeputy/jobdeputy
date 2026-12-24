@@ -54,7 +54,7 @@ const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
 ];
 /** #999: the kind of employer, one or more: "at a FAANG or Fortune 500 company". */
 const KIND_OF_EMPLOYER =
-  '(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies)|(?:early[ -]stage )?start-?ups?)\\b';
+  '(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:(?:top|good) )?(?:mncs?|(?:product|service)[ -]based)(?: compan(?:y|ies))?|(?:top|best)(?: tech)? compan(?:y|ies)|(?:early[ -]stage )?start-?ups?)\\b';
 const KINDS_OF_EMPLOYER = new RegExp(
   `,? ?\\b(?:(?:at|in|for)(?: an?| the)? )?${KIND_OF_EMPLOYER}(?:(?:,? (?:or|and) | ?[/,] ?)(?:an? )?${KIND_OF_EMPLOYER}){0,3}`,
   'gi',
