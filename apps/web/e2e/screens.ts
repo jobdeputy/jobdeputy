@@ -102,9 +102,15 @@ export const SCREENS: Screen[] = [
   // #561: the free ATS checker, before a file is chosen.
   { name: 'ats-checker', path: '/ats-checker', ready: '#ats-title' },
   // #773: the free cover letter page, before anything is chosen.
-  { name: 'cover-letter', path: '/cover-letter', ready: '#cover-letter-title' },
+  // Still, as the templates' page below: a drifting wash was caught in one of two places (#912).
+  { name: 'cover-letter', path: '/cover-letter', still: true, ready: '#cover-letter-title' },
   // #602: the free résumé templates page and its gallery.
-  { name: 'resume-templates', path: '/resume-templates', ready: '#resume-templates-title' },
+  {
+    name: 'resume-templates',
+    path: '/resume-templates',
+    still: true,
+    ready: '#resume-templates-title',
+  },
   // #912: a made-up résumé with no section headings, opened in a template: the page says so.
   {
     name: 'resume-templates-unread',
