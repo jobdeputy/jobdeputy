@@ -115,8 +115,15 @@ const NO_WORK = new Set(
     ' ',
   ),
 );
+/** #997: every job here is one, so it names no work either. In India "IT jobs" says the same. */
+const TECH_JOBS =
+  /^(?:tech|technology)(?: company)? (?:jobs?|roles?|positions?|careers?|openings?|vacancies)$/i;
+const IT_JOBS =
+  /^(?:it|information technology) (?:jobs?|roles?|positions?|careers?|openings?|vacancies)$/i;
+export const isAnyTechJob = (line: string, home: readonly string[]): boolean =>
+  TECH_JOBS.test(line) || (home[0] === 'IN' && IT_JOBS.test(line));
 /** How a wish starts when it is said, not searched: "I'm looking for a …". */
-const SAID =
+export const SAID =
   /^(?:(?:i|i['’]m|i am|we|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me)(?: (?:an?|some|any))? (?!for\b)(?=\S+ \S)/i;
 /** Not "no H1B visa sponsorship", nor the work of a "Visa Sponsorship Manager". */
 const SPONSORS =
@@ -712,7 +719,8 @@ export function readWish(
   rest = rest.replace(/ level ([1-5]|i{1,3}|iv|v)$/i, ' $1');
   // #916: "remote jobs" names no work: what the person saved says which. "Jobs" alone says nothing.
   const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const namesNone = words.every((word) => NO_WORK.has(word.toLowerCase()));
+  const namesNone =
+    words.every((word) => NO_WORK.has(word.toLowerCase())) || isAnyTechJob(rest.trim(), home);
   if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
   const either = eitherJob(rest);
   const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };

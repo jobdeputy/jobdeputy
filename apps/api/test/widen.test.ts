@@ -287,6 +287,42 @@ describe('in the industry (#992)', () => {
   });
 });
 
+describe('tech jobs alone (#997)', () => {
+  it.each([
+    ['tech jobs', ''],
+    ['Technology careers near me', ''],
+    ['best tech jobs', ''],
+    ['highest paying tech jobs', ''],
+    ['jobs in tech', ''],
+    ['tech jobs in Seattle', 'jobs in Seattle'],
+    ['jobs in tech in Seattle', 'jobs in Seattle'],
+    ['jobs at tech companies', ''],
+    ["I'm looking for tech jobs", ''],
+    ['I want a tech job', ''],
+    ['looking for tech jobs in Seattle', 'jobs in Seattle'],
+    ['tech company jobs in Seattle', 'jobs in Seattle'],
+    ['tech internships', 'internship'],
+    ['tech internship in Seattle', 'internship in Seattle'],
+  ])('%s is "%s"', (typed, asked) => expect(aloneWords(typed, ['US'])).toBe(asked));
+
+  it('reads "IT jobs" so in India alone', () => {
+    expect(aloneWords('it jobs in Pune', ['IN'])).toBe('jobs in Pune');
+    expect(aloneWords('looking for it jobs', ['IN'])).toBe('');
+    expect(aloneWords('it jobs', ['US'])).toBeUndefined();
+  });
+
+  it.each([
+    'tech',
+    'alltech jobs',
+    'Newtech careers',
+    'jobs in tech sales',
+    'georgia tech jobs',
+    'tech sales jobs',
+    'biotech jobs',
+    'tech lead',
+  ])('%s is searched as typed', (typed) => expect(aloneWords(typed, ['US'])).toBeUndefined());
+});
+
 describe('how students say it in the UK and India (#994)', () => {
   const now = new Date('2026-12-22T00:00:00Z');
   it.each([

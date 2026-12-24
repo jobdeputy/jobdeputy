@@ -287,7 +287,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           return query ? { ...again, understood: { ...again.understood, query } } : again;
         };
         // #963: "stem opt" alone, before "opt" finds what is optical.
-        const alone = aloneWords(asked.data.query);
+        const alone = aloneWords(asked.data.query, home);
         const byAlone = alone === undefined ? undefined : await instead(alone);
         if (byAlone) return json(200, byAlone);
         const found = await answer(asked.data.query);

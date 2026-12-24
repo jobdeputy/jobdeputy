@@ -1,7 +1,7 @@
 import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, isFullJob, placeLast, readWish } from './typed-wish.js';
+import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish, SAID } from './typed-wish.js';
 
 /**
  * #986: "paid", "paid or unpaid" and a student's visa before an internship: no title says them.
@@ -285,8 +285,11 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
   ],
   // #973: the language, not the payments network, when nothing is beside it.
   [/^swift$/i, 'swift developer'],
+  // #997
+  [/^(?:tech|technology) intern(?:s|ships?)?$/i, 'internship'],
   [
-    /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?) ?){1,3}$/i,
+    // #997: "best tech jobs", "highest paying jobs".
+    /^(?:(?:the|all|any|best|good|great|top|latest|newest|new|recent|more|open|w-?2(?: only)?|(?:high|highest|best|top|good|well)[- ](?:paying|paid))(?: |$)){0,3}(?:tech|technology)?$/i,
     'jobs',
   ],
 ];
@@ -295,21 +298,28 @@ const ALONE: readonly (readonly [RegExp, string])[] = [
  * before anything is searched, as "opt" starts "optical". Empty when any job will do; undefined for
  * every other line.
  */
-export function aloneWords(typed: string): string | undefined {
+export function aloneWords(typed: string, home: readonly string[] = []): string | undefined {
   const line = typed
     .trim()
     .split(/\s+/)
     .join(' ')
+    .replace(SAID, '')
     // "Near US" is the country, unless the whole line is in capitals.
     .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
       /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
     )
-    .replace(OUR_INDUSTRY, '');
+    .replace(OUR_INDUSTRY, '')
+    // #997: "jobs in tech in Seattle".
+    .replace(
+      /^(?:jobs?|roles?|careers?|positions?|openings?) (?:in|at|with) (?:tech|technology)(?: compan(?:y|ies))?(?= (?:in|near) |$)/i,
+      'all jobs',
+    );
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
   const [, words = '', jobs, where = ''] =
-    /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
+    /^(.{1,60}?)( (?:jobs?|roles?|positions?|careers?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
       line,
     ) ?? [];
+  if (jobs && isAnyTechJob(`${words}${jobs}`, home)) return where && `jobs${where}`;
   for (const [said, asked] of ALONE) {
     const found = said.exec(words);
     if (!found) continue;
