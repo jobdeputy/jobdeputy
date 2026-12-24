@@ -168,6 +168,103 @@ describe('postingParts, the mistakes it must not make', () => {
   });
 });
 
+// Each kind of mistake found by reading real postings (#1024), on made-up ones.
+describe('postingParts, headings as employers write them', () => {
+  it.each([
+    ['duties', 'What’s the role all about?'],
+    ['duties', 'How you’ll make impact'],
+    ['duties', "Here's what you'll do"],
+    ['duties', 'What the candidate will do'],
+    ['duties', 'What will I be doing?'],
+    ['duties', 'What you’ll get to do...'],
+    ['duties', 'Your daily impact at Example Co'],
+    ['duties', 'In this role, you can expect to'],
+    ['mustHave', 'Have you got what it takes?'],
+    ['mustHave', 'We’d love to hear from you if…'],
+    ['mustHave', 'You might thrive in this role if you:'],
+    ['mustHave', 'Our ideal support engineer will have:'],
+    ['mustHave', 'What makes you a good fit:'],
+    ['mustHave', 'What experience would help someone be successful in this role?'],
+    ['mustHave', 'Expectations/ Requirements:'],
+    ['niceToHave', 'Recommended qualifications'],
+    ['niceToHave', 'What makes you stand out:'],
+    ['niceToHave', 'You will also likely have (not required):'],
+    ['benefits', 'Full-time employees at Example Co enjoy these perks:'],
+    ['benefits', 'What Example Co can offer you:'],
+    ['other', 'Life at Example Co'],
+  ] as const)('reads as %s: "%s"', (part, heading) => {
+    const got = postingParts(`Welcome to us.\n\n${heading}\n\n- One thing\n- Another`);
+    expect(got.parts[part]).toContainEqual({ heading, lines: ['- One thing', '- Another'] });
+  });
+
+  it('does not take a list item for a heading by a word inside it', () => {
+    const got = postingParts(
+      'What you’ll do\n\nWrite business requirements\n\nAgree the benefits case\n\nThe team\n- Five',
+    );
+    expect(lines(got, 'duties')).toEqual([
+      'Write business requirements',
+      'Agree the benefits case',
+    ]);
+  });
+
+  it('ends the company story at a heading about the role', () => {
+    const got = postingParts(
+      'About Example Co\n\nWe make maps.\n\nHow you’ll make impact\n\nYou will draw maps.\n\n- Draw',
+    );
+    expect(setAside(got)).toEqual(['We make maps.']);
+    expect(lines(got, 'duties')).toEqual(['You will draw maps.', '- Draw']);
+  });
+
+  it('closes a list at the paragraph after it, but not at a requirement with no bullet', () => {
+    const closed = postingParts(
+      'Requirements\n- Go\n\nOur mission is to make maps for everyone.\n\nWhy Example Co?\n- Fun',
+    );
+    expect(lines(closed, 'mustHave')).toEqual(['- Go']);
+    const mixed = postingParts(
+      'Requirements\n- Go\n\nStrong understanding of call centres.\n\nExperience with rotas.',
+    );
+    expect(lines(mixed, 'mustHave')).toHaveLength(3);
+  });
+
+  it('reads pay with no heading, a zone and an amount a line, as what comes with the job', () => {
+    const pay = [
+      'Our pay ranges depend on where you live.',
+      'Zone 1: the coast',
+      '$110,000—$140,000 USD',
+      'Zone 2: everywhere else',
+      '$100,000—$130,000 USD',
+    ];
+    const got = postingParts(
+      text(
+        'Preferred\n- Kafka',
+        '',
+        pay.join('\n\n'),
+        '',
+        `We keep your data safe. ${'x'.repeat(80)}`,
+      ),
+    );
+    expect(lines(got, 'niceToHave')).toEqual(['- Kafka']);
+    expect(lines(got, 'benefits')).toEqual(pay);
+    expect(lines(got, 'other')).toHaveLength(1);
+  });
+
+  it('keeps a list whole when its lines were cut short, and reads "-Go" as an item', () => {
+    const got = postingParts(
+      'Desired Qualifications:\n-Work with a wide range of\nemployees with other skills\n-Write well',
+    );
+    expect(lines(got, 'niceToHave')).toHaveLength(3);
+    expect(postingParts('The role\n-Own the plan\n-Run it').opening).toEqual([
+      'Own the plan',
+      'Run it',
+    ]);
+  });
+
+  it('keeps facts straight under a heading in its part', () => {
+    const got = postingParts('What you’ll do\n\nLocation: Pune\n\nReports to: the lead\n\n- Build');
+    expect(lines(got, 'duties')).toEqual(['Location: Pune', 'Reports to: the lead', '- Build']);
+  });
+});
+
 /** A repeatable random number below `n` (no `Math.random`: a failure must come back). */
 function randomFrom(seed: number) {
   let state = seed;

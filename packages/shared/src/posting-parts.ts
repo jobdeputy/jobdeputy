@@ -78,11 +78,16 @@ const NAMED_PARTS = ['duties', 'mustHave', 'niceToHave', 'benefits'] as const;
 const MAX_HEADING = 100;
 const MAX_QUOTE = 400;
 
-/** Any list item, also marks only some boards use, with or without a space ("•Go"). */
-const ITEM = /^(?:[-*–—·]\s|[•▪◦●‣⁃■○➢✓✔]|\d+[.)]\s)/u;
+/** Any list item, also marks only some boards use, with or without a space ("•Go", "-Go"). */
+const ITEM = /^(?:[-*–—·]\s|[-–—](?=[\p{L}\p{N}])|[•▪◦●‣⁃■○➢✓✔]|\d+[.)]\s)/u;
 const EQUAL_OPPORTUNITY =
   /\bequal(?:[- ]employment)?[- ]opportunit(?:y|ies)\b|\b(?:without regard to|regardless of)(?: their| your)? (?:race|age|gender|sex|colou?r|religion)\b|\bprovide reasonable accommodations?\b/i;
 const MONEY = /[$£€₹]\s?\d|\b\d+ ?LPA\b/i;
+/** How a paragraph about the job or the company starts or speaks; a requirement does not. */
+const SMALL_PRINT =
+  /^\*?(?:we|this|these|the|if|you|please|at|for|in|as|by|to|all|it|not|note|a note|interested|applicants?|candidates?)\b|\b(?:we|our)\b|\bplease\b/i;
+/** A line that is only an amount: "$90,000 - $110,000 USD". */
+const AMOUNT = /^[A-Z]{0,3} ?[$£€₹]\s?\d[^\n]{0,50}$/;
 const PAY = /\b(?:salary|pay|compensation|remuneration)\b/i;
 /** A line that says itself that it is a wish ("- Nice to have: Kafka"). */
 const WISH = /^(?:nice[- ]to[- ]have|good to have|bonus points)\b/i;
@@ -90,14 +95,21 @@ const WISH = /^(?:nice[- ]to[- ]have|good to have|bonus points)\b/i;
 const EXACT = new Map<string, PostingHeadingKind>();
 const STARTS = new Map<string, PostingHeadingKind>();
 const ENDS = new Map<string, PostingHeadingKind>();
+const WITHIN: [string, PostingHeadingKind][] = [];
+// The longest phrase first: "Recommended qualifications" is a wish, "qualifications" is not.
 for (const list of POSTING_HEADINGS) {
   for (const [kind, phrases] of Object.entries(list)) {
     for (const phrase of phrases) {
+      if (/^\*.*\*$/.test(phrase)) {
+        WITHIN.push([` ${phrase.replaceAll('*', '')} `, kind as PostingHeadingKind]);
+        continue;
+      }
       const at = phrase.startsWith('*') ? ENDS : phrase.endsWith('*') ? STARTS : EXACT;
       at.set(phrase.replaceAll('*', ''), kind as PostingHeadingKind);
     }
   }
 }
+WITHIN.sort(([a], [b]) => b.length - a.length);
 
 /** A heading as the lists write it: "What You’ll Do?" → "what you will do". */
 export function headingKey(line: string): string {
@@ -131,8 +143,16 @@ function endKind(words: string[]): PostingHeadingKind | undefined {
   return undefined;
 }
 
-/** What a heading is known as, and whether the whole of it is listed. */
-function known(line: string): { kind: PostingHeadingKind; whole: boolean } | undefined {
+interface Known {
+  kind: PostingHeadingKind;
+  /** The whole heading is listed. */
+  whole: boolean;
+  /** Only words inside it are listed, so it must also have text under it. */
+  loose?: boolean;
+}
+
+/** What a heading is known as. */
+function known(line: string): Known | undefined {
   if (line.length > MAX_HEADING) return undefined;
   const words = headingKey(line).split(' ');
   let from = 0;
@@ -151,7 +171,12 @@ function known(line: string): { kind: PostingHeadingKind; whole: boolean } | und
     words[0] === 'about' &&
     words.length > 1 &&
     !/^(?:the|this|your?|our|an?)$/.test(words[1] as string);
-  return company && isHeading(line) ? { kind: 'boilerplate', whole: false } : undefined;
+  if (company && isHeading(line.replace(/\.$/, ''))) return { kind: 'boilerplate', whole: false };
+  if (words.length > 14 || /[.,;!]$/.test(headingText(line).replace(/\.{3}$/, '')))
+    return undefined;
+  const all = ` ${words.join(' ')} `;
+  const within = WITHIN.find(([phrase]) => all.includes(phrase));
+  return within && { kind: within[1], whole: false, loose: true };
 }
 
 interface Open extends PostingSection {
@@ -162,6 +187,10 @@ interface Open extends PostingSection {
   nested: boolean;
   /** It is a line that carries its own label ("Experience: 3 years"). */
   field?: boolean;
+  /** Its last line is a list item, so a paragraph after it closes the list. */
+  listed?: boolean;
+  /** Pay with no heading of its own: it ends at the first paragraph about something else. */
+  pay?: boolean;
 }
 
 /** The posting's sections in order, each with its kind. */
@@ -190,13 +219,24 @@ function sections(text: string): Open[] {
     const item = ITEM.test(line);
     const before = nth === 0 ? '' : (all[at - 1] as string).trim();
     const marked = /^(?:#+\s|\*\*)/.test(line) || /[:：]\**$/.test(line);
+    const next = (all[filled[nth + 1] ?? all.length] ?? '').trim();
+    // Followed by a list or a paragraph. In a list with no bullets, short lines follow.
+    const heads = ITEM.test(next) || next.length > 80 || /[.!?]$/.test(next);
     const opens = before === '' || marked || ITEM.test(before) || /[.!?]$/.test(before);
 
     if (!item) {
       // "Requirements: 5+ years of Go": the line can't be cut, so it stays whole in its part.
       const colon = line.slice(0, MAX_HEADING).search(/[:：]\**\s/);
       const label = colon > 0 ? known(line.slice(0, colon)) : undefined;
-      if (label && opens && !(current.kind === 'benefits' && label.kind === 'niceToHave')) {
+      // "Location: Pune" straight under a heading is a fact about that part, not a new one.
+      const fact = label?.kind === 'other' && current.heading !== undefined && !current.filled;
+      if (
+        label &&
+        !label.loose &&
+        !fact &&
+        opens &&
+        !(current.kind === 'benefits' && label.kind === 'niceToHave')
+      ) {
         if (label.kind === 'benefits' && MONEY.test(line)) setApart('benefits', raw);
         else {
           current = start(label.kind);
@@ -214,23 +254,22 @@ function sections(text: string): Open[] {
         nth === 0 && found !== undefined && !found.whole && found.kind !== 'boilerplate';
       // "Bonus" and "Plus" among the benefits are pay, not wishes.
       const pay = current.kind === 'benefits' && /^(?:bonus|plus)$/.test(headingKey(line));
-      if (found && !title && !pay && (found.whole || opens) && !/[.,;]$/.test(line)) {
+      const holds = found?.whole || (opens && (heads || !found?.loose));
+      if (found && !title && !pay && holds && !/[.,;]$/.test(line.replace(/\.{3}$/, ''))) {
         if (found.kind === current.kind && !current.filled && current.heading !== undefined) {
           current.lines.push(raw);
         } else current = start(found.kind, raw);
         continue;
       }
-      if (nth > 0 && opens && isHeading(line) && !/\byou\b/i.test(line)) {
-        const next = (all[filled[nth + 1] ?? all.length] ?? '').trim();
-        // Followed by a list or a paragraph. In a list with no bullets, short lines follow.
-        if (ITEM.test(next) || next.length > 80 || /[.!?]$/.test(next)) {
-          if (current.heading !== undefined && current.kind !== 'other' && !current.filled) {
-            current.nested = true;
-          }
-          if (current.nested) current.lines.push(raw);
-          else current = start('other', raw);
-          continue;
+      const unlisted = nth > 0 && opens && heads && colon < 0 && isHeading(line);
+      if (unlisted && !/^\p{Ll}/u.test(headingText(line))) {
+        if (current.heading !== undefined && current.kind !== 'other' && !current.filled) {
+          current.nested = true;
         }
+        if (current.nested) current.lines.push(raw);
+        else current = start('other', raw);
+        current.listed = false;
+        continue;
       }
     }
 
@@ -240,10 +279,31 @@ function sections(text: string): Open[] {
       if (!item) current = start('other');
       continue;
     }
-    if (!item && current.kind !== 'benefits' && MONEY.test(line) && PAY.test(line)) {
-      setApart('benefits', raw);
-      if (current.kind === 'mustHave' || current.kind === 'niceToHave') current = start('other');
+    const list = /^(?:duties|mustHave|niceToHave)$/.test(current.kind);
+    // A paragraph after a list closes it: small print, or the company again. Not when the list
+    // goes on after it.
+    const closes =
+      current.listed && !item && before === '' && !ITEM.test(next) && SMALL_PRINT.test(line);
+    const pays = PAY.test(line) && (MONEY.test(line) || /\branges?\b/i.test(line));
+    const introducesPay = current.kind === 'other' && AMOUNT.test(next);
+    if (!item && current.kind !== 'benefits' && (pays || introducesPay)) {
+      // In the middle of a part's own list, only the line is about pay.
+      if (list && ITEM.test(next)) setApart('benefits', raw);
+      else {
+        current = start('benefits');
+        current.pay = true;
+        current.lines.push(raw);
+        current.filled = true;
+      }
       continue;
+    }
+    if (item && pays && MONEY.test(line) && current.kind === 'other') {
+      setApart('benefits', raw);
+      continue;
+    }
+    const about = pays || AMOUNT.test(line) || AMOUNT.test(next) || PAY.test(line);
+    if ((closes && list) || (current.pay && line.length > 80 && !about)) {
+      current = start('other');
     }
     if (
       item &&
@@ -254,6 +314,7 @@ function sections(text: string): Open[] {
       continue;
     }
     current.lines.push(raw);
+    current.listed = item;
     if (!/[:：]\**$/.test(line)) current.filled = true;
   }
   return out;
