@@ -263,6 +263,8 @@ describe('in the industry (#992)', () => {
     ['product manager in the banking sector remote', 'product manager in banking remote'],
     ['software engineer in the real estate industry', 'software engineer in real estate'],
     ['software engineer in the tech industry', 'software engineer'],
+    ['software engineer in the industry', 'software engineer'],
+    ['software engineer in this industry in Texas', 'software engineer in Texas'],
     ['data analyst in the information technology sector', 'data analyst'],
     ['jobs in the healthcare industry', 'jobs in healthcare'],
   ])('%s is %s', (typed, asked) => expect(widened(typed) ?? typed).toBe(asked));
@@ -270,6 +272,7 @@ describe('in the industry (#992)', () => {
   it.each([
     'software engineer in the public sector',
     'software engineer in private sector',
+    'analyst in Texas public sector',
     'engineer in the oil and gas industry',
     'industry analyst',
     'sector lead in Texas',
@@ -278,6 +281,8 @@ describe('in the industry (#992)', () => {
   it('reads jobs in the tech industry as any job', () => {
     expect(aloneWords('jobs in the tech industry')).toBe('');
     expect(aloneWords('programming jobs in the IT sector')).toBe('software developer');
+    expect(aloneWords('jobs in the information technology sector')).toBe('');
+    expect(aloneWords('jobs in this industry')).toBe('');
     expect(aloneWords('jobs in the healthcare industry')).toBeUndefined();
   });
 });

@@ -25,11 +25,18 @@ const PLAIN_FILTER = '(?:remote|hybrid|on-?site|(?:full|part)[- ]time|entry[- ]l
 /** Nothing more of the job's own name, as in "healthcare IT remote support". */
 const JOB_ENDED = `(?=(?:\\s+${PLAIN_FILTER}){0,3}(?:\\s*(?:,|$)|\\s+(?:in|near)\\b))`;
 const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
+/** #992: "in the tech industry", "in this industry": every job here is in it. */
+const OUR_INDUSTRY = new RegExp(
+  `\\s+in\\s+(?:(?:the|this)|(?:(?:the|this)\\s+)?(?:${IT}|software))\\s+(?:industry|sector)\\b`,
+  'gi',
+);
+/** A word of an industry's name. */
+const NAMED = '(?!(?:in|the|this|public|private)\\b)[\\w-]{1,20}';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   // #992: "in the defense industry". Titles do say "Public Sector".
-  [new RegExp(`\\s+in\\s+(?:the\\s+)?(?:${IT}|software)\\s+(?:industry|sector)\\b`, 'gi'), ''],
+  [OUR_INDUSTRY, ''],
   [
-    /\bin\s+(?!(?:the\s+)?(?:public|private)\s)(?:the\s+)?([\w-]{1,20}(?:\s+(?!in\b)[\w-]{1,20})?)\s+(?:industry|sector)\b/gi,
+    new RegExp(`\\bin\\s+(?:the\\s+)?(${NAMED}(?:\\s+${NAMED})?)\\s+(?:industry|sector)\\b`, 'gi'),
     'in $1',
   ],
   [
@@ -263,8 +270,7 @@ export function aloneWords(typed: string): string | undefined {
     .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
       /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
     )
-    // #992: every job here is in it.
-    .replace(/ in (?:the )?(?:tech|technology|it|software) (?:industry|sector)$/i, '');
+    .replace(OUR_INDUSTRY, '');
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
