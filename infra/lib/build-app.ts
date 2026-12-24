@@ -136,6 +136,7 @@ export function buildApp(options: BuildAppOptions): App {
               name: apiDomainName(site),
               zoneName: site.domain,
               zoneIdParameter: webZoneIdParameter(site.domain),
+              ...(site.glamaClaim ? { glamaClaim: site.glamaClaim } : {}),
             },
             ...(site.signInDomain && options.signInDomain !== false
               ? {

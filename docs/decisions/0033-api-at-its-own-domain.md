@@ -30,5 +30,6 @@ The API was reached only at API Gateway's own address (`https://<id>.execute-api
 
 - The resource server's identifier changes, so CloudFormation replaces it on the first deploy. A connector saved with the old execute-api URL can't sign in again (its metadata now names another resource, and Cognito refuses the old `resource`): it must be removed and added again with `https://api.<site>/mcp`. Tell anyone invited before the change. Pre-launch and invite-only, so acceptable.
 - `api.<site>` has an A record only: a regional API Gateway domain serves IPv4 unless it is made dual-stack.
+- Prod also has a TXT record at `_glama-claim.api.jobdeputy.com`, which claims our entry in the Glama directory (#789, [runbook](../runbooks/search-engines.md#mcp-directories)).
 - The first deploy with this change waits for the certificate's DNS check in the site's zone (minutes).
 - A change to the user pool's resource server, or to this domain, now touches every connector: treat the URL as permanent.
