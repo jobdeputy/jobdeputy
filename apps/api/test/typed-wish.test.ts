@@ -929,6 +929,36 @@ describe('a place first (#950)', () => {
   });
 });
 
+describe('a level after a job and its place (#1118)', () => {
+  it.each([
+    ['software engineer seattle senior', 'senior software engineer seattle'],
+    ['seattle c++ developer senior', 'senior c++ developer seattle'],
+    ['data engineer in Austin, TX, senior', 'senior data engineer in Austin, TX'],
+    ['product manager seattle remote senior', 'senior product manager seattle remote'],
+    ['software engineer NYC staff', 'staff software engineer NYC'],
+    ['SRE seattle senior', 'senior SRE seattle'],
+    ['devops NYC senior', 'senior devops NYC'],
+    ['help desk seattle senior', 'senior help desk seattle'],
+    ['SRE jobs seattle senior', 'senior SRE jobs seattle'],
+    ['SDET seattle senior', 'senior SDET seattle'],
+    ['seattle SDET senior', 'senior SDET seattle'],
+    ['scrum master seattle senior', 'senior scrum master seattle'],
+    ['software engineer seattle senior jobs', 'senior software engineer seattle'],
+    ['software engineer seattle senior staff', 'senior staff software engineer seattle'],
+  ])('reads "%s"', (last, first) => {
+    expect(readWish(last, ['US'])).toEqual(readWish(first, ['US']));
+  });
+
+  it.each([
+    'chief of staff',
+    'nurse seattle staff',
+    'help desk seattle staff',
+    'elementary school principal',
+  ])('keeps "%s" as typed', (line) => {
+    expect(readWish(line, ['US']).call.query).toBe(line);
+  });
+});
+
 describe('a place before who does the job (#1053)', () => {
   const read = (line: string, home = ['US']) => readWish(line, home).call;
 
