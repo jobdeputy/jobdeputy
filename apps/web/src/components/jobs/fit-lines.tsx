@@ -9,8 +9,14 @@ const text = copy.jobsPage.preview.lines;
  * names the person has (from 3 up), then its level next to the levels they asked for. A line the
  * API left out is left out here; none: nothing.
  */
-export function FitSummary({ lines }: { lines: FitLines | undefined }) {
-  const said = [countText(lines?.skills?.count), levelText(lines?.level)].filter(Boolean);
+export function FitSummary({
+  skills,
+  level,
+}: {
+  skills: FitLines['skills'];
+  level: FitLines['level'];
+}) {
+  const said = [countText(skills?.count), levelText(level)].filter(Boolean);
   if (said.length === 0) return null;
   return <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">{said.join(' ')}</p>;
 }

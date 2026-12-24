@@ -168,7 +168,7 @@ When one job opens, `GET /me/jobs/{jobId}` also answers `fitLines` (`packages/sh
 - **A line needs both sides.** No skill in the profile, no level on the job, or a role that takes any level: that line is left out. A brought job gets no level, since its match may be wrong.
 - The person's side is read at the same time as the catalog's. If any of those reads fails, the job is shown without its lines.
 - Only the web app's own token gets them: never a list, the extension, or an assistant.
-- **On screen** (`apps/web/src/components/jobs/fit-lines.tsx`): the count and the level in one line under the score, and the skills by name under *Why?*. A job with no score shows them without a number.
+- **On screen** (`apps/web/src/components/jobs/fit-lines.tsx`): the count and the level in one line under the score, and the skills by name under *Why?*. A job with no score shows them without a number. The skills show only until a résumé is scored for the job, and not while the résumés are being read: after that the box says only what that résumé lacks, since the two lists can disagree. The level always shows.
 - **The skill question, before tailoring:** until a tailored résumé has a score for the job, the pane asks about the skills not in the profile yet, one at a time. The answers go where they go after tailoring (`POST /me/profile/skills`, `PUT /me/skill-answers`), with no AI. The job is then read again, so its lines follow. Once a résumé is scored, the pane asks about the skills that résumé lacks instead.
 
 ## What a job's state can be

@@ -126,6 +126,18 @@ test('before a résumé, the pane says why a job fits, and an answer changes the
   await expect(pane(page).locator('.bg-primary')).toHaveText(['Get my application ready']);
 });
 
+test('with a résumé scored for the job, only what it lacks is said, not the profile’s skills (#1023)', async ({
+  page,
+}) => {
+  await open(page, 'matches-fit-capped');
+  const fit = pane(page).getByRole('region', { name: /^Fit: / });
+  await expect(fit.getByText('5 skills to check')).toBeVisible();
+  await expect(fit.getByText('This job asks for PyTorch. Do you have it?')).toBeVisible();
+  // The job's own read is in (its chips show), so its lines are known, and left out.
+  await expect(pane(page).getByRole('heading', { name: 'Skills in the posting' })).toBeVisible();
+  await expect(fit.getByText(/^You have |skills it names|Skills this job names/)).toHaveCount(0);
+});
+
 test('the pane opened from an application goes back to Applications', async ({ page }) => {
   await open(page, 'applications-job');
   await expect(page).toHaveURL(/\/applications\/[^/]+$/);

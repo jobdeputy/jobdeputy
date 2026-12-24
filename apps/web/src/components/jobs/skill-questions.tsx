@@ -134,6 +134,11 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }, full?: 
     proven: score?.missingProven ?? [],
     /** #1023: asked before a résumé is scored for the job: its own words, not the résumé's. */
     before: named !== undefined,
+    /**
+     * #1023: the skills the posting names next to the profile: only known to have no scored résumé.
+     * Once there is one, its own skills are the box's one story: the two lists can disagree.
+     */
+    named,
     shown,
     open,
     /** Which question this is, of how many: those answered here count. */

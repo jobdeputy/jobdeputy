@@ -22,7 +22,7 @@ const skills = (some: Partial<Skills>): Skills => ({
   ...some,
 });
 const summaryOf = (lines: FitLines | undefined) =>
-  render(<FitSummary lines={lines} />).container.textContent;
+  render(<FitSummary skills={lines?.skills} level={lines?.level} />).container.textContent;
 
 describe('the fit lines in one line (#1023)', () => {
   it.each<[string, FitLines | undefined, string]>([
@@ -119,10 +119,13 @@ describe('the skills a job names, by name (#1023)', () => {
 async function open({
   board = 'job-facts',
   held = ['TypeScript', 'AWS'],
+  levels,
   answer,
 }: {
   board?: string;
   held?: string[];
+  /** The levels their search asks for. */
+  levels?: string[];
   /** Answers a call in the fake's place, or lets it through (undefined). */
   answer?: (method: ApiMethod, path: string) => Promise<unknown> | undefined;
 } = {}) {
@@ -139,6 +142,9 @@ async function open({
     lastName: 'Example',
     skills: held,
   });
+  if (levels) {
+    await fake.request('PUT', '/me/preferences/search', { version: 0, seniority: levels });
+  }
   await fake.request('POST', '/me/crawls', { url: `https://boards.greenhouse.io/${board}` });
   const { jobs } = await fake.request<{ jobs: JobSummary[] }>('GET', '/me/matches');
   const job = jobs.find((each) => each.title === 'Senior Backend Engineer') as JobSummary;
@@ -162,7 +168,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 describe('the fit box, before a résumé is tailored (#1023)', () => {
   it('says the count above a closed Why?, the names in it, and asks one skill at a time', async () => {
     const { box } = await open();
-    const line = box.getByText('You have 2 of the 6 skills it names.');
+    const line = await box.findByText('You have 2 of the 6 skills it names.');
     expect(line.closest('details')).toBeNull();
     const note = await box.findByText('4 skills to check');
     expect(note.closest('details')?.open).toBe(false);
@@ -225,7 +231,7 @@ describe('the fit box, before a résumé is tailored (#1023)', () => {
     const all = await open({
       held: ['TypeScript', 'Node.js', 'PostgreSQL', 'AWS', 'Docker', 'Terraform'],
     });
-    expect(all.box.getByText('You have all 6 skills it names.')).toBeTruthy();
+    expect(await all.box.findByText('You have all 6 skills it names.')).toBeTruthy();
     expect(all.box.queryByText('Skills to check')).toBeNull();
     cleanup();
     const none = await open({ held: [] });
@@ -236,46 +242,76 @@ describe('the fit box, before a résumé is tailored (#1023)', () => {
   it('shows the lines without a number for a job with no score', async () => {
     const { box } = await open({ board: 'job-facts-no-ai' });
     expect(box.getByRole('heading', { name: 'Fit: not scored yet' })).toBeTruthy();
-    expect(box.getByText('You have 2 of the 6 skills it names.')).toBeTruthy();
+    expect(await box.findByText('You have 2 of the 6 skills it names.')).toBeTruthy();
     expect(box.queryByText(/of 100/)).toBeNull();
   });
 
-  it('asks nothing until the résumés are read, then only what the tailored one lacks', async () => {
-    let send: (body: unknown) => void = () => {};
-    const versions = new Promise((done) => {
-      send = done;
+  describe('says one skills story at a time, the level always', () => {
+    const PROFILE_STORY = /skills it names|Skills this job names|^In your profile:|^Not in your/;
+    const TAILORED_STORY = /^This job asks for|Raise your score/;
+    const LEVEL = 'Senior: a level you asked for.';
+    /** The pane with the résumés' read held; `read` answers it, with one scored for the job or none. */
+    async function reading() {
+      let send: (body: unknown) => void = () => {};
+      const versions = new Promise((done) => {
+        send = done;
+      });
+      const { box, job } = await open({
+        levels: ['senior'],
+        answer: (m, p) => (m === 'GET' && p.startsWith('/me/tailorings?') ? versions : undefined),
+      });
+      const scored = {
+        documentId: '1'.padStart(26, '0'),
+        companyKey: job.companyKey,
+        jobIds: [job.jobId],
+        status: 'ready',
+        result: 'ok',
+        scores: [
+          {
+            jobId: job.jobId,
+            base: 40,
+            tailored: 52,
+            missingProven: [],
+            missingUnproven: ['Kafka'],
+          },
+        ],
+        createdAt: '2026-11-25T14:00:00.000Z',
+        finishedAt: '2026-11-25T14:02:00.000Z',
+      };
+      const read = (has: 'scored' | 'none') =>
+        send({
+          tailorings: has === 'scored' ? [scored] : [],
+          allowance: { used: 0, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+        });
+      return { box, read };
+    }
+
+    it('while the résumés are being read: neither list, no question', async () => {
+      const { box } = await reading();
+      expect(box.getByText(LEVEL)).toBeTruthy();
+      expect(box.queryByText(PROFILE_STORY)).toBeNull();
+      expect(box.queryByText(TAILORED_STORY)).toBeNull();
+      expect(box.queryByText(/to check/)).toBeNull();
     });
-    const { box, job } = await open({
-      answer: (m, p) => (m === 'GET' && p.startsWith('/me/tailorings?') ? versions : undefined),
+
+    it('with no résumé: the posting’s skills next to the profile', async () => {
+      const { box, read } = await reading();
+      read('none');
+      expect(await box.findByText(`You have 2 of the 6 skills it names. ${LEVEL}`)).toBeTruthy();
+      expect(box.getByRole('heading', { name: 'Skills this job names' })).toBeTruthy();
+      expect(box.getByText('4 skills to check')).toBeTruthy();
+      expect(box.queryByText(TAILORED_STORY)).toBeNull();
     });
-    expect(box.getByText('You have 2 of the 6 skills it names.')).toBeTruthy();
-    expect(box.queryByText(/to check/)).toBeNull();
-    send({
-      tailorings: [
-        {
-          documentId: '1'.padStart(26, '0'),
-          companyKey: job.companyKey,
-          jobIds: [job.jobId],
-          status: 'ready',
-          result: 'ok',
-          scores: [
-            {
-              jobId: job.jobId,
-              base: 40,
-              tailored: 52,
-              missingProven: [],
-              missingUnproven: ['Kafka'],
-            },
-          ],
-          createdAt: '2026-11-25T14:00:00.000Z',
-          finishedAt: '2026-11-25T14:02:00.000Z',
-        },
-      ],
-      allowance: { used: 0, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+
+    it('with a résumé scored for the job: only what that résumé lacks', async () => {
+      const { box, read } = await reading();
+      read('scored');
+      expect(await box.findByText('1 skill to check')).toBeTruthy();
+      expect(box.getByText('This job asks for Kafka. Do you have it?')).toBeTruthy();
+      expect(box.getByText('Raise your score')).toBeTruthy();
+      expect(box.getByText(LEVEL)).toBeTruthy();
+      expect(box.queryByText(PROFILE_STORY)).toBeNull();
     });
-    expect(await box.findByText('1 skill to check')).toBeTruthy();
-    expect(box.getByText('This job asks for Kafka. Do you have it?')).toBeTruthy();
-    expect(box.getByText('Raise your score')).toBeTruthy();
   });
 });
 

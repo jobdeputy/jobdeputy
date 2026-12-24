@@ -13,7 +13,8 @@ const tailorText = copy.matchesPage.tailor;
  * holds what the number means (or why it was lowered, #170), the AI's reasons, and the skills to
  * check that can raise it. How much of the job the résumé covers (`match`) is a detail under it.
  * #1023: once the job itself is read (`full`), a line above Why? says what the posting names next to
- * what the person saved, and Why? holds the skills by name.
+ * what the person saved, and Why? holds the skills by name. The skills are said only until a résumé
+ * is scored for the job, and not while that is being read; the level always.
  */
 export function FitBox({
   job,
@@ -26,7 +27,6 @@ export function FitBox({
 }) {
   const why = useId();
   const gaps = useSkillGaps(job, full);
-  const lines = full?.fitLines;
   const { relevance } = job;
   return (
     <section
@@ -46,7 +46,7 @@ export function FitBox({
           </p>
         )}
       </div>
-      <FitSummary lines={lines} />
+      <FitSummary skills={gaps.named} level={full?.fitLines?.level} />
       <Folded
         plain
         title={<span className="font-[650] text-green-ink">{text.why}</span>}
@@ -92,7 +92,7 @@ export function FitBox({
             </p>
           )}
         </section>
-        <SkillsNamed skills={lines?.skills} />
+        <SkillsNamed skills={gaps.named} />
         <RaiseScore gaps={gaps} />
       </Folded>
       <SkillsSaid gaps={gaps} />
