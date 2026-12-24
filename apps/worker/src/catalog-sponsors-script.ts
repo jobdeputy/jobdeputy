@@ -14,6 +14,8 @@ import {
   type SponsorIndex,
   type SponsorMap,
   type SponsorMatch,
+  sponsorFileDate,
+  withEarlierYears,
 } from '@jobdeputy/catalog';
 import type { CheckRecord } from './catalog-import.js';
 import { isProdStack } from './catalog-import.js';
@@ -25,7 +27,7 @@ import { isProdStack } from './catalog-import.js';
  */
 
 export const SPONSORS_USAGE = `Usage: catalog-sponsors --stack <stack> --uscis <h1b_datahubexport-YYYY.csv> --uk <register.csv>
-  [--as-of YYYY-MM-DD] [--write [--write-prod] [--partial]] [--coverage <checks.jsonl>]`;
+  [--uscis-earlier <h1b_datahubexport-YYYY.csv>]... [--as-of YYYY-MM-DD] [--write [--write-prod] [--partial]] [--coverage <checks.jsonl>]`;
 
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,6 +39,8 @@ export class SponsorsRefused extends Error {
 export interface SponsorsArgs {
   stack: string;
   uscis?: string;
+  /** #1026: the files of the fiscal years just before `uscis`'s, in any order. */
+  uscisEarlier?: string[];
   uk?: string;
   asOf: string;
   write: boolean;
@@ -47,13 +51,14 @@ export interface SponsorsArgs {
 
 /** The arguments, checked; a prod stack's `--write` needs `--write-prod` too. */
 export function parseSponsorsArgs(args: readonly string[], today: Date): SponsorsArgs {
-  let values: Record<string, string | boolean | undefined>;
+  let values: Record<string, string | boolean | string[] | undefined>;
   try {
     ({ values } = parseArgs({
       args: [...args],
       options: {
         stack: { type: 'string' },
         uscis: { type: 'string' },
+        'uscis-earlier': { type: 'string', multiple: true },
         uk: { type: 'string' },
         'as-of': { type: 'string' },
         write: { type: 'boolean', default: false },
@@ -69,10 +74,14 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
   const stack = values.stack as string | undefined;
   const uscis = values.uscis as string | undefined;
   const uk = values.uk as string | undefined;
+  const uscisEarlier = values['uscis-earlier'] as string[] | undefined;
   const coverage = values.coverage as string | undefined;
   const asOf = (values['as-of'] as string | undefined) ?? today.toISOString().slice(0, 10);
   const write = values.write === true;
   if (!stack || !STACK.test(stack) || (!uscis && !uk)) throw new SponsorsRefused(SPONSORS_USAGE);
+  if (uscisEarlier && !uscis) {
+    throw new SponsorsRefused('--uscis-earlier needs --uscis, the newest year.');
+  }
   if (!DAY.test(asOf) || Number.isNaN(Date.parse(asOf))) {
     throw new SponsorsRefused(`--as-of: a day, YYYY-MM-DD (not ${asOf})`);
   }
@@ -93,6 +102,7 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
   return {
     stack,
     ...(uscis ? { uscis } : {}),
+    ...(uscisEarlier ? { uscisEarlier } : {}),
     ...(uk ? { uk } : {}),
     asOf,
     write,
@@ -101,13 +111,24 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
   };
 }
 
-/** The maps built from the files given. */
+/** The maps built from the files given; an earlier US year must be a whole one (#1026). */
 export function buildSponsorMaps(
-  files: { uscis?: string; uk?: string },
+  files: { uscis?: string; uscisEarlier?: readonly string[]; uk?: string },
   asOf: string,
 ): { us?: SponsorMap; gb?: SponsorMap } {
+  const earlier = (files.uscisEarlier ?? []).map((csv) => buildUscisMap(csv, asOf));
+  for (const map of earlier) {
+    // Beside whole years, part of one reads as a fall: never stored, `--partial` or not.
+    if (tooFewPetitions(map)) {
+      throw new SponsorsRefused(
+        `The file of fiscal year ${map.fiscalYear} holds about ${approvalsIn(map)} approved petitions; a whole year has over ${FEWEST_IN_A_YEAR}. Download it again.`,
+      );
+    }
+  }
   return {
-    ...(files.uscis !== undefined ? { us: buildUscisMap(files.uscis, asOf) } : {}),
+    ...(files.uscis !== undefined
+      ? { us: withEarlierYears(buildUscisMap(files.uscis, asOf), earlier) }
+      : {}),
     ...(files.uk !== undefined ? { gb: buildUkMap(files.uk, asOf) } : {}),
   };
 }
@@ -132,7 +153,8 @@ export function describeMap(map: SponsorMap): string {
     map.fiscalYear !== undefined
       ? `, about ${approvalsIn(map)} approved petitions, fiscal year ${map.fiscalYear}`
       : '';
-  return `${map.source} (${map.country}): ${Object.keys(map.employers).length} employers${year}, as of ${map.asOf}`;
+  const before = map.earlier?.map((one) => one.fiscalYear).join(', ');
+  return `${map.source} (${map.country}): ${Object.keys(map.employers).length} employers${year}, as of ${map.asOf}${before ? `, with fiscal years ${before} beside it` : ''}`;
 }
 
 /**
@@ -258,7 +280,7 @@ export function formatCoverage(coverage: SponsorCoverage): string[] {
 
 /**
  * #399: why a new map may not replace the stored one, if it may not: it is from an older file
- * (an earlier fiscal year, or the same one with an earlier day). Visits never let an older
+ * (an earlier fiscal year, the same one with an earlier day, or that day's with fewer earlier years). Visits never let an older
  * file's record replace a newer one's, so such a write would reach no stored job.
  */
 export function olderThanStored(stored: unknown, map: SponsorMap): string | undefined {
@@ -269,15 +291,13 @@ export function olderThanStored(stored: unknown, map: SponsorMap): string | unde
       matchedName: '',
       asOf: stored.asOf,
       ...(stored.fiscalYear !== undefined ? { fiscalYear: stored.fiscalYear } : {}),
+      ...(stored.earlier
+        ? { earlier: stored.earlier.map(({ fiscalYear }) => ({ fiscalYear, approvals: 0 })) }
+        : {}),
     },
-    {
-      [map.source]: {
-        asOf: map.asOf,
-        ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
-      },
-    },
+    { [map.source]: sponsorFileDate(map) },
   );
   if (!newer) return undefined;
   const year = (fiscalYear?: number) => (fiscalYear === undefined ? '' : `FY${fiscalYear}, `);
-  return `${map.source}: the stored file (${year(stored.fiscalYear)}as of ${stored.asOf}) is newer than this one (${year(map.fiscalYear)}as of ${map.asOf}); give a later --as-of`;
+  return `${map.source}: the stored file (${year(stored.fiscalYear)}as of ${stored.asOf}) is newer than this one (${year(map.fiscalYear)}as of ${map.asOf}), or has more years; give a later --as-of`;
 }
