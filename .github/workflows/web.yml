@@ -450,7 +450,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The look comparisons (visual.spec.ts, "looks as approved": three screens on a desktop, a
+  # The look comparisons (visual.spec.ts, "looks as approved": two screens on a desktop, a
   # tablet and a phone, against the PNGs in e2e/__screenshots__/), in a job of their own (#622).
   # They fail on main whenever a look changed and its baselines were not made again, which is a
   # reminder, not a broken app. Kept apart from the parts above, such a failure no longer stops

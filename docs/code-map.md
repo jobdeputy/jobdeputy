@@ -129,7 +129,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `e2e/screens-ready.spec.ts` | #650: a screen is shot only once its reads have arrived (the page's clock held as the walk opens the page): the Profile page's sections, Search's large US employers |
 | `e2e/screenshots.spec.ts` | a shot of every screen on every device as PR proof; `screenshots-dir.ts` and `global-setup.ts` put them in `apps/web/screenshots/` and clear old ones |
 | `e2e/compare-screenshots.ts` | global teardown: which shots differ from `main`'s (restored by CI into `UI_BASELINE_DIR`), so the PR comment shows only those; tested by `compare-screenshots.spec.ts` |
-| `e2e/visual.spec.ts`, `e2e/__screenshots__/` | visual baselines: home, sign-in and the gallery compared pixel for pixel (0.1% allowed) on desktop Chrome, iPad and iPhone, on Linux only; made by the `.github/workflows/screenshot-baselines.yml` workflow (run by hand), which pushes them to a new branch for review; skipped while a baseline is missing |
+| `e2e/visual.spec.ts`, `e2e/__screenshots__/` | visual baselines: home and the gallery compared pixel for pixel (5 pixels allowed, #1074) on desktop Chrome, iPad and iPhone, on Linux only; made by the `.github/workflows/screenshot-baselines.yml` workflow (run by hand), which pushes them to a new branch for review; skipped while a baseline is missing |
 
 ## apps/extension: the Chrome extension (#54, WXT, Manifest V3)
 
