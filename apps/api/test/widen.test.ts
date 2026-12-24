@@ -843,7 +843,7 @@ describe('a support job without its tier (#1091)', () => {
     ['social media support L1', 'social media support'],
     ['help desk tier 1 visa sponsorship', 'help desk visa sponsorship'],
     ['L2 file transfer support', 'file transfer support'],
-    ['remote tier 1 support', 'remote IT support'],
+    ['remote tier 1 support', 'IT support remote'],
     ['L1-L4 support', 'IT support'],
     ['L0/L1 support', 'IT support'],
     ['2nd level support', 'IT support'],
@@ -860,7 +860,7 @@ describe('a support job without its tier (#1091)', () => {
     ['help desk tier 1 $25/hr', 'help desk $25/hr'],
     ['TS/SCI help desk tier 2', 'TS/SCI help desk'],
     ['24/7 help desk tier 1', '24/7 help desk'],
-    ['remote SOC L1', 'remote SOC analyst'],
+    ['remote SOC L1', 'SOC analyst remote'],
     ['SOC L1 Austin', 'SOC analyst Austin'],
     ['SOC tier 1 jobs', 'SOC analyst jobs'],
     ['SOC L1 openings', 'SOC analyst openings'],
@@ -868,6 +868,17 @@ describe('a support job without its tier (#1091)', () => {
     ['senior L2 support', 'senior IT support'],
     ['L2 support vacancies', 'IT support vacancies'],
     ['L2-support', 'IT support'],
+    ['PL/SQL support L2', 'PL/SQL support'],
+    ['production support and maintenance L2', 'production support and maintenance'],
+    ['L2+ support', 'IT support'],
+    ['help desk tier 2 or higher', 'help desk'],
+    ['L2 level support', 'IT support'],
+    ['help desk tier 1, 2-3 days a week', 'help desk, 2-3 days a week'],
+    ['help desk tier 1, 4/10 schedule', 'help desk, 4/10 schedule'],
+    ['help desk tier 1, 3 nights a week', 'help desk, 3 nights a week'],
+    ['onsite L1 support engineer', 'support engineer onsite'],
+    ['remote tier 1 desktop support', 'desktop support remote'],
+    ['hybrid L2 support', 'IT support hybrid'],
     ['L2 support engineer C++', 'support engineer C++'],
     ['help desk tier 1 day shift', 'help desk day shift'],
     ['I’m looking for L2 support', 'I’m looking for IT support'],
@@ -897,6 +908,8 @@ describe('a support job without its tier (#1091)', () => {
     'L3-Harris help desk',
     'L1 support and L2 support',
     'technical support engineer C++',
+    'help desk level 2+ years',
+    'L1 support/network engineer',
     'help desk -',
     'Level 3 Communications support engineer',
     'H1B or L1 help desk',
@@ -919,6 +932,19 @@ describe('a support job without its tier (#1091)', () => {
       expect(withoutTier(typed, ['US'])).toBeUndefined();
     },
   );
+});
+
+it.each([
+  'remote tier 1 desktop support',
+  'onsite L1 support engineer',
+  'hybrid L2 support',
+  'remote L2 help desk in Texas',
+])('keeps where "%s" is worked (#1091)', (typed) => {
+  const where = (line = '') => {
+    const { remote, workplace, place } = readWish(line, ['US']).call;
+    return { remote, workplace, place };
+  };
+  expect(where(withoutTier(typed, ['US']))).toEqual(where(typed));
 });
 
 describe('words that name no work, alone (#963)', () => {

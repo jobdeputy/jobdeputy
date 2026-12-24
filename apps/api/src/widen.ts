@@ -628,11 +628,11 @@ const TIER = (() => {
   const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&+] ?|, ?)';
   const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )';
   // "LI" is Long Island.
-  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))`;
+  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?= )| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
     '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
-  const count = '(?![ -]?(?:weeks?|days?|hours?|hrs?|shifts?)\\b)';
+  const count = '(?!-\\d|/\\d\\d|[ -]?(?:weeks?|days?|nights?|times|hours?|hrs?|shifts?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
   const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]${count}|i{2,3})${end}){0,3}`;
@@ -648,8 +648,9 @@ const L_VISA =
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
   /^(?:(?:i['’]?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
-/** Two jobs, which `eitherJob` reads. */
-const TWO_JOBS = /(?:^| )or |\b(?:support|desk|noc|analyst)s? and (?!\d)|[a-z]\/(?!sci\b)[a-z]/i;
+/** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
+const TWO_JOBS =
+  /(?:^| )or |\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
 
 /**
  * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
@@ -673,14 +674,20 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   const work = (readWish(job, home).call.query ?? '')
     .replace(OPENING, '')
     .replace(
-      /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level) /i,
+      /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level|remote|hybrid|on-?site) /i,
       '',
     )
     .replace(/ (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
-  if (/^soc$/i.test(work)) return job.replace(/\bsoc\b/i, 'SOC analyst');
-  if (/^support$/i.test(work)) return job.replace(/\bsupport\b/i, 'IT support');
-  return TIERED_WORK.test(work) && !TWO_JOBS.test(work) ? job : undefined;
+  const left = /^soc$/i.test(work)
+    ? job.replace(/\bsoc\b/i, 'SOC analyst')
+    : /^support$/i.test(work)
+      ? job.replace(/\bsupport\b/i, 'IT support')
+      : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
+        ? job
+        : undefined;
+  // "Remote desktop support" and "onsite support" are kinds of work: the wish goes last.
+  return left?.replace(/^(remote|hybrid|on-?site),? (.+)$/i, '$2 $1');
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
