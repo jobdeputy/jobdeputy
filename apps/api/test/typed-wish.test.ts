@@ -945,6 +945,7 @@ describe('a place before the rest of the line (#1122)', () => {
     ['seattle h1b data engineering', 'data engineering in seattle h1b'],
     ['visa sponsorship seattle data science', 'data science in seattle visa sponsorship'],
     ['remote seattle full time data science', 'remote data science in seattle full time'],
+    ['seattle data science sponsorship', 'data science in seattle sponsorship'],
     ['seattle data science contract', 'data science in seattle contract'],
   ])('puts the place of "%s" behind the work', (line, moved) => {
     expect(placeLast(line, ['US'])).toBe(moved);
@@ -961,6 +962,8 @@ describe('a place before the rest of the line (#1122)', () => {
 describe('the work, not a filter, after a place (#1122)', () => {
   it.each([
     'seattle sponsorship manager',
+    'seattle sponsorship program manager',
+    'seattle sponsorship data analyst',
     'boston visa sponsorship specialist',
     'seattle h1b visa analyst',
     'seattle data contract',

@@ -860,11 +860,11 @@ const WHO_OR_JOBS = new RegExp(`^(?:${JOBS}|(?:${WHO}|intern)s?|${LEVEL})$`, 'i'
 const VAGUE_WORD =
   /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
 /**
- * Wherever they are said, unless they are the work: "sponsorship manager", "contract management",
- * "data contract".
+ * Wherever they are said, unless they are the work: "sponsorship program manager", "contract
+ * management", "data contract".
  */
 const FILTERS =
-  /(?:^| )(?:(?:(?:with )?(?:(?:visa|h-?1b) )?sponsorship|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
+  /(?:^| )(?:(?:(?:with (?:(?:visa|h-?1b) )?|(?:visa|h-?1b) )sponsorship|sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
