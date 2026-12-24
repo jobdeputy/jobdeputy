@@ -109,6 +109,13 @@ const ONE_JOB = new RegExp(
   `^(?:(senior|sr\\.?) )?(?:((?:${FIELD})(?: (?:${FIELD}))*)(?: (${WHO})s?)?|((?:swe|sde|sre)[1-3]?)s?)$`,
   'i',
 );
+/** #1099: these are jobs as they stand. Without who does it, by the name the search knows. */
+const SUPPORT_JOB = new RegExp(
+  `^(?:(senior|sr\\.?) )?((?:help ?desk|service ?desk|(?:desktop|it|technical|tech) support))(?: (${WHO})s?)?$`,
+  'i',
+);
+/** Who works on these is an engineer: "QA or DevOps". */
+const ENGINEERS_FIELD = /^(?:qa|devops)$/i;
 /** #958: a job said in full, with its field: "data engineer", not "engineer" alone. */
 const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
 export const isFullJob = (work: string): boolean =>
@@ -116,6 +123,30 @@ export const isFullJob = (work: string): boolean =>
 /** A senior manager of people is a manager to the catalog, not a senior. */
 const isOfPeople = (title: string): boolean =>
   /(?<!\b(?:product|project|program) )\bmanagers?\b/i.test(title);
+
+interface OneJob {
+  title?: string | undefined;
+  /** "SRE". */
+  isShort?: boolean;
+  field?: string | undefined;
+  who?: string | undefined;
+  isSenior: boolean;
+}
+/** One job of a list: its whole title, or its field and who does it, if said. */
+function oneJob(part: string): OneJob | undefined {
+  const support = SUPPORT_JOB.exec(part.trim());
+  if (support) {
+    const [, senior, said = ''] = support;
+    const work = said.replace(/^tech /i, 'technical ');
+    // As employers call them: every such "technical support" title in the US is an engineer's.
+    const who = support[3] ?? (/^technical /i.test(work) ? 'engineer' : 'technician');
+    return { title: `${work} ${who}`, isSenior: senior !== undefined };
+  }
+  const one = ONE_JOB.exec(part.trim());
+  if (!one) return undefined;
+  const [, senior, field, who, short] = one;
+  return { title: short, isShort: short !== undefined, field, who, isSenior: senior !== undefined };
+}
 
 /**
  * The jobs of "software engineer or data engineer"; undefined unless each part names one, by words
@@ -126,21 +157,22 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
     .replace(/ (?:jobs?|roles?|positions?)$/i, '')
     // A comma parts them only in a list that ends in "or".
     .split(/ or /i.test(line) ? /,? or |, | \/ /i : / \/ /)
-    .map((part) => ONE_JOB.exec(part.trim()));
+    .map(oneJob);
   if (parts.length < 2 || parts.length > 5) return undefined;
-  const [, , , lastWho, lastShort] = parts.at(-1) ?? [];
+  const last = parts.at(-1);
   // "Backend or SRE": who does both is an engineer.
-  const shared = lastWho?.replace(/^dev$/i, 'developer') ?? (lastShort ? 'engineer' : undefined);
-  if (shared === undefined) return undefined;
+  const shared =
+    last?.who?.replace(/^dev$/i, 'developer') ??
+    (last?.isShort || ENGINEERS_FIELD.test(last?.field ?? '') ? 'engineer' : undefined);
   const titles = parts.flatMap((part) => {
-    if (!part) return [];
-    const [, , field, who = shared, short] = part;
-    return [short ?? `${field} ${who}`];
+    if (part?.title) return [part.title];
+    const who = part?.who ?? shared;
+    return part && who ? [`${part.field} ${who}`] : [];
   });
   if (titles.length < parts.length) return undefined;
   // "Senior frontend or backend engineer": said once at the start, it is meant for each. Said only
   // later, it is one job's, which the search can't ask for.
-  const senior = parts.map((part) => part?.[1] !== undefined);
+  const senior = parts.map((part) => part?.isSenior === true);
   if (senior.includes(true) && !senior[0]) return undefined;
   if (senior[0] && titles.some(isOfPeople)) return undefined;
   return { titles, isSenior: senior[0] === true };
