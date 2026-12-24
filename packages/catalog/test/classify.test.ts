@@ -470,6 +470,9 @@ describe('classifying a job in code (#376)', () => {
       'has a word no cleaned title keeps',
     );
     expect(wrong({ hints: [{ phrase: '&', family: 'data' }] })).toThrow('has no word');
+    expect(wrong({ rules: [{ family: 'data', phrase: 'data analyst', noneOf: ['&'] }] })).toThrow(
+      'has no word',
+    );
     expect(wrong({ rules: [{ family: 'software', phrase: 'Internet of Things' }] })).toThrow(
       'has "of" or "to the"',
     );
