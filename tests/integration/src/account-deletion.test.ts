@@ -81,6 +81,8 @@ describe.runIf(nightly)('delete my account (deployed)', { retry: 0 }, () => {
       apiKey: `stub-deletion-${'x'.repeat(10)}-valid`,
       modelId: 'stub-model',
       consent: true,
+      // #857: the chat agreement is on the same item, so it goes with it.
+      chatConsent: true,
     });
     expect(key.status).toBe(202);
 

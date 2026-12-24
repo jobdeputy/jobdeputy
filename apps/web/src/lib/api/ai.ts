@@ -27,6 +27,8 @@ export interface AiKey {
   reason?: AiKeyError;
   checkedAt?: string;
   consentAt: string;
+  /** #857: since when the in-app chat may use this key. Absent: the person hasn't agreed to it. */
+  chatConsentAt?: string;
   updatedAt: string;
 }
 
@@ -109,6 +111,19 @@ export function useAiModel(checkEvery = KEY_CHECK_EVERY_MS) {
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
+}
+
+/**
+ * #857 (0036): gives the person's agreement that the in-app chat may use a saved key, or withdraws
+ * it; the key as it is then. Without it the chat refuses a message (422 `chat-needs-agreement`).
+ * 409 `ai-key-checking` while the key is being checked, 404 when it is gone.
+ */
+export function setChatConsent(
+  api: ApiClient,
+  provider: OwnKeyProvider,
+  chatConsent: boolean,
+): Promise<AiKey> {
+  return api.request<AiKey>('PUT', `/me/ai-keys/${provider}`, { chatConsent });
 }
 
 /** The saved key for a provider, if any. */

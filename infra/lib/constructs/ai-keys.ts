@@ -85,7 +85,7 @@ export class AiKeys extends Construct {
         resources: [props.limitsParameter.parameterArn],
       }),
     );
-    // Save and re-check (UpdateItem), delete, list; a default needs a usable key (ConditionCheckItem).
+    // Save, re-check and the chat agreement (UpdateItem), delete, list; a default needs a usable key (ConditionCheckItem).
     props.table.grant(
       this.api.fn,
       'dynamodb:GetItem',

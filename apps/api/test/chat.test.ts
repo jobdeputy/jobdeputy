@@ -159,16 +159,20 @@ describe('POST /chat/messages (#857)', () => {
     [{ why: 'checking' } as const, 'chat-key-checking', 'still being checked'],
     [{ why: 'invalid', reason: 'no-credit' } as const, 'chat-key-invalid', 'no credit or quota'],
     [{ why: 'invalid' } as const, 'chat-key-invalid', 'Check or replace your key'],
-  ])('refuses without a key that works (%o), counted in the minute alone', async (...args) => {
-    const [found, code, words] = args;
-    const { deps, calls } = fake({ findKey: async () => found });
-    const sent = new Sent();
-    await answer(event({ message: 'Hi' }), sent.open, deps);
-    expect(sent.head?.statusCode).toBe(422);
-    expect(sent.body).toMatchObject({ code, requestId: 'req-1' });
-    expect(sent.body.detail).toContain(words);
-    expect(calls).toEqual([`minute ${USER}`]);
-  });
+    [{ why: 'no-agreement' } as const, 'chat-needs-agreement', 'Agree to that first'],
+  ])(
+    'refuses without a key it may answer with (%o), counted in the minute alone',
+    async (...args) => {
+      const [found, code, words] = args;
+      const { deps, calls } = fake({ findKey: async () => found });
+      const sent = new Sent();
+      await answer(event({ message: 'Hi' }), sent.open, deps);
+      expect(sent.head?.statusCode).toBe(422);
+      expect(sent.body).toMatchObject({ code, requestId: 'req-1' });
+      expect(sent.body.detail).toContain(words);
+      expect(calls).toEqual([`minute ${USER}`]);
+    },
+  );
 
   it.each([
     ['no JSON', '{', 400],

@@ -1,4 +1,5 @@
 import {
+  AiKeyCheckingError,
   AiKeyNotFoundError,
   AiKeyNotUsableError,
   type AiKeySummary,
@@ -7,8 +8,9 @@ import {
   VersionConflictError,
 } from '@jobdeputy/db';
 import { DEFAULT_CRAWL_LIMITS, DEFAULT_PREMIUM_LIMITS } from '@jobdeputy/shared';
+import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AiDeps, route } from '../src/ai.js';
 import { userAudit } from '../src/audited.js';
 
@@ -50,6 +52,11 @@ function deps(allowTestProvider = false) {
   const keys = {
     save: vi.fn<Keys['save']>(async () => SUMMARY),
     requestCheck: vi.fn<Keys['requestCheck']>(async () => undefined),
+    setChatConsent: vi.fn<Keys['setChatConsent']>(async ({ agreed }) => ({
+      ...SUMMARY,
+      status: 'valid',
+      ...(agreed ? { chatConsentAt: 'c' } : {}),
+    })),
     delete: vi.fn<Keys['delete']>(async () => ({ defaultReset: false })),
     list: vi.fn<Keys['list']>(async () => [SUMMARY]),
     get: vi.fn<Keys['get']>(async () => undefined),
@@ -163,6 +170,125 @@ describe('PUT /me/ai-keys/{provider}', () => {
     const res = await route(put('openai', { apiKey: KEY, modelId: 'gpt-test', consent: true }), d);
     expect(res.statusCode).toBe(410);
     expect(keys.save).not.toHaveBeenCalled();
+  });
+});
+
+/** A request with the web app's scope, or as another token. */
+const as = (
+  e: ReturnType<typeof event>,
+  claims: Record<string, unknown> = { scope: `openid ${WEB_SCOPE}` },
+) => {
+  Object.assign(e.requestContext.authorizer.jwt.claims, claims);
+  return e;
+};
+
+describe('the chat agreement for a key (#857, 0036)', () => {
+  const give = (provider = 'openai') => put(provider, { chatConsent: true });
+  const withdraw = () => put('openai', { chatConsent: false });
+  const KEY_BODY = { apiKey: KEY, modelId: 'gpt-test', consent: true };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('comes with a save only when the save says so, and the activity says which', async () => {
+    const { d, keys } = deps();
+    for (const more of [{ chatConsent: true }, { chatConsent: false }, {}]) {
+      expect((await route(as(put('openai', { ...KEY_BODY, ...more })), d)).statusCode).toBe(202);
+    }
+    const saves = keys.save.mock.calls.map(([saved]) => saved);
+    expect(saves.map((s) => s.chatConsent)).toEqual([true, false, false]);
+    const [agreed, not] = saves.map((s) => s.audit.entry);
+    expect(agreed).toMatchObject({ detail: { chatConsent: true } });
+    expect(agreed?.summary).toContain('chat messages');
+    expect(not).toMatchObject({ detail: { chatConsent: false } });
+    expect(not?.summary).toBe(
+      'Own openai key saved for gpt-test, with consent to send job data to openai',
+    );
+  });
+
+  it('never stands in for the consent to send job data, and is a yes or a no', async () => {
+    const { d, keys } = deps();
+    for (const wrong of [
+      { ...KEY_BODY, consent: undefined, chatConsent: true },
+      { ...KEY_BODY, chatConsent: 'yes' },
+    ]) {
+      expect((await route(as(put('openai', wrong)), d)).statusCode).toBe(400);
+    }
+    expect(keys.save).not.toHaveBeenCalled();
+  });
+
+  it('is given later for a saved key: the key with its time (200), and an audit entry', async () => {
+    const { d, keys } = deps();
+    const res = await route(as(give()), d);
+    expect(res.statusCode).toBe(200);
+    expect(body(res)).toEqual({ ...SUMMARY, status: 'valid', chatConsentAt: 'c' });
+    const asked = keys.setChatConsent.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ userId: 'user-a', provider: 'openai', agreed: true });
+    expect(asked?.audit.entry).toMatchObject({
+      name: 'ai_key.chat_consent_given',
+      entity: { type: 'ai_key', id: 'openai' },
+    });
+    // The key stays as it is: nothing encrypted, saved or checked again.
+    expect(d.encrypt).not.toHaveBeenCalled();
+    expect(keys.save).not.toHaveBeenCalled();
+  });
+
+  it('is withdrawn (200), with its audit entry', async () => {
+    const { d, keys } = deps();
+    const res = await route(as(withdraw()), d);
+    expect(res.statusCode).toBe(200);
+    expect(body(res)).not.toHaveProperty('chatConsentAt');
+    const asked = keys.setChatConsent.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ userId: 'user-a', provider: 'openai', agreed: false });
+    expect(asked?.audit.entry.name).toBe('ai_key.chat_consent_withdrawn');
+  });
+
+  it('is only a yes or a no, and nothing beside it', async () => {
+    const { d, keys } = deps();
+    for (const wrong of [
+      {},
+      { chatConsent: 'yes' },
+      { chatConsent: true, modelId: 'gpt-test' },
+      { chatConsent: true, consent: true },
+    ]) {
+      expect((await route(as(put('openai', wrong)), d)).statusCode).toBe(400);
+    }
+    expect(keys.save).not.toHaveBeenCalled();
+    expect(keys.setChatConsent).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 without such a key or provider, 409 while the key is checked', async () => {
+    const { d, keys } = deps();
+    expect((await route(as(give('gemini')), d)).statusCode).toBe(404);
+    for (const request of [give, withdraw]) {
+      keys.setChatConsent.mockRejectedValueOnce(new AiKeyNotFoundError());
+      expect((await route(as(request()), d)).statusCode).toBe(404);
+      keys.setChatConsent.mockRejectedValueOnce(new AiKeyCheckingError());
+      const checking = await route(as(request()), d);
+      expect(checking.statusCode).toBe(409);
+      expect(body(checking).code).toBe('ai-key-checking');
+    }
+  });
+
+  it.each([
+    ['the extension', { scope: 'openid email jobdeputy/extension' }, 403],
+    ['an assistant', { scope: 'openid', client_id: 'claude' }, 403],
+    ['the monitor', { client_id: 'mon', 'cognito:groups': '[monitor]' }, 401],
+  ])('is never taken from %s, alone or with a save', async (_, claims, status) => {
+    vi.stubEnv('MONITOR_CLIENT_ID', 'mon');
+    const { d, keys } = deps();
+    // The monitor's tokens do carry the web scope.
+    const token = status === 401 ? { scope: WEB_SCOPE, ...claims } : claims;
+    for (const e of [give(), withdraw(), put('openai', { ...KEY_BODY, chatConsent: true })]) {
+      expect((await route(as(e, token), d)).statusCode).toBe(status);
+    }
+    expect(keys.setChatConsent).not.toHaveBeenCalled();
+    expect(keys.save).not.toHaveBeenCalled();
+  });
+
+  it('is refused while the account is being deleted', async () => {
+    const { d, keys } = deps();
+    vi.mocked(d.isBeingDeleted).mockResolvedValue(true);
+    expect((await route(as(give()), d)).statusCode).toBe(410);
+    expect(keys.setChatConsent).not.toHaveBeenCalled();
   });
 });
 

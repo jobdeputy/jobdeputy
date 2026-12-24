@@ -2,7 +2,7 @@
 
 A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
 
-**Built so far (slice 2):** the endpoint, its limits, and the reply by the model on the person's own key, which can look things up in JobDeputy. On in dev and on personal and PR stacks, off in prod. No screen uses it yet, and it has never run against a real provider: every test uses the pretend `stub` one.
+**Built so far (slices 2 and 3a):** the endpoint, its limits, the person's agreement for their key, and the reply by the model on that key, which can look things up in JobDeputy. On in dev and on personal and PR stacks, off in prod. No screen uses it yet, and it has never run against a real provider: every test uses the pretend `stub` one.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -23,7 +23,7 @@ sequenceDiagram
   C->>DB: users: is the account being deleted? (410)
   C->>C: the admin's limits (SSM, kept 5 minutes): paused? (429)
   C->>DB: usage: one more this minute (or 429, when to try again)
-  C->>DB: preferences, ai-keys: the key chosen for AI work (or 422, why there is none that works)
+  C->>DB: preferences, ai-keys: the key chosen for AI work (or 422, why there is none that works, or no agreement)
   C->>DB: usage: one more today (or 429)
   C-->>W: 200, text/event-stream
   C->>K: decrypt the key, for this user and provider
@@ -106,6 +106,15 @@ A stream that ends with neither `done` nor `error` was cut off. The browser's `E
 | No key chosen: the free model, no AI, nothing yet, or the key is gone | 422 | `chat-needs-own-key` |
 | The key is still being checked | 422 | `chat-key-checking` |
 | Its last check failed | 422, says why | `chat-key-invalid` |
+| It works, but the person hasn't agreed to the chat using it | 422, says what the chat sends | `chat-needs-agreement` |
+
+**The agreement.** The consent a key is saved with covers job data and the profile, for tailoring and searches. The chat sends more: the person's messages and their applications. So it has an agreement of its own, on each key (`chatConsentAt` in `ai-keys`), and this endpoint, not only the page, refuses without it.
+
+- **With a save:** `PUT /me/ai-keys/{provider}` takes `chatConsent: true` beside `consent`. Left out, the key has no agreement, also when it replaces one that had it.
+- **For a saved key:** the same route with `{ chatConsent: true }` alone gives it, and `{ chatConsent: false }` withdraws it. The key isn't saved or checked again. It is 409 `ai-key-checking` while the key is being checked, because the table's stream would take the write for another check.
+- **Whose:** only the person's, in the web app. An assistant, the extension and the monitor are refused.
+- **Shown:** `GET /me/ai-keys` gives `chatConsentAt` on each key that has it. Giving it and withdrawing it are in the person's activity.
+- **Gone with the key:** removing the key, or the account, removes it. A withdrawal holds from the next message.
 
 A failure once the answer has started comes in the stream's `error`, with the app's own words, never the provider's:
 
@@ -164,6 +173,7 @@ No other write, and no right to Bedrock. The routes' code also asks for the name
 |---|---|
 | The contract | `packages/shared/src/chat.ts` |
 | The function | `apps/api/src/chat.ts` |
+| The chat agreement: given, withdrawn, stored | `apps/api/src/ai.ts`, `packages/db/src/ai-key-repository.ts` (`setChatConsent`) |
 | The key, the model and the reply | `apps/api/src/chat-reply.ts`, on `runChat` in `packages/llm/src/chat.ts` |
 | The tools, as the chat gives them | `apps/api/src/chat-tools.ts` |
 | What it says when a key or a provider fails | `apps/api/src/chat-problems.ts` |

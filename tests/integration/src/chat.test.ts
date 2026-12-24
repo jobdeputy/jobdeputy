@@ -136,6 +136,30 @@ describe('the chat endpoint (#857, deployed)', () => {
     expect(await res.json()).toMatchObject({ code: 'chat-needs-own-key', status: 422 });
   });
 
+  it('refuses a key saved without the chat agreement until the person agrees, and again once withdrawn', async () => {
+    const { accessToken: token } = account('spare');
+    const agree = (chatConsent: boolean) =>
+      callApi(api, 'PUT', 'me/ai-keys/stub', token, { chatConsent });
+    const keyNow = async () => (await callApi(api, 'GET', 'me/ai-keys', token)).body.keys[0];
+    const refused = async () => {
+      const res = await send(token);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ code: 'chat-needs-agreement', status: 422 });
+    };
+    await useStubKey(api, token, { chatConsent: false });
+    expect(await keyNow()).not.toHaveProperty('chatConsentAt');
+    await refused();
+
+    const agreed = await agree(true);
+    expect(agreed.status, JSON.stringify(agreed.body)).toBe(200);
+    expect(agreed.body.chatConsentAt).toEqual(expect.any(String));
+    expect(await keyNow()).toEqual(agreed.body);
+    expect((await ask(token, 'Hello')).last).toMatchObject({ type: 'done' });
+
+    expect((await agree(false)).status).toBe(200);
+    await refused();
+  });
+
   it('reads the data of the person who asks, and no one else’s', async () => {
     const people = [
       { token: user.accessToken, name: 'Marigold' },

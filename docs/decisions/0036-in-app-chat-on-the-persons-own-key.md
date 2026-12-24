@@ -41,6 +41,7 @@ Where a reply runs. An HTTP API stops at 30 seconds and can't stream; a REST API
 4. **A change is a card the person clicks.** 0010 rule 5 stays: model output never triggers an action. The card is built from checked fields, and the click calls the app's existing route.
 5. **The chat is the person, in the web app.** It is not a platform: it has no grant, and nothing done from it counts toward auto-apply.
 6. **Only the person's own key.** A key the provider rejects is said so; the chat never falls back to JobDeputy's model.
+7. **Only with the person's agreement for that key** (slice 3): stored on the key with its time, and enforced by the endpoint ([flow](../flows/chat.md#the-key-and-the-model)). A new key needs a new one.
 
 ### Limits
 

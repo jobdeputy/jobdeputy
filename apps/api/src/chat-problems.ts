@@ -13,11 +13,13 @@ export type ChatKeyProblem =
   /** Saved, and its check hasn't ended. */
   | { why: 'checking' }
   /** Its last check failed. */
-  | { why: 'invalid'; reason?: AiKeyError };
+  | { why: 'invalid'; reason?: AiKeyError }
+  /** It works, and the person hasn't agreed to the chat using it (`chatConsentAt`). */
+  | { why: 'no-agreement' };
 
 const WHERE = 'in Settings, under AI model';
 
-/** The refusal, 422: sending the message again changes nothing until the person changes their key. */
+/** The refusal, 422: sending the message again changes nothing until the person changes their key or agrees. */
 export function chatKeyProblem(found: ChatKeyProblem, requestId: string): HttpResponse {
   switch (found.why) {
     case 'none':
@@ -36,6 +38,13 @@ export function chatKeyProblem(found: ChatKeyProblem, requestId: string): HttpRe
       return problem(422, 'Your key does not work', {
         detail: `${found.reason ? `${AI_KEY_ERRORS[found.reason]} ` : ''}Check or replace your key ${WHERE}.`,
         code: 'chat-key-invalid',
+        requestId,
+      });
+    case 'no-agreement':
+      return problem(422, 'The chat needs your agreement', {
+        detail:
+          'To answer you, the chat sends your messages, and what it looks up (your profile, jobs, résumés and applications), to your AI provider with your key. Agree to that first.',
+        code: 'chat-needs-agreement',
         requestId,
       });
   }

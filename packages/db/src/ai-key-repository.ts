@@ -32,6 +32,11 @@ export interface AiKey {
   /** The current check: a result is recorded only for the latest one. */
   checkId: string;
   consentAt: string;
+  /**
+   * #857 (0036): when the person agreed that the in-app chat may use this key. Absent: they
+   * haven't, and the chat refuses. Of this key alone: saving another in its place asks again.
+   */
+  chatConsentAt?: string;
   checkedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -41,11 +46,24 @@ export interface AiKey {
 /** What the API may show: never the ciphertext. */
 export type AiKeySummary = Pick<
   AiKey,
-  'provider' | 'last4' | 'modelId' | 'status' | 'reason' | 'checkedAt' | 'consentAt' | 'updatedAt'
+  | 'provider'
+  | 'last4'
+  | 'modelId'
+  | 'status'
+  | 'reason'
+  | 'checkedAt'
+  | 'consentAt'
+  | 'chatConsentAt'
+  | 'updatedAt'
 >;
 
 export class AiKeyNotFoundError extends Error {
   override name = 'AiKeyNotFoundError';
+}
+
+/** The key's check hasn't ended, and the change asked for has to wait for it. */
+export class AiKeyCheckingError extends Error {
+  override name = 'AiKeyCheckingError';
 }
 
 /** Today's key checks (saves and re-checks) are used up. */
@@ -102,7 +120,8 @@ export class AiKeyRepository {
   /**
    * Saves (or replaces) the user's key for a provider as `checking`, with its audit entry and
    * one of today's checks, in one transaction. Throws KeyCheckLimitError when today's checks
-   * are used up (nothing is saved then).
+   * are used up (nothing is saved then). The chat agreement is this save's: without
+   * `chatConsent`, one given for the key it replaces is gone.
    */
   async save(input: {
     userId: string;
@@ -111,6 +130,7 @@ export class AiKeyRepository {
     last4: string;
     modelId: string;
     checkId: string;
+    chatConsent: boolean;
     maxChecksPerDay: number;
     audit: AuditWrite;
   }): Promise<AiKeySummary> {
@@ -123,8 +143,7 @@ export class AiKeyRepository {
             Update: {
               TableName: this.tables.aiKeys,
               Key: { userId: input.userId, provider: input.provider },
-              UpdateExpression:
-                'SET #type = :type, ciphertext = :ciphertext, last4 = :last4, modelId = :modelId, #status = :checking, checkId = :checkId, consentAt = :now, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one REMOVE #reason, checkedAt',
+              UpdateExpression: `SET #type = :type, ciphertext = :ciphertext, last4 = :last4, modelId = :modelId, #status = :checking, checkId = :checkId, consentAt = :now, ${input.chatConsent ? 'chatConsentAt = :now, ' : ''}createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one REMOVE #reason, checkedAt${input.chatConsent ? '' : ', chatConsentAt'}`,
               ExpressionAttributeNames: {
                 '#type': 'type',
                 '#status': 'status',
@@ -156,8 +175,55 @@ export class AiKeyRepository {
       modelId: input.modelId,
       status: 'checking',
       consentAt: now,
+      ...(input.chatConsent ? { chatConsentAt: now } : {}),
       updatedAt: now,
     };
+  }
+
+  /**
+   * #857 (0036): records that the person agrees to the in-app chat using this saved key, or
+   * withdraws it, with its audit entry. Already so: nothing is written, and a first agreement
+   * keeps its time. Throws AiKeyNotFoundError when there is no key, and AiKeyCheckingError while
+   * it is being checked: the table's stream takes any write of a `checking` key for a new check,
+   * which would call the provider again outside the day's limit.
+   */
+  async setChatConsent(input: {
+    userId: string;
+    provider: AiProvider;
+    agreed: boolean;
+    audit: AuditWrite;
+  }): Promise<AiKeySummary> {
+    const { userId, provider, agreed } = input;
+    const at = this.now();
+    let written = true;
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tables.aiKeys,
+              Key: { userId, provider },
+              UpdateExpression: agreed
+                ? 'SET chatConsentAt = :now, updatedAt = :now'
+                : 'SET updatedAt = :now REMOVE chatConsentAt',
+              ConditionExpression: `attribute_exists(userId) AND #status <> :checking AND ${agreed ? 'attribute_not_exists' : 'attribute_exists'}(chatConsentAt)`,
+              ExpressionAttributeNames: { '#status': 'status' },
+              ExpressionAttributeValues: { ':checking': 'checking', ':now': at.toISOString() },
+            },
+          },
+          auditPut(input.audit, userId, at),
+        ],
+      });
+    } catch (error) {
+      if (!cancelledAt(error, 0)) throw error;
+      written = false;
+    }
+    const key = await this.get(userId, provider);
+    if (!key) throw new AiKeyNotFoundError();
+    if (written || agreed === (key.chatConsentAt !== undefined)) return summary(key);
+    if (key.status === 'checking') throw new AiKeyCheckingError();
+    // What refused the write has changed since: trying again will work.
+    throw new ConcurrentUpdateError();
   }
 
   /**
@@ -419,6 +485,7 @@ function summary(key: AiKey): AiKeySummary {
     ...(key.reason ? { reason: key.reason } : {}),
     ...(key.checkedAt ? { checkedAt: key.checkedAt } : {}),
     consentAt: key.consentAt,
+    ...(key.chatConsentAt ? { chatConsentAt: key.chatConsentAt } : {}),
     updatedAt: key.updatedAt,
   };
 }

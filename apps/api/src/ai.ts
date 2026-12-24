@@ -1,6 +1,7 @@
 import { EncryptCommand, KMSClient } from '@aws-sdk/client-kms';
 import {
   AccountRepository,
+  AiKeyCheckingError,
   AiKeyNotFoundError,
   AiKeyNotUsableError,
   type AiKeyRepository,
@@ -17,8 +18,10 @@ import {
 import {
   type AiProvider,
   aiProvider,
+  type Caller,
   type CrawlLimitsConfig,
   callerFromEvent,
+  chatConsentInput,
   createLogger,
   type HttpResponse,
   json,
@@ -48,7 +51,14 @@ const logger = createLogger('api-ai');
 export interface AiDeps {
   keys: Pick<
     AiKeyRepository,
-    'save' | 'requestCheck' | 'delete' | 'list' | 'get' | 'getSettings' | 'saveSettings'
+    | 'save'
+    | 'requestCheck'
+    | 'setChatConsent'
+    | 'delete'
+    | 'list'
+    | 'get'
+    | 'getSettings'
+    | 'saveSettings'
   >;
   encrypt: (userId: string, provider: AiProvider, apiKey: string) => Promise<Uint8Array>;
   audit: UserAudit;
@@ -164,9 +174,61 @@ function checkLimitProblem(deps: AiDeps, requestId: string): HttpResponse {
 const noKey = (requestId: string) =>
   problem(404, 'Not found', { detail: 'There is no key for this provider.', requestId });
 
+/**
+ * #857 (0036): the chat agreement is the person's own, given in the web app. Belt and braces: API
+ * Gateway already asks this route for the web app's scope.
+ */
+const webOnly = (requestId: string) =>
+  problem(403, 'Forbidden', {
+    detail: 'Only you can agree to the chat using your key, in JobDeputy itself.',
+    code: 'web-only',
+    requestId,
+  });
+
+/** What the chat sends to the provider, in the person's activity. */
+const CHAT_DATA =
+  'chat messages, and what the chat looks up (profile, jobs, résumés and applications)';
+
+/** Records the person's chat agreement for a saved key, or withdraws it. */
+async function setChatConsent(
+  userId: string,
+  provider: AiProvider,
+  agreed: boolean,
+  deps: AiDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  try {
+    const key = await deps.keys.setChatConsent({
+      userId,
+      provider,
+      agreed,
+      audit: deps.audit(
+        agreed ? 'ai_key.chat_consent_given' : 'ai_key.chat_consent_withdrawn',
+        { type: 'ai_key', id: provider },
+        agreed
+          ? `Own ${provider} key: consent given to send ${CHAT_DATA}, to ${provider}`
+          : `Own ${provider} key: consent for the chat withdrawn`,
+        { provider },
+      ),
+    });
+    logger.info('AI key chat consent set', { provider, agreed });
+    return json(200, key);
+  } catch (error) {
+    if (error instanceof AiKeyNotFoundError) return noKey(requestId);
+    if (error instanceof AiKeyCheckingError) {
+      return problem(409, 'Your key is being checked', {
+        detail: 'Your key is still being checked. Try again in a minute.',
+        code: 'ai-key-checking',
+        requestId,
+      });
+    }
+    throw error;
+  }
+}
+
 async function keyRoute(
   event: Event,
-  userId: string,
+  { userId, webScope }: Pick<Caller, 'userId' | 'webScope'>,
   provider: AiProvider,
   deps: AiDeps,
   requestId: string,
@@ -175,9 +237,15 @@ async function keyRoute(
     case 'PUT /me/ai-keys/{provider}': {
       const body = parseJsonBody(event.body, event.isBase64Encoded);
       if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
+      const agreement = chatConsentInput.safeParse(body);
+      if (agreement.success) {
+        if (!webScope) return webOnly(requestId);
+        return setChatConsent(userId, provider, agreement.data.chatConsent, deps, requestId);
+      }
       const input = saveAiKeyInput(provider).safeParse(body);
       if (!input.success) return validationProblem(input.error, requestId);
-      const { apiKey, modelId } = input.data;
+      const { apiKey, modelId, chatConsent = false } = input.data;
+      if (chatConsent && !webScope) return webOnly(requestId);
       const ciphertext = await deps.encrypt(userId, provider, apiKey);
       try {
         const saved = await deps.keys.save({
@@ -187,12 +255,13 @@ async function keyRoute(
           last4: apiKey.slice(-4),
           modelId,
           checkId: deps.newId(),
+          chatConsent,
           maxChecksPerDay: KEY_CHECKS_PER_DAY,
           audit: deps.audit(
             'ai_key.saved',
             { type: 'ai_key', id: provider },
-            `Own ${provider} key saved for ${modelId}, with consent to send job data to ${provider}`,
-            { provider, modelId },
+            `Own ${provider} key saved for ${modelId}, with consent to send job data${chatConsent ? `, ${CHAT_DATA},` : ''} to ${provider}`,
+            { provider, modelId, chatConsent },
           ),
         });
         logger.info('AI key saved', { provider });
@@ -273,7 +342,7 @@ export async function route(event: Event, base: AiDeps): Promise<HttpResponse> {
   if (event.routeKey.includes('{provider}')) {
     const provider = aiProvider(event.pathParameters?.provider, deps.allowTestProvider);
     if (!provider) return problem(404, 'Not found', { detail: 'Unknown AI provider.', requestId });
-    return keyRoute(event, userId, provider, deps, requestId);
+    return keyRoute(event, caller, provider, deps, requestId);
   }
 
   switch (event.routeKey) {

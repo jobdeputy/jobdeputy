@@ -60,14 +60,21 @@ export const chatText = (events: { event: ChatEvent }[]): string =>
 
 /**
  * Gives the account a key of the dev-only `stub` provider and chooses it for AI work. No provider
- * is ever called: the stub's answers are in packages/llm `chat-stub.ts`.
+ * is ever called: the stub's answers are in packages/llm `chat-stub.ts`. With the agreement that the
+ * chat may use it, unless `chatConsent` is false.
  */
-export async function useStubKey(api: string, token: string): Promise<void> {
+export async function useStubKey(
+  api: string,
+  token: string,
+  { chatConsent = true }: { chatConsent?: boolean } = {},
+): Promise<void> {
   const saved = await callApi(api, 'PUT', 'me/ai-keys/stub', token, {
     // Built from repeated letters, so no secret scanner mistakes it for a real key.
     apiKey: `stub-chat-${'x'.repeat(8)}-valid`,
     modelId: 'stub-model',
     consent: true,
+    // Left out when not agreed, as the page left it out before the chat existed.
+    ...(chatConsent ? { chatConsent } : {}),
   });
   expect(saved.status, JSON.stringify(saved.body)).toBe(202);
   await waitFor(

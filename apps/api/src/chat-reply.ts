@@ -36,7 +36,8 @@ export type ReplyRunner = (request: ReplyRequest) => AsyncIterable<ReplyEvent>;
 
 /**
  * The key a chat answers with: the one the person chose for AI work (0036: the chat never uses
- * JobDeputy's own model, nor another key than the one chosen). Read before anything runs.
+ * JobDeputy's own model, nor another key than the one chosen), once they agreed to the chat using
+ * it. Read before anything runs.
  */
 export async function findChatKey(
   userId: string,
@@ -46,7 +47,8 @@ export async function findChatKey(
   const provider = aiProvider((await keys.getSettings(userId))?.defaultSource, allowTestProvider);
   const key = provider && (await keys.get(userId, provider));
   if (!key) return { why: 'none' };
-  if (key.status === 'valid') return { key };
+  // Last: a key that can't answer needs the person in Settings whatever they agree to.
+  if (key.status === 'valid') return key.chatConsentAt ? { key } : { why: 'no-agreement' };
   if (key.status === 'checking') return { why: 'checking' };
   return { why: 'invalid', ...(key.reason ? { reason: key.reason } : {}) };
 }
