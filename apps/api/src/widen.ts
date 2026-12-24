@@ -181,6 +181,8 @@ const DEGREE_IN_INDIA = new RegExp(
   `(?:,? ?\\b(?:or|and))?,? ?\\b(?:(?:for|with) (?:an? )?)?${DEGREES}(?: (?:or|and)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
   'gi',
 );
+/** What follows a joining word that joins no second job: "2026 batch or fresher", "in Pune". */
+const NO_SECOND_JOB = new RegExp(`^(?:$|(?:in|near|${STARTERS})\\b)`, 'i');
 /** #942: a field of study, or what is done all day, for the job itself. */
 const STUDY = '(?:computer science|comp sci|cs)';
 const CODING = '(?:computer )?(?:coding|programming)';
@@ -353,6 +355,20 @@ export function widened(
     line = left;
     return isThere;
   };
+  /** As `take`, but "Java developer 2026 batch or Python developer" keeps the "or" of two jobs. */
+  const takeBesideJobs = (words: RegExp): boolean => {
+    let isThere = false;
+    line = line.replace(words, (said: string, ...rest: unknown[]) => {
+      isThere = true;
+      const at = rest.find((one) => typeof one === 'number') as number;
+      const isJoined = /^,? ?(?:(?:or|and)\b|\/)|(?:\b(?:or|and)|\/)$/i.test(said);
+      const after = line.slice(at + said.length).trim();
+      return isJoined && line.slice(0, at).trim() !== '' && !NO_SECOND_JOB.test(after)
+        ? ' or '
+        : ' ';
+    });
+    return isThere;
+  };
   /** The same, and whether they are asked for: "part time or freelance" leaves the choice open. */
   const takeAsked = (words: RegExp, asked: RegExp): boolean => {
     let isAsked = false;
@@ -418,7 +434,7 @@ export function widened(
   // Who left college before last year has experience by now: "2021 batch".
   const lastYear = now.getUTCFullYear() - 1;
   const leftIn = (line.match(NEW_BY_YEAR)?.join(' ').match(/\d{4}/g) ?? []).map(Number);
-  take(NEW_BY_YEAR);
+  takeBesideJobs(NEW_BY_YEAR);
   const isNewInIndia = [
     leftIn.some((year) => year >= lastYear),
     FIRST_YEAR.test(line),
@@ -427,7 +443,7 @@ export function widened(
   if (isInIndia) take(NO_DEGREE);
   // The degree with no work beside it, only "jobs", a place or a filter: who has just taken it.
   let isNewByDegree = false;
-  if (isInIndia && take(DEGREE_IN_INDIA)) {
+  if (isInIndia && takeBesideJobs(DEGREE_IN_INDIA)) {
     const rest =
       `jobs ${line.trim().replace(/^(?:(?:jobs?|roles?|openings?|vacanc(?:y|ies)|positions?|careers?)\b ?){1,3}/i, '')}`
         .trim()
