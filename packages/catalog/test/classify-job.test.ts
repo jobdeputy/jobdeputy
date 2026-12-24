@@ -424,6 +424,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   11: '2e92470dc8b2d282',
   // #1005: developers of named technologies, network operations engineers, game programmers.
   12: '989c25b6f98bd183',
+  // #1008: "Sr.Staff" is a level; a chip's NoC is not IT.
+  13: '4ed28098f56543f5',
 };
 
 /**

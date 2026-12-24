@@ -1275,6 +1275,23 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
 
 /** #1005: titles on dev's boards that were in no field. */
 export const GAP_CASES: readonly TitleCase[] = [
+  // #1008: a level with no space after it.
+  {
+    title: 'Senior+ Software Engineer, Legal Tech',
+    field: 'it',
+    family: 'software',
+    // None: it means senior and above (#792).
+    level: null,
+  },
+  {
+    title: 'Sr.Staff Software Engineer- Network Platform',
+    field: 'it',
+    family: 'software',
+    level: 'principal',
+  },
+  { title: 'Jr.Software Engineer', field: 'it', family: 'software', level: 'junior' },
+  // "PD" is a school's professional development, and a bank's probability of default.
+  { title: 'Data Scientist, PD/LGD Models', field: 'it', family: 'data' },
   ...it(
     'software',
     'ServiceNow Integration Developer (Project)',
@@ -1302,7 +1319,12 @@ export const GAP_CASES: readonly TitleCase[] = [
     'Cloud Support Specialist',
     'Cloud Systems Engineer',
   ),
-  ...it('it-support', 'Data Center Network Operations Technician'),
+  ...it(
+    'it-support',
+    'Data Center Network Operations Technician',
+    'NOC/SOC Technician',
+    'NOC Technician, Silicon Valley',
+  ),
   ...it('security', 'Computer Network Defense Analyst 3'),
   ...not(
     'The same words in other fields (#1005).',
@@ -1313,6 +1335,8 @@ export const GAP_CASES: readonly TitleCase[] = [
     'Oracle Partner Developer Manager',
     'Vehicle Dynamics Engineer',
     'CNC Engine Programmer',
+    // #1008
+    'RTL Design Engineer, Networking / NoC',
     'Graphics Editor, News',
     'Color Developer - Apparel',
     'Product Developer - Haircare',

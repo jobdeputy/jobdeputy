@@ -295,6 +295,13 @@ const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'
   (what) => `fire ${what}`,
 );
 
+/** #1004: a nurse's "NOC" is the night shift. #1008: a chip's "NoC" is its network. */
+const NOT_A_NOC = [
+  ...['nurse', 'nursing', 'lpn', 'lvn', 'rn', 'cna', 'caregiver', 'carer'],
+  // Not "soc" or "silicon": "NOC/SOC Technician", "NOC Technician, Silicon Valley".
+  ...['rtl', 'asic', 'chip'],
+];
+
 /** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
 type Codes = Pick<TitleRule, 'onet' | 'isco'>;
 const SOFTWARE: Codes = { onet: '15-1252.00', isco: '2512' };
@@ -649,8 +656,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network operation center' },
       // #1005
       { phrase: 'network operation technician', none: NOT_DATA_NETWORKS },
-      // #1004: a nurse's "NOC" is the night shift.
-      { all: ['noc'], none: ['nurse', 'nursing', 'lpn', 'lvn', 'rn', 'cna', 'caregiver', 'carer'] },
+      { all: ['noc'], none: NOT_A_NOC },
     ),
     ...coded(
       SYSTEMS_ADMINISTRATOR,
