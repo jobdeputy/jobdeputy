@@ -839,7 +839,8 @@ function leadingPlace(
     // "Seattle jobs", "senior Seattle jobs", "Seattle senior jobs".
     const isJobs =
       /^(?:(?:senior|sr\.?) )?$/i.test(levels) &&
-      JUST_JOBS.test(rest.replace(/^(?:senior|sr\.?) /i, ''));
+      JUST_JOBS.test(rest.replace(/^(?:senior|sr\.?) /i, '')) &&
+      !IS_SCHOOL.test(text.slice(levels.length));
     if (!isJob && !isJobs) continue;
     if (IS_FIELD.test(typed)) continue;
     const at = codes ?? (isCountry(typed) ? typed : undefined);
@@ -858,9 +859,12 @@ const WHO_OR_JOBS = new RegExp(`^(?:${JOBS}|(?:${WHO}|intern)s?|${LEVEL})$`, 'i'
 /** Those that alone may be an employer's: "Georgia Power". One of the others has to be there. */
 const VAGUE_WORD =
   /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
-/** Wherever they are said. "Contract" only last: "contract management" is work. */
+/**
+ * Wherever they are said, unless they are the work: "sponsorship manager", "contract management",
+ * "data contract".
+ */
 const FILTERS =
-  /(?:^| )(?:(?:with )?(?:(?:visa|h-?1b) )?sponsorship|h-?1b(?: visa)?|(?:full|part)[- ]time|contract(?=$))(?= |$)/gi;
+  /(?:^| )(?:(?:(?:with )?(?:(?:visa|h-?1b) )?sponsorship|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.

@@ -950,8 +950,22 @@ describe('a place before the rest of the line (#1122)', () => {
     expect(placeLast(line, ['US'])).toBe(moved);
   });
 
-  it.each(['staff seattle jobs', 'senior boston scientific jobs'])('reads none in "%s"', (line) => {
-    expect(readWish(line, ['US']).understood).toBeUndefined();
+  it.each(['staff seattle jobs', 'senior boston scientific jobs', 'senior georgia tech jobs'])(
+    'reads none in "%s"',
+    (line) => {
+      expect(readWish(line, ['US']).understood).toBeUndefined();
+    },
+  );
+});
+
+describe('the work, not a filter, after a place (#1122)', () => {
+  it.each([
+    'seattle sponsorship manager',
+    'boston visa sponsorship specialist',
+    'seattle h1b visa analyst',
+    'seattle data contract',
+  ])('leaves "%s"', (line) => {
+    expect(placeLast(line, ['US'])).toBeUndefined();
   });
 });
 
