@@ -90,8 +90,9 @@ The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a g
   - A résumé that was reviewed isn't asked about again for a job it is below 80% for: that job is one to apply to (the pane says it is below 80%, and offers both).
   - An item shows at the best job it was made for. A company with no job in Matches is left out, as is a draft that can't be used or is older than the company's current résumé. A job that has a résumé of the person's own stands by that one, as in the pane (which shows the draft too).
   - When the list was cut (more than 20), the section says how many there are.
+- **What’s out there** (#1025, `open-jobs-card.tsx`), last on the page: how many open jobs match the saved search and where, how many were added this week, the five skills most of them name (one not in the profile says so), how many can be kept with one click, the day counted, and the way to Find jobs. It is the `counts` of `GET /me/first-jobs` ([what they mean](catalog.md)). Without them, or with none matching, nothing shows; the page never waits for them.
 - **Loading and failures:** each list shows as its own read ends; one that fails says so in its place, with *Try again*, and the sentences then say there may be more. The jobs wait for the list of what waits for a review, so none moves from one list to another; when it fails they show by what they say themselves.
-- **Requests:** the newest crawl, Matches, a page of applications per 50, the job titles, the search settings, the profile, what waits for a review, and `first-jobs` when fewer than five kept jobs are new: at most 8 for up to 50 applications.
+- **Requests:** the newest crawl, Matches, a page of applications per 50, the job titles, the search settings, the profile, what waits for a review, and `first-jobs`, once (also when five kept jobs are new, for its counts): at most 8 for up to 50 applications.
 
 ## Applying by hand, and moving a stage
 

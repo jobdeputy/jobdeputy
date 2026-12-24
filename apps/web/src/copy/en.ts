@@ -1977,6 +1977,38 @@ export const en = {
       failed: 'Your applications didn’t load.',
       seeAll: 'See all applications',
     },
+    /**
+     * #1025: how many open jobs the saved search finds. {jobs}: the number, "1,240". "Match" and
+     * "name", never "fit" or "require": nothing here was scored for the person.
+     */
+    openJobs: {
+      title: 'What’s out there',
+      /** {countries}: "the US and the UK". */
+      total: {
+        one: '1 open job matches your search in {countries}.',
+        other: '{jobs} open jobs match your search in {countries}.',
+      },
+      /** The same, when some jobs couldn't be read. */
+      atLeast: {
+        one: 'At least 1 open job matches your search in {countries}.',
+        other: 'At least {jobs} open jobs match your search in {countries}.',
+      },
+      /** Added to JobDeputy, not posted: many postings give no day. */
+      added: { one: '1 added this week.', other: '{jobs} added this week.' },
+      skills: 'Skills they name most',
+      /** Many postings name none, so the numbers under it are of these only. */
+      naming: {
+        one: 'Counted in the 1 job that names any skill.',
+        other: 'Counted in the {jobs} jobs that name any skill.',
+      },
+      jobs: { one: '1 job', other: '{jobs} jobs' },
+      notYet: 'not in your profile yet',
+      addable: {
+        one: 'You can keep 1 with one click.',
+        other: 'You can keep {jobs} with one click.',
+      },
+      countedOn: 'Counted {date}.',
+    },
     /** Under a list cut at its most: how much of it shows. */
     shown: 'Showing {shown} of {count}.',
     shownDue: 'Showing {shown} of {count} to follow up on.',

@@ -1772,7 +1772,10 @@ export function createFakeApi({
         const isFound = !/lighthouse/i.test(title);
         return {
           jobs: isFound ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })) : [],
-          counts: firstJobsCounts(isFound, (saved?.skills ?? []) as string[]),
+          // #1025: only when asked for: the catalog gives no counts while it is off.
+          ...(globalThis.sessionStorage?.getItem(COUNTS_KEY)
+            ? { counts: firstJobsCounts(isFound, (saved?.skills ?? []) as string[]) }
+            : {}),
         } as T;
       }
       if (path.startsWith('/me/open-jobs?') && method === 'GET') {
@@ -2203,6 +2206,9 @@ const DOWN_KEY = 'jobdeputy.fake-api.down';
  */
 const READ_BEFORE_KEY = 'jobdeputy.fake-api.read-before';
 
+/** #1025: the test build's switch for the counts of `GET /me/first-jobs` (any value). */
+const COUNTS_KEY = 'jobdeputy.fake-api.counts';
+
 function readBefore(now: number): FakeCrawl[] {
   const url = globalThis.sessionStorage?.getItem(READ_BEFORE_KEY);
   if (!url) return [];
@@ -2374,15 +2380,20 @@ const FIRST_JOBS = [
 ];
 
 /**
- * #1025: how many open jobs the saved search finds (made-up numbers): the three listed can be added
- * with one click, five more can't. `held`: the profile's skills.
+ * #1025: how many open jobs the saved search finds (made-up numbers), the three listed among them.
+ * `held`: the profile's skills.
  */
 function firstJobsCounts(isFound: boolean, held: string[]): SearchCounts {
   const has = holdsSkill(held);
-  const counted = (total: number, addedThisWeek: number, skills: [string, number][]) => ({
+  const counted = (
+    total: number,
+    addedThisWeek: number,
+    namingSkills: number,
+    skills: [string, number][],
+  ) => ({
     total: isFound ? total : 0,
     addedThisWeek: isFound ? addedThisWeek : 0,
-    namingSkills: isFound ? (skills[0]?.[1] ?? 0) : 0,
+    namingSkills: isFound ? namingSkills : 0,
     topSkills: (isFound ? skills : []).map(([skill, jobs]) => ({
       skill,
       jobs,
@@ -2390,14 +2401,17 @@ function firstJobsCounts(isFound: boolean, held: string[]): SearchCounts {
     })),
   });
   return {
-    matching: counted(8, 4, [
-      ['Python', 4],
-      ['TypeScript', 3],
-      ['Kubernetes', 2],
+    matching: counted(1240, 86, 900, [
+      ['TypeScript', 610],
+      ['Python', 480],
+      ['Kubernetes', 350],
+      ['PostgreSQL', 240],
+      ['Terraform', 190],
+      ['Kafka', 120],
     ]),
-    addable: counted(3, 3, [
-      ['TypeScript', 2],
-      ['Python', 1],
+    addable: counted(300, 24, 210, [
+      ['TypeScript', 140],
+      ['Python', 110],
     ]),
     countries: ['US'],
     countedOn: new Date(OPEN_JOBS_TODAY).toISOString().slice(0, 10),

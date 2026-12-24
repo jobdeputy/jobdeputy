@@ -18,6 +18,7 @@ import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { briefing, greeting } from '@/components/today/briefing.ts';
+import { OpenJobsCard } from '@/components/today/open-jobs-card.tsx';
 import { TodayItem } from '@/components/today/today-item.tsx';
 import {
   companiesAtWork,
@@ -67,6 +68,7 @@ const text = copy.today;
  * the person, new jobs that fit, and what waits, each item with one button that opens the place its
  * next step is taken. From what Jobs for you and Applications already read, by the rules in
  * today-items.ts: nothing is stored, nothing here applies for anyone or tailors a résumé.
+ * Last, how many open jobs the saved search finds (#1025), when the API says.
  * Each part shows as its own read ends, and one that fails says so in its place.
  */
 export function TodayPage({
@@ -104,7 +106,9 @@ export function TodayPage({
   const appsRead = appsFailed || (apps.data !== undefined && !apps.loadingRest);
   // Open jobs fill the room the kept ones leave, once it is known which ones the person has.
   const room = Math.max(0, MOST_SHOWN - fresh.length);
-  const open = useOpenJobs(matches.data !== undefined && reviewRead && appsRead && room > 0, [
+  // #1025: read with no room for them too, for the counts it brings; the lists never wait for those.
+  const listsRead = matches.data !== undefined && reviewRead && appsRead;
+  const open = useOpenJobs(listsRead, listsRead && room > 0, [
     ...(matches.data?.jobs ?? []),
     ...applications,
   ]);
@@ -332,6 +336,9 @@ export function TodayPage({
         </Section>
       )}
 
+      {/* Last: Today is first about what needs the person. */}
+      <OpenJobsCard counts={open.counts} />
+
       {/* What is still on its way, in the place it will take: after what is here already. */}
       {apps.loadingRest && (
         <p role="status" className="m-0 text-sm text-muted-foreground">
@@ -536,18 +543,22 @@ function useStanding(jobs: JobSummary[] | undefined, waiting: WaitingTailorings 
   };
 }
 
-/** The open jobs that fit (`useFirstJobs`) the person doesn't have; `settled` once that is known. */
-function useOpenJobs(wanted: boolean, known: JobSummary[]) {
+/**
+ * The open jobs that fit (`useFirstJobs`) the person doesn't have, when `wanted`; `settled` once
+ * that is known. `reading` alone reads them for `counts` (#1025), which are never waited for.
+ */
+function useOpenJobs(reading: boolean, wanted: boolean, known: JobSummary[]) {
   const roles = useRoles();
   const search = useSearchPreferences();
-  const first = useFirstJobs(wanted);
+  const first = useFirstJobs(reading);
   // Not read without job titles, nor when what it goes by didn't load: nothing to wait for.
   const noTitles = roles.data?.length === 0;
   const before = [roles, search].find((query) => query.isError && query.data === undefined);
   const failedRead = before ?? (first.isError && first.data === undefined ? first : undefined);
   return {
     // A query turned off still gives what it last read.
-    jobs: wanted ? notKept(first.data ?? [], known) : [],
+    jobs: wanted ? notKept(first.data?.jobs ?? [], known) : [],
+    counts: reading ? first.data?.counts : undefined,
     settled: !wanted || noTitles || failedRead !== undefined || first.data !== undefined,
     failed: wanted && !noTitles && failedRead !== undefined,
     error: failedRead?.error ?? null,

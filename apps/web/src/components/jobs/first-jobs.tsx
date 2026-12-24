@@ -134,7 +134,7 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
   const none = applications.isFetchedAfterMount && applications.data?.length === 0;
   const first = useFirstJobs(none);
   // A query turned off still gives what it last read.
-  const jobs = none ? (first.data ?? []) : [];
+  const jobs = none ? (first.data?.jobs ?? []) : [];
   const keeping = useKeepJob(latest, upToDate);
   const { sending, working, keep } = keeping;
   const list = useRef<HTMLUListElement>(null);

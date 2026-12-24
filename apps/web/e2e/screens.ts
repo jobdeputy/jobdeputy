@@ -183,6 +183,15 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toTodayNew,
   },
+  // #1025: with how many open jobs the saved search finds, under what needs the person.
+  {
+    name: 'today-open-jobs',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    before: countsOn,
+    steps: toTodayCounts,
+  },
   // #889: right after opening: a draft Claude saved while the app was closed.
   {
     name: 'today-draft',
@@ -1958,6 +1967,17 @@ export async function readBefore(page: Page) {
       'https://boards.greenhouse.io/drafted',
     ),
   );
+}
+
+/** #1025: before the walk: the test build counts the open jobs (COUNTS_KEY in fake.ts). */
+export async function countsOn(page: Page) {
+  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-api.counts', 'on'));
+}
+
+/** #1025: Today with the card of open jobs (`countsOn` before). */
+export async function toTodayCounts(page: Page) {
+  await toToday(page);
+  await page.getByRole('region', { name: 'What’s out there' }).waitFor();
 }
 
 /** #855: before the walk: the test build's applications don't load (DOWN_KEY in fake.ts). */

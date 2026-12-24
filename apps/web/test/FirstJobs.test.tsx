@@ -9,6 +9,7 @@ import { ApiContext, ApiError } from '../src/lib/api/index.ts';
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -59,14 +60,17 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     ).toBeTruthy();
   });
 
-  it('comes with the counts of the saved search in the test build, as the API gives them (#1025)', async () => {
+  it('comes with the counts of the saved search in the test build, when switched on (#1025)', async () => {
+    sessionStorage.setItem('jobdeputy.fake-api.counts', 'on');
     const api = createFakeApi({ delay: 0 });
     expect(await api.request('GET', '/me/first-jobs')).toEqual({ jobs: [] });
     await api.request('POST', '/me/roles', { title: 'Backend engineer' });
     const { jobs, counts } = await api.request<FirstJobsReply>('GET', '/me/first-jobs');
     const { matching, addable } = searchCountsSchema.parse(counts);
-    expect(addable.total).toBe(jobs.length);
+    expect(addable.total).toBeGreaterThanOrEqual(jobs.length);
     expect(matching.total).toBeGreaterThan(addable.total);
+    sessionStorage.clear();
+    expect(await api.request('GET', '/me/first-jobs')).toEqual({ jobs });
   });
 
   it('adds one with a search of that job alone, and gives way to Matches', async () => {
