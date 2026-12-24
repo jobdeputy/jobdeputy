@@ -156,8 +156,9 @@ const YEAR_IN_WORK =
 const YEARS = '20[2-4]\\d(?:(?: ?[/,&–-] ?| or | and | to )20[2-4]\\d){0,3}';
 const LEFT_COLLEGE =
   '(?:(?:batch(?:es)?|pass(?:ed|ing)?[ -]?outs?)(?: (?:students?|pass(?:ed|ing)?[ -]?outs?|batch(?:es)?))?)';
+const BATCH = `(?:(?:for|from) )?(?:${YEARS} ${LEFT_COLLEGE}|${LEFT_COLLEGE} (?:of )?${YEARS})\\b`;
 const NEW_BY_YEAR = new RegExp(
-  `,? ?\\b(?:(?:for|from) )?(?:${YEARS} ${LEFT_COLLEGE}|${LEFT_COLLEGE} (?:of )?${YEARS})\\b`,
+  `(?: ?/|,? ?\\b(?:or|and)\\b)?,? ?\\b${BATCH}(?:(?: ?[/,&] ?| or | and )${BATCH}){0,3}(?: ?/| (?:or|and)\\b)?`,
   'gi',
 );
 /** Left out with the other years of experience, below. */
@@ -427,9 +428,10 @@ export function widened(
   // The degree with no work beside it, only "jobs", a place or a filter: who has just taken it.
   let isNewByDegree = false;
   if (isInIndia && take(DEGREE_IN_INDIA)) {
-    const rest = `jobs ${line.trim().replace(/^(?:jobs?|roles?)\b/i, '')}`
-      .trim()
-      .replace(/ +/g, ' ');
+    const rest =
+      `jobs ${line.trim().replace(/^(?:(?:jobs?|roles?|openings?|vacanc(?:y|ies)|positions?|careers?)\b ?){1,3}/i, '')}`
+        .trim()
+        .replace(/ +/g, ' ');
     const { query, level } = readWish(rest, home).call;
     isNewByDegree = !level && !/\d/.test(rest) && (!query || rest === 'jobs');
     if (isNewByDegree) line = rest;
