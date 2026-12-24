@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { JobFacts, JobSkills } from '../src/components/jobs/job-facts.tsx';
-import { payText, postedAgo } from '../src/components/jobs/job-text.ts';
+import { payText, postedAgo, whereText } from '../src/components/jobs/job-text.ts';
 
 afterEach(cleanup);
 
@@ -31,6 +31,44 @@ describe('a job’s pay in words (#1020)', () => {
     expect(pay({})).toBeUndefined();
     expect(pay({ min: 90_000, currency: 'EUR' })).toBeUndefined();
     expect(pay({ min: 90_000, currency: 'dollars' })).toBeUndefined();
+  });
+});
+
+describe('where a job is worked, in words (#1092)', () => {
+  it.each<[string[], string | undefined, string]>([
+    // Said once when the place says it, in any case, however it is written.
+    [['Remote, United States'], 'remote', 'Remote, United States'],
+    [['Remote - US'], 'remote', 'Remote - US'],
+    [['REMOTE'], 'remote', 'REMOTE'],
+    [['United States (remote)'], 'remote', 'United States (remote)'],
+    [['US_Remote'], 'remote', 'US_Remote'],
+    [['New York, NY', 'Remote, United States'], 'remote', 'New York, NY · Remote, United States'],
+    [['Hybrid - London'], 'hybrid', 'Hybrid - London'],
+    [['On-site, Austin, TX'], 'onsite', 'On-site, Austin, TX'],
+    [['Austin, TX (Onsite)'], 'onsite', 'Austin, TX (Onsite)'],
+    [['On Site - Austin'], 'onsite', 'On Site - Austin'],
+    // Said when the place does not.
+    [['New York, NY'], 'hybrid', 'New York, NY · Hybrid'],
+    [['San Francisco, CA'], 'onsite', 'San Francisco, CA · On-site'],
+    [['United States'], 'remote', 'United States · Remote'],
+    [[], 'remote', 'Remote'],
+    [[''], 'remote', 'Remote'],
+    // The place says another way, alone or too: both show.
+    [['Remote, United States'], 'hybrid', 'Remote, United States · Hybrid'],
+    [['Remote, United States'], 'onsite', 'Remote, United States · On-site'],
+    [['Remote or hybrid, London'], 'hybrid', 'Remote or hybrid, London · Hybrid'],
+    [['Remote, US', 'Hybrid, London'], 'remote', 'Remote, US · Hybrid, London · Remote'],
+    // A whole word only, and not one the place says it isn't.
+    [['Remoteville, OH'], 'remote', 'Remoteville, OH · Remote'],
+    [['Londonsite'], 'onsite', 'Londonsite · On-site'],
+    [['Austin, TX (non-remote)'], 'remote', 'Austin, TX (non-remote) · Remote'],
+    [['Remote, not hybrid'], 'remote', 'Remote, not hybrid'],
+    // Nothing to add.
+    [['Remote, United States'], undefined, 'Remote, United States'],
+    [['Austin, TX'], 'somewhere', 'Austin, TX'],
+  ])('%j, %s: %s', (places, workplace, words) => {
+    const locations = places.map((text) => ({ text }));
+    expect(whereText({ locations, ...(workplace ? { workplace } : {}) })).toBe(words);
   });
 });
 
@@ -68,6 +106,7 @@ describe('a job’s facts (#1020)', () => {
     const { container } = render(
       <JobFacts
         job={{
+          locations: [{ text: 'Austin, TX' }],
           salary: { min: 150_000, max: 190_000, currency: 'USD', period: 'year' },
           employmentType: 'full_time',
           level: 'mid',
@@ -82,14 +121,27 @@ describe('a job’s facts (#1020)', () => {
   });
 
   it('leave out what we don’t hold, or have no words for, and the note without pay', () => {
-    const { container } = render(<JobFacts job={{ employmentType: 'gig', level: 'senior' }} />);
+    const { container } = render(
+      <JobFacts job={{ locations: [], employmentType: 'gig', level: 'senior' }} />,
+    );
     expect(container.textContent).toBe('Senior');
+  });
+
+  it('do not say Remote again when the place above says it (#1092)', () => {
+    const facts = (text: string, workplace: string) => {
+      const job = { locations: [{ text }], level: 'senior', workplace };
+      const { container } = render(<JobFacts job={job} />);
+      return container.textContent;
+    };
+    expect(facts('Remote, United States', 'remote')).toBe('Senior');
+    expect(facts('United States', 'remote')).toBe('Senior · Remote');
+    expect(facts('Remote, United States', 'hybrid')).toBe('Senior · Hybrid');
   });
 
   it('are nothing at all for a job with none', () => {
     const { container } = render(
       <>
-        <JobFacts job={{}} />
+        <JobFacts job={{ locations: [] }} />
         <JobSkills skills={undefined} />
         <JobSkills skills={[]} />
       </>,

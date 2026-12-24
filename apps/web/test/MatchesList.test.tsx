@@ -394,7 +394,7 @@ describe('Matches’ table (#52 PR C)', () => {
       [
         'Senior Backend Engineer',
         'Acme',
-        'New York, NY · Hybrid',
+        'New York, NY, Hybrid',
         'Strong fit',
         'Résumé not tailored yet',
         'Nov 20, 2026',
@@ -402,7 +402,7 @@ describe('Matches’ table (#52 PR C)', () => {
       [
         'Platform Engineer, Developer Experience',
         'Acme',
-        'Remote, United States · Remote',
+        'Remote, United States',
         'Good fit',
         'Résumé not tailored yet',
         'Nov 12, 2026',
@@ -410,7 +410,7 @@ describe('Matches’ table (#52 PR C)', () => {
       [
         'Staff Software Engineer, Payments',
         'Acme',
-        'San Francisco, CA · On-site',
+        'San Francisco, CA, On-site',
         'Stretch',
         'Résumé not tailored yet',
         'Not given',
@@ -439,22 +439,33 @@ describe('Matches’ table (#52 PR C)', () => {
       } as never;
     });
     await renderList(api);
-    /** A row's line: its parts, as read out (the marks between them are not). */
+    /** A row's line: its facts, as read out (the dots between them are not). */
     const line = (title: string) => {
       const row = screen.getByRole('button', { name: title }).closest('td') as HTMLElement;
       const read = row.cloneNode(true) as HTMLElement;
       for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
-      return [...read.querySelectorAll('div span span')].map((part) => part.textContent);
+      // Each fact with the pause read out after it, but the last.
+      return [...read.querySelectorAll('div [data-fact]')].map((part) => part.textContent);
     };
     expect(line('Senior Backend Engineer')).toEqual([
-      'Strong fit',
-      'Acme',
-      `Cooling down until ${momentHere(soon)}`,
-      'New York, NY · Hybrid',
-      'Résumé covers 86%',
+      'Strong fit, ',
+      'Acme, ',
+      `Cooling down until ${momentHere(soon)}, `,
+      'New York, NY, ',
+      'Hybrid, ',
+      'Résumé covers 86%, ',
       'Posted Nov 20, 2026',
     ]);
-    expect(line('Platform Engineer, Developer Experience')).toContain('Résumé not scored');
+    expect(line('Platform Engineer, Developer Experience')).toContain('Résumé not scored, ');
+    // #1092: its place says Remote, so it isn't said again.
+    expect(line('Platform Engineer, Developer Experience')).toEqual([
+      'Good fit, ',
+      'Acme, ',
+      'Remote, United States, ',
+      'Résumé not scored, ',
+      'Posted Nov 12, 2026',
+    ]);
+    // The last, with no date after it.
     expect(line('Staff Software Engineer, Payments')).toContain('Résumé not tailored yet');
   });
 

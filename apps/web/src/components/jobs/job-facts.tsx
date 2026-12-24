@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { payText } from '@/components/jobs/job-text.ts';
+import { payText, workplaceText } from '@/components/jobs/job-text.ts';
 import { CHIP_CLASS, Chips } from '@/components/jobs/skill-questions.tsx';
 import { copy } from '@/copy/index.ts';
 import type { Job } from '@/lib/api/jobs.ts';
@@ -9,19 +9,19 @@ const names = copy.profilePage.search;
 /**
  * #1020: the facts we hold of a job, on one quiet line under its title: its pay as posted (with
  * its country's note, which always shows with pay), job type, level, and on-site, hybrid or
- * remote. A fact we don't hold is left out; none at all: nothing.
+ * remote, unless its place, on the line above, says so already (#1092). A fact we don't hold is
+ * left out; none at all: nothing.
  */
 export function JobFacts({
   job,
 }: {
-  job: Pick<Job, 'salary' | 'employmentType' | 'level' | 'workplace'>;
+  job: Pick<Job, 'salary' | 'employmentType' | 'level' | 'locations' | 'workplace'>;
 }) {
   const pay = payText(job);
-  const workplaces: Record<string, string> = copy.jobsPage.job.workplace;
   const rest = [
     names.typeNames[job.employmentType ?? ''],
     names.levelNames[job.level ?? ''],
-    workplaces[job.workplace ?? ''],
+    workplaceText(job),
   ].filter(Boolean);
   if (!pay && rest.length === 0) return null;
   return (

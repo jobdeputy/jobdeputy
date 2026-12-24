@@ -1,13 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Fragment,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChangeThem, SEARCH_SETTINGS } from '@/components/jobs/change-them.tsx';
 import {
   coolingUntil,
@@ -16,6 +8,7 @@ import {
   useRedrawAt,
 } from '@/components/jobs/cooldown.ts';
 import { LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
+import { FactLine, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
 import { focusFreed, jobLayers, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
@@ -513,8 +506,14 @@ function columnsFor(
       key: 'where',
       label: text.columns.where,
       sortValue: (job) => whereText(job) || undefined,
-      cell: (job) =>
-        whereText(job) || <span className="text-muted-foreground">{text.whereNone}</span>,
+      cell: (job) => {
+        const where = whereFacts(job);
+        return where.length > 0 ? (
+          <FactLine facts={where} />
+        ) : (
+          <span className="text-muted-foreground">{text.whereNone}</span>
+        );
+      },
     },
     {
       key: 'fit',
@@ -598,33 +597,33 @@ function compactLine(job: JobSummary, needs: ReadonlySet<string>) {
   const sponsorship = shownSponsorship(job, needs);
   const posted = postedDay(job);
   const picked = pickedDay(job);
-  // Each part in its slot (its key); a value the board didn't give is left out.
-  const parts = Object.entries({
-    company: companyName(job),
-    cooling: until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
-    // #554: for a person who needs visa sponsorship in the job's country.
-    sponsor: sponsorship ? sponsorShort(sponsorship) : null,
-    where: whereText(job) || null,
-    match: !job.match
-      ? text.scoreNone
-      : job.match.score === null
-        ? text.compactNotScored
-        : fill(text.compactScore, { score: String(job.match.score) }),
-    letter: job.materials?.coverLetterDocumentId ? text.letterReady : null,
-    posted: posted ? fill(text.compactPosted, { date: posted }) : null,
-    picked: picked ? fill(text.dailyPick, { date: picked }) : null,
-  }).filter((part): part is [string, string] => part[1] !== null);
+  // A value the board didn't give is left out.
+  const fact = (key: string, words: string | null) => (words === null ? [] : [{ key, words }]);
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-      <FitLabel fit={fitOf(job)} />
-      {/* Each part its own words; the marks between them are seen, not read out. */}
-      {parts.map(([slot, part]) => (
-        <Fragment key={slot}>
-          <span aria-hidden="true">{copy.jobsTable.separator}</span>
-          <span className="[overflow-wrap:anywhere]">{part}</span>
-        </Fragment>
-      ))}
-    </span>
+    <FactLine
+      facts={[
+        { key: 'fit', words: <FitLabel fit={fitOf(job)} /> },
+        ...fact('company', companyName(job)),
+        ...fact(
+          'cooling',
+          until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+        ),
+        // #554: for a person who needs visa sponsorship in the job's country.
+        ...fact('sponsor', sponsorship ? sponsorShort(sponsorship) : null),
+        ...whereFacts(job),
+        ...fact(
+          'match',
+          !job.match
+            ? text.scoreNone
+            : job.match.score === null
+              ? text.compactNotScored
+              : fill(text.compactScore, { score: String(job.match.score) }),
+        ),
+        ...fact('letter', job.materials?.coverLetterDocumentId ? text.letterReady : null),
+        ...fact('posted', posted ? fill(text.compactPosted, { date: posted }) : null),
+        ...fact('picked', picked ? fill(text.dailyPick, { date: picked }) : null),
+      ]}
+    />
   );
 }
 

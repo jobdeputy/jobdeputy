@@ -4,14 +4,42 @@ import type { JobSummary } from '@/lib/api/jobs.ts';
 
 /** A job's facts in words, shared by Matches' table and the job pane (#49, #52). */
 
-/** Where a job is worked, in words: its places, then on-site, hybrid or remote (#49). */
+/** Each way of working as a place writes it, its words in lower case ("Remote - US", "On-site, Austin"). */
+const WAYS = { remote: / remote /, hybrid: / hybrid /, onsite: / (?:onsite|on site) / };
+/** "Non-remote", "not hybrid": the word before says it is not. */
+const NOT_A_WAY = / (?:non|not|no) (?:remote|hybrid|onsite|on site)(?= )/g;
+
+/** The ways of working `places` name, by whole word in any case; "non-remote" names none. */
+function waysIn(places: string[]): string[] {
+  // Each place as its words alone, one space around each, so "US_Remote" and "On-site" are read too.
+  const spelled = places
+    .map((place) => ` ${(place.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `)
+    .join('|')
+    .replace(NOT_A_WAY, ' ');
+  return Object.entries(WAYS).flatMap(([way, words]) => (words.test(spelled) ? [way] : []));
+}
+
+/**
+ * #1092: a job's way of working (On-site, Hybrid, Remote) to write with its places: null when they
+ * say it already ("Remote, United States"), so it is never said twice. Said all the same when they
+ * name another way, alone or too ("Remote" for a hybrid job, "Remote or hybrid, London"): leaving
+ * it out would mislead. Every line with a job's place and way of working asks here.
+ */
+export function workplaceText(job: Pick<JobSummary, 'locations' | 'workplace'>): string | null {
+  if (!job.workplace) return null;
+  const said = waysIn(placesOf(job));
+  if (said.length === 1 && said[0] === job.workplace) return null;
+  return (copy.jobsPage.job.workplace as Record<string, string>)[job.workplace] ?? null;
+}
+
+/** A job's places as posted, an empty one left out. */
+export function placesOf(job: Pick<JobSummary, 'locations'>): string[] {
+  return job.locations.map((place) => place.text).filter(Boolean);
+}
+
+/** Where a job is worked, in words: its places, then on-site, hybrid or remote (#49), once (#1092). */
 export function whereText(job: Pick<JobSummary, 'locations' | 'workplace'>): string {
-  const workplace = job.workplace
-    ? ((copy.jobsPage.job.workplace as Record<string, string>)[job.workplace] ?? null)
-    : null;
-  return [job.locations.map((place) => place.text).join(' · '), workplace]
-    .filter(Boolean)
-    .join(' · ');
+  return [...placesOf(job), workplaceText(job)].filter(Boolean).join(' · ');
 }
 
 /** Dates in the copy's language: one for a date-only posting (kept as midnight UTC), one local. */

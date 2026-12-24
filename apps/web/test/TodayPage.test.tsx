@@ -97,6 +97,16 @@ describe('Today', () => {
     expect(container.querySelector('table')).toBeNull();
   });
 
+  it('says Remote once for a job whose place says it (#1092)', async () => {
+    const { api } = await account(['acme']);
+    await open(api);
+    await settled();
+    const region = screen.getByRole('region', { name: 'New jobs that fit' });
+    expect(within(region).getByText(/^Acme · Remote, United States/).textContent).toBe(
+      'Acme · Remote, United States · Posted Nov 12, 2026',
+    );
+  });
+
   it('says so when nothing needs the person, with one way on', async () => {
     const { api } = await account([], { role: false });
     await open(api);

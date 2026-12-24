@@ -69,7 +69,7 @@ export function JobPreview({
     title.current?.focus();
   }, []);
   const stage = summary.status && summary.status !== 'new' ? summary.status : undefined;
-  // On-site, hybrid or remote is among the facts under this line (JobFacts).
+  // On-site, hybrid or remote is among the facts under this line (JobFacts), unless said here.
   const where = whereText({ locations: summary.locations });
   return (
     <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
@@ -94,7 +94,7 @@ export function JobPreview({
             <p className="m-0 text-sm text-muted-foreground">
               {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
             </p>
-            <JobFacts job={job.data ?? summary} />
+            <JobFacts job={{ ...(job.data ?? summary), locations: summary.locations }} />
           </div>
           {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
           <Button variant="outline" onClick={onClose}>
