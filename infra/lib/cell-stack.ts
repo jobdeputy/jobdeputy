@@ -2257,6 +2257,8 @@ export class CellStack extends Stack {
           // consent page) for every tool, on every stack. Someone connected before is refused
           // once (consent_required, with the link) and carries on after saying yes.
           AGENT_GRANTS: 'enforce',
+          // #157: the practice interview's tool, where the stage has it on.
+          ...(STAGES[props.stage].interviewPacket ? { INTERVIEW_PACKET: 'on' } : {}),
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each
@@ -2412,7 +2414,8 @@ export class CellStack extends Stack {
       // files; it never reads them). get_cover_letter (#273): a letter's JSON too (its text, as
       // GET /me/cover-letters/{documentId} reads it) and its downloads.
       // get_tailoring_packet (#273): the default résumé's structured copy, as the documents API
-      // reads it (structuredKey, or the person's edit of it): read only, never written.
+      // reads it (structuredKey, or the person's edit of it): read only, never written. #157:
+      // get_interview_packet reads the same copy.
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['s3:GetObject'],

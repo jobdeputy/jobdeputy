@@ -147,6 +147,8 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   list_tailorings: { scope: 'documents:read' },
   get_tailoring: { scope: 'documents:read' },
   get_tailoring_packet: { scope: 'documents:read' },
+  // #157: a practice interview for one job, run by the assistant (nothing stored).
+  get_interview_packet: { scope: 'documents:read' },
   get_cover_letter: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },

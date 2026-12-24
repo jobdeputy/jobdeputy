@@ -73,6 +73,15 @@ A release keeps the earlier releases' files under the site's `assets/`, for the 
 
 Rolling back to a build that has the file publishes it again.
 
+## Features off in prod
+
+`STAGES` in `infra/config/stages.ts` says which stage has which feature. To turn one on or off, change its value in a pull request; it takes effect with the next release (hold or roll back as above).
+
+| Switch | Dev | Prod | On in prod when |
+|---|---|---|---|
+| `chat`: the in-app chat ([flow](../flows/chat.md#the-switch), #857) | on | off | its privacy and Help wording is merged and the maintainer says yes |
+| `interviewPacket`: `get_interview_packet`, the practice interview's tool ([flow](../flows/mcp.md#a-practice-interview-157), #157) | on | off | the maintainer has approved the tool's description, its line in the instructions and its rules |
+
 ## Maintainer steps (once)
 
 1. **Dev's alarm and monitor reads:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on the account's alarms, read only; #305: `ssm:GetParameter` on its monitor's password). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.

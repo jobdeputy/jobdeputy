@@ -688,6 +688,20 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
+  it('offers the practice interview’s tool in dev, not in prod (#157)', () => {
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    const switchOf = (template: Template) =>
+      Object.values(template.findResources('AWS::Lambda::Function'))
+        .map((f) => f.Properties.Environment?.Variables)
+        .filter((env) => env?.MCP_CLIENT_IDS)
+        .map((env) => env.INTERVIEW_PACKET);
+    expect(switchOf(t)).toEqual(['on']);
+    expect(switchOf(prod)).toEqual([undefined]);
+    expect(STAGES.prod.interviewPacket).toBe(false);
+  });
+
   it('lets the MCP server read the search settings and roles, and write only those (#498, #615)', () => {
     const onPreferences = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))

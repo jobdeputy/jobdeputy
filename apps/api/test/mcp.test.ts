@@ -84,6 +84,7 @@ function deps(over: Partial<McpDeps> = {}) {
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
     tailoringPacket: vi.fn(async () => ok({ companyKey: 'greenhouse:acme', jobs: [] })),
+    interviewPacket: vi.fn(async () => ok({ job: { jobId: 'j' } })),
     saveResumeDraft: vi.fn(async () => ({
       ...ok({ documentId: 'D9', status: 'queued' }),
       statusCode: 202,
@@ -193,6 +194,7 @@ describe('the MCP server (#122)', () => {
       'find_jobs',
       'get_ai_key_link',
       'get_cover_letter',
+      'get_interview_packet',
       'get_overview',
       'get_profile',
       'get_search',
@@ -2364,6 +2366,104 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('get_interview_packet (#157)', () => {
+    const scoped = (scopes: string[]) =>
+      ({ allow: true, grant: { ...allowed.grant, scopes: new Set(scopes) } }) as Decision;
+    const read = (d: McpDeps, jobId: unknown = JOB) =>
+      rpc(d, 'tools/call', { name: 'get_interview_packet', arguments: { jobId } });
+    const instructionsOf = async (d: McpDeps): Promise<string> =>
+      (
+        await rpc(d, 'initialize', {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1' },
+        })
+      ).body.result.instructions;
+
+    it('reads the packet as the caller, with the scope the tailoring packet needs', async () => {
+      const { d, authorize } = gated(scoped(['documents:read']));
+      const { body } = await read(d);
+      expect(authorize.mock.calls[0]?.[1]).toEqual({ scope: 'documents:read' });
+      expect(MCP_TOOL_ACTIONS.get_interview_packet).toEqual(MCP_TOOL_ACTIONS.get_tailoring_packet);
+      expect(body.result.isError).toBeUndefined();
+      expect(d.interviewPacket).toHaveBeenCalledWith(
+        'user-1',
+        JOB,
+        'req-1',
+        new Set(['documents:read']),
+        'claude',
+      );
+    });
+
+    it('is listed as read-only, takes one job ID alone, and refuses one that is not one', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (
+        body.result.tools as {
+          name: string;
+          annotations: unknown;
+          inputSchema: { properties: object; required: string[] };
+        }[]
+      ).find((t) => t.name === 'get_interview_packet');
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+      expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['jobId']);
+      expect(tool?.inputSchema.required).toEqual(['jobId']);
+      for (const jobId of ['', 'not-a-job', 42]) {
+        const { d } = gated(allowed);
+        const res = await read(d, jobId);
+        expect(res.body.result?.isError ?? res.body.error).toBeTruthy();
+        expect(d.interviewPacket).not.toHaveBeenCalled();
+      }
+    });
+
+    it('where the stage has it off: not listed, not named in the instructions, refused', async () => {
+      expect(await instructionsOf(deps().d)).toContain('get_interview_packet');
+      const { d } = deps();
+      delete d.interviewPacket;
+      const list = await rpc(d, 'tools/list');
+      expect(list.body.result.tools.map((t: { name: string }) => t.name)).not.toContain(
+        'get_interview_packet',
+      );
+      expect(await instructionsOf(d)).not.toMatch(/interview_packet|practise/);
+      const { body } = await read(d);
+      expect(body.result?.isError ?? body.error).toBeTruthy();
+    });
+
+    it('notes the documents read, and the profile’s only where the grant allows it', async () => {
+      let n = 0;
+      const kinds = async (scopes: string[]) => {
+        n += 1;
+        const { d } = gated({
+          allow: true,
+          grant: { ...allowed.grant, grantId: `G-interview-${n}`, scopes: new Set(scopes) },
+        } as Decision);
+        const note = vi.fn(async () => true);
+        d.grants = { ...(d.grants as NonNullable<McpDeps['grants']>), noteRead: note };
+        await read(d);
+        return note.mock.calls.map((c) => (c as unknown[])[2]);
+      };
+      expect(await kinds(['documents:read', 'profile:read'])).toEqual(['documents', 'profile']);
+      expect(await kinds(['documents:read'])).toEqual(['documents']);
+    });
+
+    it('logs the call, never what the packet holds', async () => {
+      const logged: string[] = [];
+      const spies = [process.stdout, process.stderr].map((stream) =>
+        vi.spyOn(stream, 'write').mockImplementation((chunk) => logged.push(String(chunk)) > 0),
+      );
+      const { d } = gated(scoped(['documents:read']));
+      d.interviewPacket = vi.fn(async () => ok({ job: { description: 'SECRET-POSTING-TEXT' } }));
+      await read(d);
+      for (const spy of spies) spy.mockRestore();
+      const lines = logged.join('');
+      expect(lines).toContain('get_interview_packet');
+      expect(lines).not.toContain('SECRET-POSTING-TEXT');
+    });
+  });
+
   it('#611: says a word-list score is a skills match, not the full match score', async () => {
     const { body } = await rpc(deps().d, 'tools/list');
     const described = (name: string) =>
@@ -2982,6 +3082,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     list_tailorings: { companyKey: 'greenhouse:acme' },
     get_tailoring: { documentId: ID },
     get_tailoring_packet: { companyKey: 'greenhouse:acme' },
+    get_interview_packet: { jobId: JOB },
     get_cover_letter: { documentId: ID },
     save_letter_draft: {
       jobId: JOB,
@@ -3047,6 +3148,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveAnswers,
         d.applicationPacket,
         d.tailoringPacket,
+        d.interviewPacket,
         d.saveResumeDraft,
         d.saveLetterDraft,
         d.readPacket,
