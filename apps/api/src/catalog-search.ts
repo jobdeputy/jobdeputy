@@ -108,7 +108,7 @@ export interface CatalogSearch {
   wanted?: FilterProfile | undefined;
   remote?: boolean | undefined;
   /** #900: only jobs known to be worked this way; a saved setting keeps those that don't say. */
-  workplace?: 'hybrid' | 'onsite' | undefined;
+  workplace?: 'hybrid' | 'onsite' | 'remote_or_hybrid' | undefined;
   /** #900: only jobs known to be this; for full time, none known to be something else. */
   employmentType?: 'full_time' | 'part_time' | 'contract' | undefined;
   /** #909: a skill in `query` may be one the job's text asks for, in place of a word of its title. */
@@ -1080,17 +1080,22 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     );
     const matches = (have: Kept) => {
       const { job, facts } = have;
+      // #1014: a remote job fits wherever the person is; a hybrid one is in the place asked for.
+      const isEither = search.workplace === 'remote_or_hybrid';
+      const isRemoteToo = isEither && isOpenRemotely({ ...job, ...facts }, wantedCountries);
       return (
         on.has(have.adapter) &&
         (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
         (search.remote !== true || isOpenRemotely({ ...job, ...facts }, wantedCountries)) &&
-        (search.workplace === undefined || job.workplace === search.workplace) &&
+        (search.workplace === undefined ||
+          job.workplace === (isEither ? 'hybrid' : search.workplace) ||
+          isRemoteToo) &&
         isOfType(job, search.employmentType) &&
         passesSponsorFilter(job.sponsorship, search.sponsor) &&
         anytime?.isOpen(have.title) !== false &&
         hasWords(have) &&
-        inPlace(have) &&
+        (isRemoteToo || inPlace(have)) &&
         !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
         (search.link === undefined || search.link(job.jobUrl)) &&
         // Last: it reads the most of a job.

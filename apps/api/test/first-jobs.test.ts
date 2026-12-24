@@ -468,6 +468,15 @@ describe('GET /me/open-jobs (#875)', () => {
     const plain = await route(typed({ query: 'data engineer' }), deps);
     expect(search.mock.calls[2]?.[0].wanted?.search?.locations).toEqual(settings.locations);
     expect(body(plain)).not.toHaveProperty('understood');
+
+    // #1014: a remote job open to the whole country fits here too.
+    const either = await route(typed({ query: 'data engineer remote or hybrid in Seattle' }), deps);
+    expect(search.mock.calls[3]?.[0]).toMatchObject({
+      workplace: 'remote_or_hybrid',
+      wanted: { search: { locations: [{ city: 'Seattle', country: 'US' }], workplace: [] } },
+    });
+    expect(search.mock.calls[3]?.[0].place).toEqual(['Seattle']);
+    expect(body(either).understood).toEqual({ workplace: 'remote_or_hybrid', place: 'Seattle' });
   });
 
   it('reads a typed place as one where the person looks: the saved roles’ country', async () => {

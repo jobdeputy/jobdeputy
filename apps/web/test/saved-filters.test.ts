@@ -100,6 +100,7 @@ describe('what was read out of the words typed, in words (#890)', () => {
     ['remote', { remote: true }, 'Remote'],
     ['hybrid', { workplace: 'hybrid' }, 'Hybrid'],
     ['on site', { workplace: 'onsite' }, 'On-site'],
+    ['remote or hybrid (#1014)', { workplace: 'remote_or_hybrid' }, 'Remote or hybrid'],
     ['a level', { level: 'junior' }, 'Junior'],
     ['the middle level', { level: 'mid' }, 'Mid-level'],
     ['full time', { employmentType: 'full_time' }, 'Full-time'],

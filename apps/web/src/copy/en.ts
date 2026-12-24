@@ -4091,10 +4091,12 @@ export const en = {
         director: 'Director',
         executive: 'Executive',
       } as Record<string, string>,
-      workplaceNames: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' } as Record<
-        string,
-        string
-      >,
+      workplaceNames: {
+        remote: 'Remote',
+        hybrid: 'Hybrid',
+        onsite: 'On-site',
+        remote_or_hybrid: 'Remote or hybrid',
+      } as Record<string, string>,
       typeNames: {
         full_time: 'Full-time',
         part_time: 'Part-time',

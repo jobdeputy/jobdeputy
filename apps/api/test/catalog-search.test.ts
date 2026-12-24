@@ -1713,6 +1713,14 @@ describe('the catalog search (#608)', () => {
       }),
     );
     expect(ids(await search({ country: 'US', remote: true })).sort()).toEqual(['1', '2']);
+    // #1014
+    const either = await search({ country: 'US', workplace: 'remote_or_hybrid' });
+    expect(ids(either).sort()).toEqual(['1', '2', '3']);
+    // In a place: a hybrid job there, or a remote one wherever it is.
+    const inAustin = { country: 'US', workplace: 'remote_or_hybrid', place: ['Austin'] } as const;
+    expect(ids(await search(inAustin)).sort()).toEqual(['1', '2']);
+    const inCity = { ...inAustin, place: ['San Francisco'] };
+    expect(ids(await search(inCity)).sort()).toEqual(['1', '2', '3']);
   });
 
   it('takes several places and levels, any of which may match (#619)', async () => {
