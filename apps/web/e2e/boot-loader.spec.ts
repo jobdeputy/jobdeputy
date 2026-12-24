@@ -159,6 +159,20 @@ test('a page ready while the loader fades in is never covered by it (#980)', asy
     });
   });
   const frames = await recordFrames(page);
+  // Not before the loader has been painted. Until then the moved reveal has no start time, so the
+  // app rightly takes the loader for one nobody saw and removes it at once: no frame to look at
+  // (WebKit, 20 of 45 runs).
+  await page.waitForFunction(() => {
+    const reveal = document
+      .getElementById('boot-loader')
+      ?.getAnimations({ subtree: true })
+      .find((animation) => (animation as CSSAnimation).animationName === 'boot-reveal');
+    const seen = (window as unknown as { bootFrames: Frame[] }).bootFrames;
+    return (
+      typeof reveal?.startTime === 'number' &&
+      seen.some((frame) => frame.logo && frame.revealed > 0)
+    );
+  });
   release();
   await expect(loader(page)).toHaveCount(0, { timeout: 20_000 });
 
