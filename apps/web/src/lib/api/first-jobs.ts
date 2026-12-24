@@ -31,7 +31,7 @@ export interface FirstJobsReply {
 }
 
 /**
- * The first jobs, for the job titles, settings and profile as they are now: another list once one
+ * The first jobs and the counts, for the job titles, settings and profile as they are now: another list once one
  * of them changes, and read again each time the page opens (the right-to-work answers count too).
  * No titles, no read. An extra: a read that fails is not tried again, nor shown.
  */
@@ -43,7 +43,7 @@ export function useFirstJobs(wanted: boolean) {
   const titles = roles?.map((role) => `${role.roleId}:${role.version}`);
   return useQuery({
     queryKey: ['first-jobs', titles, search?.version, profile?.version],
-    queryFn: async () => (await api.request<FirstJobsReply>('GET', '/me/first-jobs')).jobs,
+    queryFn: () => api.request<FirstJobsReply>('GET', '/me/first-jobs'),
     enabled: wanted && titles !== undefined && titles.length > 0 && !!search && !!profile,
     staleTime: 0,
     refetchOnWindowFocus: false,

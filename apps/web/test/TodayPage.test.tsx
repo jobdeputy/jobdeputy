@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
@@ -323,6 +324,57 @@ describe('Today', () => {
       expect.stringMatching(/^I found \d jobs that fit you\.$/),
       '1 application is waiting on the employer.',
     ]);
+  });
+
+  it('ends with how many open jobs the search finds, when the API says (#1025)', async () => {
+    sessionStorage.setItem('jobdeputy.fake-api.counts', 'on');
+    const { api } = await account();
+    await open(api);
+    const card = await screen.findByRole('region', { name: 'What’s out there' });
+    expect(screen.getAllByRole('region').at(-1)).toBe(card);
+    // The greeting counts the few listed, and the filled button stays the first job's.
+    expect(said()).toEqual(['I found 3 jobs that fit you.']);
+    expect(filled()).toEqual(['Keep this job']);
+    fireEvent.click(within(card).getByRole('link', { name: 'Find jobs' }));
+    await screen.findByRole('heading', { level: 1, name: 'Find your next job.' });
+  });
+
+  it('counts them for a full list too, in one read the page never waits for (#1025)', async () => {
+    sessionStorage.setItem('jobdeputy.fake-api.counts', 'on');
+    const { api } = await account(['acme', 'globex', 'initech']);
+    const request = api.request.bind(api);
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (path === '/me/first-jobs') await held;
+      return request(method, path, body);
+    });
+    await open(api);
+    await settled();
+    expect(said()).toEqual(['I found 9 jobs that fit you.']);
+    expect(screen.queryByRole('region', { name: 'What’s out there' })).toBeNull();
+    answer();
+    await screen.findByRole('region', { name: 'What’s out there' });
+    expect(buttons('New jobs that fit')).toHaveLength(5);
+    expect(spy.mock.calls.filter(([, path]) => path === '/me/first-jobs')).toHaveLength(1);
+  });
+
+  it('a full list says nothing when that read fails: only the counts are missing (#1025)', async () => {
+    const { api } = await account(['acme', 'globex', 'initech']);
+    const request = api.request.bind(api);
+    const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (path === '/me/first-jobs') throw new ApiError('server', { status: 503 });
+      return request(method, path, body);
+    });
+    await open(api);
+    await settled();
+    await waitFor(() =>
+      expect(spy.mock.calls.some(([, path]) => path === '/me/first-jobs')).toBe(true),
+    );
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(said()).toEqual(['I found 9 jobs that fit you.']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What’s out there' })).toBeNull();
   });
 
   it('keeps an open job in place: read, then in Jobs for you, its button the next step', async () => {

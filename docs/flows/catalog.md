@@ -386,7 +386,7 @@ sequenceDiagram
 ```
 
 - **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
-- **The counts (#1025):** `counts` says how many open jobs the saved search finds, counted in the same pass over the jobs in memory (`apps/api/src/search-counts.ts`): no more reads, nothing stored. No screen shows them yet.
+- **The counts (#1025):** `counts` says how many open jobs the saved search finds, counted in the same pass over the jobs in memory (`apps/api/src/search-counts.ts`): no more reads, nothing stored. Today shows them (*What’s out there*, [its rules](applications.md#today-the-home-screen-855)).
   - `matching` is every job that fits the saved roles and settings; `addable` is the part Keep this job can bring in. Each has its `total`, `addedThisWeek`, `namingSkills` and `topSkills`.
   - `addedThisWeek`: first seen by JobDeputy (`firstSeenAt`) today or in the six UTC days before. Not the posting's own date, which many lack; a job posted again keeps its first day.
   - `topSkills`: the eight skills most of the jobs name, one skill under one name ("K8s" is "Kubernetes"), each with how many jobs name it and `inProfile`. Many jobs name none, so `namingSkills` says how many do. A clearance is not a skill here.

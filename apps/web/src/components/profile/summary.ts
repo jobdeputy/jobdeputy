@@ -64,7 +64,7 @@ function titleOf(headline = ''): string {
 }
 
 /** The city, else the region, else the country as a sentence names it ("the US"). */
-function placeOf({ city, region, country }: Place): string {
+export function placeOf({ city, region, country }: Place): string {
   if (city || region) return (city || region) as string;
   if (!country) return '';
   return text.countries[country] ?? countryName(country);
@@ -86,7 +86,8 @@ function named(all: readonly string[]): string[] {
   return [...each.slice(0, NAMED), fill(text.more, { count: String(each.length - NAMED) })];
 }
 
-function listed(all: readonly string[], type: 'conjunction' | 'disjunction'): string {
+/** Several as a sentence names them ("the US and the UK"). */
+export function listed(all: readonly string[], type: 'conjunction' | 'disjunction'): string {
   return new Intl.ListFormat(copy.locale, { type }).format(all);
 }
 

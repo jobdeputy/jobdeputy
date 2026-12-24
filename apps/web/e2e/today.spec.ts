@@ -7,11 +7,13 @@ import {
 } from './checks.ts';
 import {
   applicationsDown,
+  countsOn,
   openToday,
   readBefore,
   type Screen,
   showScreen,
   toToday,
+  toTodayCounts,
   toTodayFailed,
   toTodayFull,
   toTodayNew,
@@ -159,6 +161,33 @@ test('Today fits every phone, and nothing hides behind the bar', async ({ page }
     await doubleText(page);
     await expectNoHorizontalScroll(page);
   });
+});
+
+test('how many open jobs the search finds, last on the page, and on to Find jobs (#1025)', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await show(page, toTodayCounts, countsOn);
+  const card = page.getByRole('main').getByRole('region').last();
+  await expect(card).toHaveAccessibleName('What’s out there');
+  await expect(card.getByText('1,240 open jobs match your search in the US.')).toBeVisible();
+  await expect(
+    card.getByRole('list', { name: 'Skills they name most' }).getByRole('listitem'),
+  ).toHaveCount(5);
+  await expectNoAccessibilityViolations(page);
+  const size = page.viewportSize();
+  for (const width of [390, 320]) {
+    await test.step(`${width}px`, () => expectFits(page, width));
+  }
+  await test.step('320px, text at 200%', async () => {
+    await doubleText(page);
+    await expectNoHorizontalScroll(page);
+  });
+  if (size) await page.setViewportSize(size);
+  // By keyboard: the link is reached and followed as any other.
+  await card.getByRole('link', { name: 'Find jobs' }).press('Enter');
+  await expect(page).toHaveURL(/\/search$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Find your next job.' })).toBeVisible();
 });
 
 test('jobs kept come first, and open ones wait while a search runs', async ({ page }) => {
