@@ -603,11 +603,13 @@ describe('the years before the newest (#1026)', () => {
     const one = indexSponsors(
       withEarlierYears(year(2026, 'ACME ROBOTICS SYSTEMS INC,5,0'), [
         year(2025, 'ACME ROBOTICS INC,40,0'),
+        // Both in one year: two employers, and the matched one's own count.
+        year(2024, 'ACME ROBOTICS SYSTEMS INC,4,0', 'ACME ROBOTICS INC,30,0'),
       ]),
     );
     expect(matchSponsor(one, 'Acme Robotics')).toMatchObject({
       how: 'prefix',
-      earlier: [{ fiscalYear: 2025, approvals: 40 }],
+      earlier: years(4, 40),
     });
   });
 

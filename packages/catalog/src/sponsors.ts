@@ -375,7 +375,8 @@ function mostApproved(
 
 /**
  * The employer under any of these cleaned names in a source, with the source's dates, or none.
- * `before`: names it may be under in an earlier year only.
+ * `before`: names it may be under in an earlier year that has none of `names`; a year with both
+ * has two employers.
  */
 function matched(
   { map }: SponsorIndex,
@@ -399,7 +400,7 @@ function matched(
           earlier: map.earlier.map(({ fiscalYear, approvals }) => {
             const countOf = (one: string) =>
               Object.hasOwn(approvals, one) ? approvals[one] : undefined;
-            const then = mostApproved([...names, ...before], countOf);
+            const then = mostApproved(names, countOf) ?? mostApproved(before, countOf);
             return { fiscalYear, approvals: then === undefined ? 0 : (countOf(then) as number) };
           }),
         }
