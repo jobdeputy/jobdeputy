@@ -1505,6 +1505,45 @@ describe('the catalog search (#608)', () => {
     expect(await found('ethical hacking')).toEqual(['6']);
   });
 
+  it('reads the longer names of support work as the jobs they are (#1106)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Helpdesk Technician' }),
+          line('2', { title: 'Senior IT Support Specialist' }),
+          line('3', { title: 'Technical Support Engineer' }),
+          line('4', { title: 'Customer Support Specialist' }),
+          line('5', { title: 'Service Desk Support Lead' }),
+          line('6', { title: 'IT Support Manager' }),
+          line('7', { title: 'Software Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of [
+      'help desk support',
+      'helpdesk support jobs',
+      'help desk support specialist',
+      'IT help desk support technician',
+      'service desk support analyst',
+      'help desk engineer',
+      'help desk agent',
+      'IT support help desk',
+      'IT support desk',
+      'IT support desk technician',
+      'IT support help desk analyst',
+      'help desk IT support',
+    ])
+      expect((await found(query)).sort(), query).toEqual(['1', '2']);
+    expect(await found('senior help desk support specialist')).toEqual(['2']);
+    // The title with the words themselves stays.
+    expect((await found('service desk support')).sort()).toEqual(['1', '2', '5']);
+    for (const query of ['technical support specialist', 'tech support analyst'])
+      expect(await found(query), query).toEqual(['3']);
+    for (const query of ['help desk support manager', 'help desk sales'])
+      expect(await found(query), query).toEqual([]);
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({
