@@ -3,12 +3,17 @@ import { SelectField } from '@/components/auth/fields.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy } from '@/copy/index.ts';
-import { type SavedAnswers, SEARCH_KEY, useSearchPreferences } from '@/lib/api/answers.ts';
+import {
+  type SavedAnswers,
+  SEARCH_KEY,
+  SEARCH_PATH,
+  useSearchPreferences,
+} from '@/lib/api/answers.ts';
 import { type Done, Facts, Group, GroupForm } from './group.tsx';
 import type { FormSpec, Resource } from './profile-form.tsx';
 
 const SEARCH_RESOURCE: Resource = {
-  path: '/me/preferences/search',
+  path: SEARCH_PATH,
   queryKey: SEARCH_KEY,
   schema: searchInput as unknown as Resource['schema'],
   inputKeys: searchInput.keyof().options,

@@ -1577,6 +1577,42 @@ export const en = {
       partial: 'I had to stop early, so this answer may not be complete.',
       cut_short: 'This answer was cut short: it reached the longest one your model may give.',
     },
+    /**
+     * A change the model suggests, on a card: what it says is the app's, from checked fields. The
+     * values are in the words the pages use (stages, target roles, search settings).
+     */
+    card: {
+      titles: {
+        stage: 'Change the stage of {title} at {company}?',
+        roles: 'Change your target roles?',
+        search: 'Change your search settings?',
+      },
+      stage: 'Stage',
+      /** A job in Jobs for you: the stage before Applied. */
+      notApplied: 'Not applied',
+      before: 'Now',
+      after: 'After',
+      /** Back to Jobs for you: what the job recorded about applying goes. */
+      undone: 'This also clears the day you applied, what you sent and your follow-up.',
+      /** Titles left out of the new list. */
+      removed: 'Removed, with anything else saved for them: {titles}.',
+      confirm: 'Make this change',
+      making: 'Saving…',
+      dismiss: 'Not now',
+      done: 'Done.',
+      dismissed: 'Not changed.',
+      changed: 'This changed after I suggested it, so I left it as it is. Ask me again.',
+      see: {
+        applications: 'See your applications',
+        matches: 'See Jobs for you',
+        profile: 'See your profile',
+      },
+      /** Read out after an answer that has cards. */
+      waiting: {
+        one: '{count} change is waiting for you to choose.',
+        other: '{count} changes are waiting for you to choose.',
+      },
+    },
     /** A job's address in an answer that has no words of its own. */
     openJob: 'Open this job',
     toKey: 'Go to Your own AI key',
@@ -4847,7 +4883,7 @@ export const en = {
     chat: {
       title: 'Can I chat with my deputy?',
       summary:
-        'Yes, with your own OpenAI or Anthropic key. Ask in your own words what to apply to, what is waiting on you, or about a job. Your deputy can read your profile, jobs, résumés and applications to answer. It only answers: it never changes anything, and it can’t apply for you. You can send up to {count} messages a day. Conversations aren’t kept: closing the tab or signing out clears them.',
+        'Yes, with your own OpenAI or Anthropic key. Ask in your own words what to apply to, what is waiting on you, or about a job. Your deputy can read your profile, jobs, résumés and applications to answer. It never changes anything by itself: when it suggests a change, you see it and choose. It can’t apply for you. You can send up to {count} messages a day. Conversations aren’t kept: closing the tab or signing out clears them.',
     },
     permissions: {
       title: 'What can a connected assistant do?',

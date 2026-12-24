@@ -1,21 +1,28 @@
+import { webAddress } from '@jobdeputy/shared/chat';
 import { type MouseEvent, memo, type ReactNode } from 'react';
 import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx';
 import { withoutJob } from '@/components/jobs/tabs.ts';
 import { TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { copy } from '@/copy/index.ts';
 
+const NONE: readonly string[] = [];
+
 /**
  * #857 (0036, Safety): an answer as React elements, never as HTML. A model writes it, and what it
  * read (a job posting) can carry someone else's instructions. So only a small part of Markdown is
  * drawn: paragraphs, line breaks, lists, bold and code. There are no pictures, HTML stays the
- * characters it is, and the one thing to press is a link to a page of this app: any other address is
- * plain text, shown in full, whatever words it was given.
+ * characters it is, and the one thing to press is a link: to a page of this app, or to a job's address
+ * that a lookup gave (`links`, from the endpoint, never from the text). Any other address is plain
+ * text, shown in full, whatever words it was given.
  */
 export const Answer = memo(function Answer({
   text,
+  links = NONE,
   onOpen,
 }: {
   text: string;
+  /** The addresses it may link to, as `webAddress` writes them. */
+  links?: readonly string[];
   /** A press on a link to one of the app's pages. */
   onOpen: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 }) {
@@ -24,7 +31,7 @@ export const Answer = memo(function Answer({
       {blocksOf(text).map((block, index) => {
         // By place: an answer only grows at its end.
         const key = `${index}-${block.kind}`;
-        const inline = (part: string) => <Inline text={part} onOpen={onOpen} />;
+        const inline = (part: string) => <Inline text={part} links={links} onOpen={onOpen} />;
         if (block.kind === 'code') {
           return (
             <pre
@@ -128,9 +135,11 @@ const PARTS =
 
 function Inline({
   text,
+  links,
   onOpen,
 }: {
   text: string;
+  links: readonly string[];
   onOpen: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 }): ReactNode {
   const parts: ReactNode[] = [];
@@ -152,15 +161,30 @@ function Inline({
     } else if (bold !== undefined) {
       parts.push(
         <strong key={key} className="font-[700]">
-          <Inline text={bold} onOpen={onOpen} />
+          <Inline text={bold} links={links} onOpen={onOpen} />
         </strong>,
       );
     } else {
       // A sentence's end isn't part of a bare address.
       const address = target ?? whole.replace(/[.,;:!?]+$/, '');
       if (target === undefined) read = found.index + address.length;
-      const page = whole.startsWith('!') ? undefined : appPage(address);
-      if (page) {
+      const picture = whole.startsWith('!');
+      const page = picture ? undefined : appPage(address);
+      const job = picture || page ? undefined : jobAddress(address, links);
+      if (job) {
+        parts.push(
+          <a
+            key={key}
+            href={job}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={TEXT_LINK_CLASS}
+          >
+            {label?.trim() || address}
+            <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
+          </a>,
+        );
+      } else if (page) {
         parts.push(
           <a
             key={key}
@@ -181,31 +205,42 @@ function Inline({
 }
 
 /** The answer as a screen reader should say it: the words shown, without the marks around them. */
-export function spokenAnswer(text: string): string {
+export function spokenAnswer(text: string, links: readonly string[] = NONE): string {
   return blocksOf(text)
     .map(({ kind, start = 1, lines }) =>
       lines
         .map((line, at) => {
           if (kind === 'code') return line;
-          return `${kind === 'numbers' ? `${start + at}. ` : ''}${spokenLine(line)}`;
+          return `${kind === 'numbers' ? `${start + at}. ` : ''}${spokenLine(line, links)}`;
         })
         .join('\n'),
     )
     .join('\n');
 }
 
-function spokenLine(line: string): string {
+function spokenLine(line: string, links: readonly string[]): string {
   return line.replace(PARTS, (whole, code, bold, label, target) => {
     if (code !== undefined) return code;
-    if (bold !== undefined) return spokenLine(bold);
+    if (bold !== undefined) return spokenLine(bold, links);
     const bare = target ?? whole.replace(/[.,;:!?]+$/, '');
     const page = whole.startsWith('!') ? undefined : appPage(bare);
     const words = label?.trim();
     if (page)
       return `${words || page.label}${target === undefined ? whole.slice(bare.length) : ''}`;
+    if (words && !whole.startsWith('!') && jobAddress(bare, links)) return words;
     // An address that is no link is said too, as it is shown: the words alone could pretend.
     return target === undefined ? whole : words ? `${words} (${bare})` : bare;
   });
+}
+
+/**
+ * The job's address a lookup gave that `address` is, by where the browser would really go: the whole
+ * of it. One more letter, a longer path or anything after a `?` could carry the person's details
+ * somewhere, so it is another address.
+ */
+export function jobAddress(address: string, links: readonly string[]): string | undefined {
+  const real = webAddress(address);
+  return real !== undefined && links.includes(real) ? real : undefined;
 }
 
 /**

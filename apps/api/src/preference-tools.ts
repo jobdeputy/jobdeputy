@@ -7,6 +7,7 @@
  */
 import {
   type CreateRoleInput,
+  changedSearch,
   createRoleInput,
   type HttpResponse,
   json,
@@ -202,16 +203,7 @@ export async function saveSearchSettings(
     const current = await call.read('GET /me/preferences/search');
     if (current.statusCode !== 200) return current;
     const saved = parse<Saved>(current);
-    const { minSalary, ...rest } = { ...only(saved, SEARCH_KEYS), ...changed } as Record<
-      string,
-      unknown
-    >;
-    const next = searchInput.safeParse({
-      ...rest,
-      // null: no minimum any more.
-      ...(minSalary ? { minSalary } : {}),
-      version: saved.version,
-    });
+    const next = changedSearch(saved, changed);
     if (!next.success) return validationProblem(next.error, call.requestId);
     const res = await call.writes.saveSearch(
       call.userId,

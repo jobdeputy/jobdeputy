@@ -145,7 +145,10 @@ export function useJob(jobId: string | null) {
  * "workday:cadence.wd1.myworkdayjobs.com/site" → "Cadence"); else its board's slug
  * ("greenhouse:acme" → "acme").
  */
-export function companyName(company: Pick<JobSummary, 'companyKey' | 'companyName'>): string {
+export function companyName(company: {
+  companyKey: string;
+  companyName?: string | undefined;
+}): string {
   return (
     company.companyName ??
     workdayCompanyName(company.companyKey) ??

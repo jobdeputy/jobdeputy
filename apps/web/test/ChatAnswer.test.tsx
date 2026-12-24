@@ -7,9 +7,9 @@ afterEach(cleanup);
 
 const HERE = window.location.origin;
 
-function show(text: string) {
+function show(text: string, links: string[] = []) {
   const onOpen = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
-  const { container } = render(<Answer text={text} onOpen={onOpen} />);
+  const { container } = render(<Answer text={text} links={links} onOpen={onOpen} />);
   return { container, onOpen };
 }
 /** Nothing to press, fetch or run. */
@@ -95,6 +95,63 @@ describe('a link to the app', () => {
     ]) {
       expect(appPage(`${HERE}${path}`), path).toBeUndefined();
     }
+  });
+});
+
+describe('a link to a job', () => {
+  const JOB = 'https://boards.example/acme/jobs/4567?gh_jid=4567';
+
+  it('opens the address a lookup gave, in a new tab that knows nothing of this one', () => {
+    show(
+      `**[Backend Engineer](${JOB})**, or ${JOB}. HTTPS://BOARDS.example:443/acme/jobs/4567?gh_jid=4567`,
+      [JOB],
+    );
+    const links = screen.getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Backend Engineer (opens in a new tab)',
+      `${JOB} (opens in a new tab)`,
+      'HTTPS://BOARDS.example:443/acme/jobs/4567?gh_jid=4567 (opens in a new tab)',
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute('href')).toBe(JOB);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+  });
+
+  it('is read out by its words', () => {
+    expect(spokenAnswer(`See [this one](${JOB}).`, [JOB])).toBe('See this one.');
+    expect(spokenAnswer(`See [this one](${JOB}1).`, [JOB])).toBe(`See this one (${JOB}1).`);
+  });
+
+  it.each([
+    ['one character more', `${JOB}8`],
+    ['one character less', JOB.slice(0, -1)],
+    ['one character other', JOB.replace('acme', 'acne')],
+    ['a longer path', JOB.replace('?', '/apply?')],
+    ['a longer query', `${JOB}&name=Alex`],
+    ['another query', JOB.replace('gh_jid=4567', 'name=Alex')],
+    ['no query', JOB.replace(/\?.*/, '')],
+    ['something after a #', `${JOB}#Alex`],
+    ['another scheme', JOB.replace('https:', 'http:')],
+    ['another port', JOB.replace('.example', '.example:8443')],
+    ['a host that ends another way', JOB.replace('boards.example', 'boards.example.evil.test')],
+    ['a host that starts another way', JOB.replace('boards.', 'my-boards.')],
+    ['a host in look-alike letters', JOB.replace('boards', 'b\u043eards')],
+    ['a sign-in name', JOB.replace('https://', 'https://boards.example@')],
+    ['the address as another’s query', `https://evil.example/?to=${JOB}`],
+  ])('is no link with %s', (_, address) => {
+    for (const text of [`[Apply](${address})`, `Go to ${address} now`]) {
+      expectInert(show(text, [JOB]).container);
+      cleanup();
+    }
+  });
+
+  it('is no picture, and never a script, also if it was listed', () => {
+    expectInert(show(`![x](${JOB})`, [JOB]).container);
+    cleanup();
+    const script = 'javascript:alert(1)';
+    expectInert(show(`[x](${script})`, [script]).container);
   });
 });
 

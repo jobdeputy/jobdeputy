@@ -153,6 +153,20 @@ export const searchInput = z.strictObject({
 });
 export type SearchInput = z.infer<typeof searchInput>;
 
+/**
+ * The search settings with `change` made on what is saved (`saved`, as the route gives it), checked
+ * as the route checks a save. A setting left out stays as it is saved; `minSalary: null` removes it.
+ */
+export function changedSearch(saved: Record<string, unknown>, change: Record<string, unknown>) {
+  const keys: readonly string[] = searchInput.keyof().options;
+  const { minSalary, ...rest } = Object.fromEntries(
+    Object.entries({ ...saved, ...change, version: saved.version }).filter(
+      ([key, value]) => keys.includes(key) && value !== undefined,
+    ),
+  );
+  return searchInput.safeParse({ ...rest, ...(minSalary ? { minSalary } : {}) });
+}
+
 export const MAX_ROLES = 10;
 
 const roleFields = {
@@ -169,6 +183,23 @@ const roleFields = {
 
 export const createRoleInput = z.strictObject(roleFields);
 export type CreateRoleInput = z.infer<typeof createRoleInput>;
+
+/** A role's title as the roles editor compares it: case aside. */
+const sameRole = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * What saving the titles `chosen` takes, from the roles saved: the roles whose title is no longer
+ * chosen, and the chosen titles no role has yet. A role that stays keeps all it has.
+ */
+export function rolesPlan<R extends { title: string }>(
+  saved: readonly R[],
+  chosen: readonly string[],
+): { remove: R[]; add: string[] } {
+  return {
+    remove: saved.filter((role) => !chosen.some((title) => sameRole(title, role.title))),
+    add: chosen.filter((title) => !saved.some((role) => sameRole(role.title, title))),
+  };
+}
 
 export const updateRoleInput = z.strictObject({ ...roleFields, version: expectedVersion.min(1) });
 export type UpdateRoleInput = z.infer<typeof updateRoleInput>;

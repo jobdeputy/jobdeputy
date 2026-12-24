@@ -1,4 +1,4 @@
-import { createRoleInput, MAX_ROLES } from '@jobdeputy/shared/profile';
+import { createRoleInput, MAX_ROLES, rolesPlan } from '@jobdeputy/shared/profile';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   type FormEvent,
@@ -15,7 +15,7 @@ import { FLOW_FOOTER, FLOW_NEXT, refusalText, useSaying } from '@/components/set
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
-import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { addRole, type Role, removeRole, rolesQuery } from '@/lib/api/roles.ts';
 import { titlesFor } from '@/lib/title-suggestions.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useTypingPlaceholder } from '@/lib/use-typing-placeholder.ts';
@@ -380,7 +380,7 @@ export function RolesForm({
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).
-    const toSave = plan(saved, titles);
+    const toSave = rolesPlan(saved, titles);
     if (unsure.current.length === 0 && toSave.add.length === 0 && toSave.remove.length === 0) {
       onSaved();
       return;
@@ -393,7 +393,7 @@ export function RolesForm({
       if (!here.current) return;
       // Roles saved elsewhere since this step opened are shown first, never removed unseen.
       if (settle(titles, current)) return;
-      const changes = plan(current, titles);
+      const changes = rolesPlan(current, titles);
       // The API counts roles, not titles (two saved may share one): more than fit (roles taken
       // in from elsewhere on top of these, say) means some must go first.
       const count = current.length - changes.remove.length + changes.add.length;
@@ -404,19 +404,14 @@ export function RolesForm({
       // Removed first, so the new ones fit under the limit.
       for (const role of changes.remove) {
         doing = { title: role.title, post: false };
-        try {
-          await api.request('DELETE', `/me/roles/${encodeURIComponent(role.roleId)}`);
-        } catch (error) {
-          // Already gone is what was wanted.
-          if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
-        }
+        await removeRole(api, role);
         if (!here.current) return;
         current = current.filter((kept) => kept.roleId !== role.roleId);
         saveDone(current);
       }
       for (const title of changes.add) {
         doing = { title, post: true };
-        const role = await api.request<Role>('POST', '/me/roles', { title });
+        const role = await addRole(api, title);
         if (!here.current) return;
         current = [...current, role];
         saveDone(current);
@@ -788,17 +783,6 @@ export function openedWith({ titles, seen }: GivenRoles, saved: readonly string[
     ...titles,
     ...saved.filter((title) => !includes(titles, title) && !includes(seen, title)),
   ];
-}
-
-/**
- * What saving `chosen` takes, from what is saved: the roles whose title is no longer chosen, and the
- * chosen titles no role has yet.
- */
-export function plan(saved: readonly Role[], chosen: readonly string[]) {
-  return {
-    remove: saved.filter((role) => !includes(chosen, role.title)),
-    add: chosen.filter((title) => !saved.some((role) => same(role.title, title))),
-  };
 }
 
 /**

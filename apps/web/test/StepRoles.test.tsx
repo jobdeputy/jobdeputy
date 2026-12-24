@@ -1,7 +1,8 @@
+import { rolesPlan } from '@jobdeputy/shared/profile';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openedWith, plan, reconcile } from '../src/components/profile/roles-form.tsx';
+import { openedWith, reconcile } from '../src/components/profile/roles-form.tsx';
 import { StepRoles } from '../src/components/setup/step-roles.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
@@ -819,11 +820,14 @@ describe('Set it up, step 2: target roles', () => {
   });
 });
 
-describe('plan', () => {
+describe('rolesPlan', () => {
   const role = (title: string, roleId = title) => ({ roleId, title, version: 1 });
   it('removes the roles no longer chosen and adds the new titles, case aside', () => {
-    expect(plan([role('A'), role('b')], ['B', 'c'])).toEqual({ remove: [role('A')], add: ['c'] });
-    expect(plan([], [])).toEqual({ remove: [], add: [] });
+    expect(rolesPlan([role('A'), role('b')], ['B', 'c'])).toEqual({
+      remove: [role('A')],
+      add: ['c'],
+    });
+    expect(rolesPlan([], [])).toEqual({ remove: [], add: [] });
   });
 });
 

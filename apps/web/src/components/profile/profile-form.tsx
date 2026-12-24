@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import type { Profile } from '@/lib/api/profile.ts';
+import { type Profile, saveWhole } from '@/lib/api/profile.ts';
 import { LIVE_REGION_BEAT_MS } from '@/lib/live-region.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
@@ -312,7 +312,7 @@ export function useProfileForm<N extends string>({
     }
     setPending(true);
     try {
-      const next = await api.request<Profile>('PUT', resource.path, body);
+      const next = await saveWhole(api, resource.path, body);
       if (!here.current) return;
       queries.setQueryData(resource.queryKey, next);
       onSaved(next);

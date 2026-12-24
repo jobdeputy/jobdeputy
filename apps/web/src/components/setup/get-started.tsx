@@ -1,5 +1,5 @@
 import { applicantInput } from '@jobdeputy/shared/applicant';
-import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
+import { MAX_ROLES, profileInput, rolesPlan, searchInput } from '@jobdeputy/shared/profile';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import { fill } from '@jobdeputy/shared/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,7 @@ import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState }
 import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
-import { type GivenRoles, plan } from '@/components/profile/roles-form.tsx';
+import type { GivenRoles } from '@/components/profile/roles-form.tsx';
 import {
   HELP_PATH,
   PRIVACY_PATH,
@@ -33,7 +33,7 @@ import {
   type SuggestedSchool,
   useResumeSuggestions,
 } from '@/lib/api/resume-suggestions.ts';
-import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { addRole, removeRole, rolesQuery } from '@/lib/api/roles.ts';
 import { putResumeContact } from '@/lib/resume-contact.ts';
 import { withHistory } from '@/lib/resume-history.ts';
 import { forgetAnswers, SET_UP_ANSWERS_KEY } from '@/lib/set-up-answers.ts';
@@ -1764,22 +1764,17 @@ function useSaveAnswers() {
         if (!answers.roles) return;
         await queries.cancelQueries({ queryKey: ['roles'] });
         let current = await queries.fetchQuery({ ...rolesQuery(api), staleTime: 0 });
-        const changes = plan(current, answers.roles);
+        const changes = rolesPlan(current, answers.roles);
         // Removed first, so the new ones fit under the limit.
         for (const role of changes.remove) {
-          try {
-            await api.request('DELETE', `/me/roles/${encodeURIComponent(role.roleId)}`);
-          } catch (error) {
-            // Already gone is what was wanted.
-            if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
-          }
+          await removeRole(api, role);
           current = current.filter((kept) => kept.roleId !== role.roleId);
           // #694: a read begun mid-save (the roles screen reopened) never lands on top of this.
           await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);
         }
         for (const title of changes.add) {
-          const role = await api.request<Role>('POST', '/me/roles', { title });
+          const role = await addRole(api, title);
           current = [...current, role];
           await queries.cancelQueries({ queryKey: ['roles'] });
           queries.setQueryData(['roles'], current);

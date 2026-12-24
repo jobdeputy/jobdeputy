@@ -932,6 +932,41 @@ export const SCREENS: Screen[] = [
     await askChat(page, 'What should I apply to today?');
     await chatPanel(page).getByText('Senior Backend', { exact: false }).waitFor();
   }),
+  // The changes it may suggest: each kind as suggested, then what a choice makes of one.
+  chatScreen('chat-card-stage', (page) => toChatCard(page, 'stage')),
+  chatScreen('chat-card-roles', (page) => toChatCard(page, 'roles')),
+  chatScreen('chat-card-search', (page) => toChatCard(page, 'search')),
+  chatScreen('chat-card-done', async (page) => {
+    await toChatCard(page, 'stage');
+    await chooseCard(page, 'Make this change');
+    await chatCard(page).getByRole('link', { name: 'See your applications' }).waitFor();
+  }),
+  chatScreen('chat-card-dismissed', async (page) => {
+    await toChatCard(page, 'roles');
+    await chooseCard(page, 'Not now');
+    await chatCard(page).getByText('Not changed.').waitFor();
+  }),
+  chatScreen('chat-card-changed', async (page) => {
+    await toChatCard(page, 'changed');
+    await chooseCard(page, 'Make this change');
+    await chatCard(page).getByText('This changed after I suggested it', { exact: false }).waitFor();
+  }),
+  chatScreen('chat-card-refused', async (page) => {
+    await toChatCard(page, 'full');
+    await chooseCard(page, 'Make this change');
+    await chatCard(page)
+      .getByText(/you reached the limit of applications/)
+      .waitFor();
+  }),
+  chatScreen('chat-job-link', async (page) => {
+    await toChatReady(page);
+    await answerWith(page, 'job-link');
+    await askChat(page, 'Which job fits me best?');
+    await chatPanel(page)
+      .getByText(/^Another address stays text/)
+      .waitFor();
+    await chatPanel(page).getByRole('button', { name: 'Send' }).waitFor();
+  }),
   chatScreen('chat-broken-off', async (page) => {
     await toChatReady(page);
     await answerWith(page, 'chat-unavailable');
@@ -1369,15 +1404,15 @@ export async function toSettings(page: Page) {
 }
 
 /** #848: Your own AI key as it opens for someone with no key: the choice and the keys closed. */
-export async function toAiKey(page: Page) {
-  await toJobs(page);
+export async function toAiKey(page: Page, from = toJobs) {
+  await from(page);
   await openSetting(page, 'Your own AI key');
   await page.getByText('Use your own key', { exact: true }).waitFor();
 }
 
 /** #848: and opened: the choice, and the keys. */
-async function toAiModel(page: Page) {
-  await toAiKey(page);
+async function toAiModel(page: Page, from = toJobs) {
+  await toAiKey(page, from);
   await openFold(
     page.locator('details').filter({ has: page.getByText('Use your own key', { exact: true }) }),
   );
@@ -1435,8 +1470,8 @@ export async function openChat(page: Page) {
 const madeUpKey = (part = '') => `sk-test-${part}${'x'.repeat(24)}1234`;
 
 /** An OpenAI key saved and chosen, its agreement given with it. */
-export async function toChatKey(page: Page, apiKey = madeUpKey()) {
-  await toAiModel(page);
+export async function toChatKey(page: Page, apiKey = madeUpKey(), from = toJobs) {
+  await toAiModel(page, from);
   await press(page.getByRole('button', { name: 'Add key for OpenAI' }));
   await saveChatKey(page, apiKey);
   await press(page.getByRole('radio', { name: /OpenAI/ }));
@@ -1481,6 +1516,30 @@ export async function toChatReady(page: Page) {
   await openPlace(page, 'Jobs');
   await openChat(page);
   await chatPanel(page).getByRole('textbox', { name: 'Your message' }).waitFor();
+}
+
+/** A change the chat suggests (src/lib/api/fake-chat.ts, `card-…`), on the screen. */
+export async function toChatCard(
+  page: Page,
+  kind: 'stage' | 'roles' | 'search' | 'changed' | 'full',
+) {
+  // A stage needs a job: a link is read first.
+  await toChatKey(page, madeUpKey(), kind === 'full' ? toCoolingCompany : toMatches);
+  await openChat(page);
+  await answerWith(page, `card-${kind}`);
+  await askChat(page, 'Can you change that for me?');
+  await chatCard(page).getByRole('button', { name: 'Make this change' }).waitFor();
+  await chatPanel(page).getByRole('button', { name: 'Send' }).waitFor();
+  await settled(page);
+}
+
+export const chatCard = (page: Page) =>
+  chatPanel(page).getByRole('group', {
+    name: /^Change (the stage of|your target roles|your search)/,
+  });
+
+export async function chooseCard(page: Page, choice: 'Make this change' | 'Not now') {
+  await press(chatCard(page).getByRole('button', { name: choice }));
 }
 
 export async function askChat(page: Page, message: string) {
@@ -2480,12 +2539,17 @@ async function toAssistantDraftSkillsUsed(page: Page) {
  * until when, and its job's pane has Apply on the employer’s site unavailable, saying why.
  */
 async function toMatchesCooling(page: Page) {
-  await findJobs(page, 'boards.greenhouse.io/cooling-co');
-  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
-  await openTab(page, 'Jobs for you');
+  await toCoolingCompany(page);
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
   await page.getByText(/^You reached the limit of 3 applications to Cooling co/).waitFor();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
+}
+
+/** Its jobs read, and none open. */
+async function toCoolingCompany(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/cooling-co');
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
+  await openTab(page, 'Jobs for you');
 }
 
 /** #539: a company held by another job's automatic packet (the fake's "packet"), not the limit. */

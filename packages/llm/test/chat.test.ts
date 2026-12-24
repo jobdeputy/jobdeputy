@@ -133,7 +133,7 @@ describe('runChat', () => {
         result: expect.objectContaining({
           status: 'ok',
           task: 'chat',
-          promptVersion: 'chat@v1',
+          promptVersion: 'chat@v2',
           keySource: 'own',
           usage,
         }),

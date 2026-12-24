@@ -1,0 +1,73 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+import { vi } from 'vitest';
+import type { ApiClient } from '../src/lib/api/client.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { createFakeChat, type FakeAnswer } from '../src/lib/api/fake-chat.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import type { ChatEndpoint } from '../src/lib/chat/stream.ts';
+import { renderApp } from './render-app.tsx';
+
+/** #857: the app with its chat open, for the tests of the chat (Chat, ChatCard). */
+
+export function wide(matches: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: matches && query === '(min-width: 1280px)',
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+// From repeated letters, so no secret scanner mistakes it for a real key.
+export const KEY = `sk-test-${'x'.repeat(24)}1234`;
+export const EMAIL = 'alex@example.com';
+export const KEPT = `jobdeputy.chat:fake-id-${EMAIL}`;
+
+export async function withKey(
+  api: ApiClient,
+  { apiKey = KEY, chatConsent = true, choose = true } = {},
+) {
+  await api.request('PUT', '/me/ai-keys/openai', {
+    apiKey,
+    modelId: 'gpt-6-luna',
+    consent: true,
+    chatConsent,
+  });
+  if (choose) await api.request('PUT', '/me/ai-settings', { defaultSource: 'openai', version: 0 });
+}
+
+/** The app of someone set up, on Today, its chat opened. */
+export async function openChat({
+  answer = null,
+  setUp = (api) => withKey(api),
+  chat,
+  checkMs = 0,
+  open = true,
+}: {
+  answer?: FakeAnswer | null;
+  setUp?: (api: ApiClient) => Promise<unknown>;
+  chat?: ChatEndpoint | null;
+  checkMs?: number;
+  open?: boolean;
+} = {}) {
+  const auth = createFakeAuth({ delay: 0, signedInAs: EMAIL });
+  const api = createFakeApi({ delay: 0, crawlMs: 0, checkMs });
+  await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+  await setUp(api);
+  const how = { answer };
+  const fake = createFakeChat({ api, delay: 0, answer: () => how.answer });
+  const endpoint = chat === undefined ? { ...fake, fetch: vi.fn(fake.fetch) } : chat;
+  window.history.replaceState(null, '', '/today');
+  const view = await renderApp(auth, {}, api, { chat: async () => endpoint });
+  if (open) fireEvent.click(await screen.findByRole('button', { name: 'Chat' }));
+  return { api, auth, how, fetch: endpoint?.fetch as ReturnType<typeof vi.fn>, ...view };
+}
+
+export const panel = () => screen.getByRole('dialog', { name: 'Chat' });
+export const box = () => within(panel()).findByRole('textbox', { name: 'Your message' });
+
+export async function ask(message: string) {
+  const field = await box();
+  fireEvent.change(field, { target: { value: message } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+}

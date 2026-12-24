@@ -38,7 +38,15 @@ Where a reply runs. An HTTP API stops at 30 seconds and can't stream; a REST API
    | `list_applications` | `applications:read` |
 
    The MCP server gives the same tools from the same code. The chat never uses the MCP server's own registration (`toolsFor`), which checks no grant when it has no platform.
-4. **A change is a card the person clicks.** 0010 rule 5 stays: model output never triggers an action. The card is built from checked fields, and the click calls the app's existing route.
+4. **A change is a card the person clicks.** 0010 rule 5 stays: model output never triggers an action. The card is built from checked fields, and the click calls the app's existing route. As built (slice 4):
+
+   | A card for | The click calls, as the page's own button does |
+   |---|---|
+   | An application's stage | `PUT /me/jobs/{jobId}/stage` |
+   | The target roles | `POST` and `DELETE` on `/me/roles` |
+   | Search settings | `PUT /me/preferences/search` |
+
+   The tools that suggest them (`CHAT_CHANGE_TOOLS`) are a second fixed list pinned by a test, and also only read. Before the change is made, the browser checks the card and reads the current value again: one changed since is left alone ([flow](../flows/chat.md#what-it-can-suggest)). Starting a search and tailoring a résumé are links to their pages, not cards.
 5. **The chat is the person, in the web app.** It is not a platform: it has no grant, and nothing done from it counts toward auto-apply.
 6. **Only the person's own key.** A key the provider rejects is said so; the chat never falls back to JobDeputy's model.
 7. **Only with the person's agreement for that key** (slice 3): stored on the key with its time, and enforced by the endpoint ([flow](../flows/chat.md#the-key-and-the-model)). A new key needs a new one.
@@ -53,7 +61,8 @@ Accepted by the maintainer "for now" on 2026-12-23. The daily number is a settin
 | Messages a minute | 5 | Says how many seconds to wait |
 | Message length | 2,000 characters | A counter in the box |
 | Model calls per message | 3 | The best answer so far, marked partial |
-| Tool calls per message | 4, within those 3 model calls | The model answers with what it has |
+| Tool calls per message | 4, within those 3 model calls, suggested changes included | The model answers with what it has |
+| Suggested changes per message | 2 | The model is told, and no card is shown |
 | Output per model call | 2,000 tokens | Says the answer was cut short |
 | Total per message | 40,000 tokens | A partial answer |
 | Conversation sent with a message | The last 10 exchanges, at most 24,000 characters, text only | Says older messages are no longer read |
@@ -69,7 +78,8 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
 
 - put every tool result in a data block, shortened to a stated size;
 - give the chat function no right to write but its counters and token counts;
-- show replies as escaped text: no images, and links only to JobDeputy's pages or to job addresses a tool gave;
+- show replies as escaped text: no images, and links only to JobDeputy's pages or to job addresses a tool gave (the server sends those, from the tools' known fields; an address is a link only when it is one of them, whole);
+- build a card from checked fields only, never the model's words, and check one kept in the browser again before it is shown and before it is used;
 - treat the conversation the browser sends as untrusted: it never carries permissions or tool results;
 - never log, return or put in an error the key, a message or a reply.
 
@@ -79,7 +89,7 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
 
 - Storing nothing is the smallest promise to keep: no new personal data, no retention rule, nothing more to delete with an account. It rules out the queue (c).
 - The gateway checks the sign-in and throttles before any code of ours runs, which a function URL doesn't.
-- A model that can only read can at worst give a wrong answer. An injected instruction finds no tool to act with.
+- A model that can only read can at worst give a wrong answer, or suggest a change the person turns down. An injected instruction finds no tool to act with.
 
 ## Consequences
 
@@ -111,8 +121,11 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
 - **Settled in slice 3b (the panel):**
   - A conversation is kept under the person's ID in the tab, and also forgotten when the app opens with nobody signed in, as managed login's sign-out can leave the page before the app hears of it.
   - An answer that is all thinking comes as `done` with no text. The web app says the model gave no answer, and offers Try again.
-  - Help says what the chat does today: it only answers. It names cards for changes once they exist (slice 4).
-- **For slice 4: links to job addresses need the tools' list in the stream.** An answer may link to a job address a tool gave (Safety), but the browser doesn't know which those are: the stream carries text only. Until it does, only JobDeputy's own pages are links, and every other address is plain text.
+  - Help said that the chat only answers, until slice 4 added cards.
+- **Settled in slice 4 (cards):**
+  - Links to job addresses: the stream carries the addresses the tools gave in this message (`links`), and the browser links those alone. One from an earlier message is plain text unless a tool gives it again.
+  - Help says that a suggested change is the person's to choose.
+  - The chat function's rights didn't change. It has no `GetItem` on `jobs`, so a job is looked for in the lists it may read: the matches, and the newest 500 applications. An older application gets no card.
 - **Before the chat is on in prod:** people are told of the policy's change first, as the policy itself promises for an important one.
 - **Never run against a real provider.** Every test uses a pretend one, or the real provider code with only the network faked. Someone with a key of their own has to try it on dev before the chat is on in prod (slice 3 shipped to dev without it). To measure then:
   - Newer Claude models think by default, and thinking counts in the 2,000 output tokens of a call. An answer may be cut short, or be all thinking.

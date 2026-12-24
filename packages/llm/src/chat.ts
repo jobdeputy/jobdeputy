@@ -18,7 +18,7 @@ import { MAX_TURNS, type ResultBase, type TaskUsage } from './task.js';
 import { untilAborted } from './until-aborted.js';
 
 // #857 (decision 0036): one message of the in-app chat, answered on the person's own key with
-// read-only tools. The loop is here and not Strands' `Agent`, which can't keep these limits: it
+// tools that only read (the caller's, `apps/api/src/chat-tools.ts`). The loop is here and not Strands' `Agent`, which can't keep these limits: it
 // offers every tool on every call, and drops all but the last of several tool calls that OpenAI
 // streams in one reply (`streamAggregated` keeps one call at a time).
 

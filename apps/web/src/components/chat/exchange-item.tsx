@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { Answer } from '@/components/chat/answer.tsx';
+import { ChangeCard } from '@/components/chat/change-card.tsx';
 import { problemWords } from '@/components/chat/words.ts';
 import { TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -16,6 +17,8 @@ export function ExchangeItem({
   onOpen,
   onRetry,
   onSignIn,
+  onConfirm,
+  onDismiss,
 }: {
   exchange: Exchange;
   /** The newest: the only one that can be asked again. */
@@ -23,9 +26,12 @@ export function ExchangeItem({
   onOpen: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
   onRetry: () => void;
   onSignIn: () => void;
+  /** A press on one of its cards, by its place. */
+  onConfirm: (card: number) => void;
+  onDismiss: (card: number) => void;
 }) {
   const text = copy.chat;
-  const { message, answer, state, notices, problem } = exchange;
+  const { message, answer, state, notices, problem, links, cards = [] } = exchange;
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-3 text-[0.9375rem] leading-normal">
       {notices.includes('older_dropped') && <p className={NOTE}>{text.notices.older_dropped}</p>}
@@ -35,7 +41,19 @@ export function ExchangeItem({
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <span className="sr-only">{text.deputy}: </span>
-        {answer.trim() !== '' && <Answer text={answer} onOpen={onOpen} />}
+        {answer.trim() !== '' && (
+          <Answer text={answer} {...(links ? { links } : {})} onOpen={onOpen} />
+        )}
+        {cards.map((card, at) => (
+          <ChangeCard
+            // biome-ignore lint/suspicious/noArrayIndexKey: by place, as an answer only adds to them.
+            key={at}
+            card={card}
+            onOpen={onOpen}
+            onConfirm={() => onConfirm(at)}
+            onDismiss={() => onDismiss(at)}
+          />
+        ))}
         {state === 'answering' && answer.trim() === '' && <p className={NOTE}>{text.answering}</p>}
         {state === 'stopped' && <p className={NOTE}>{text.stopped}</p>}
         {notices

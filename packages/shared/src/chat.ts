@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { jobStage, jobStageBody } from './applications.js';
+import { createRoleInput, MAX_ROLES, money, roleId, searchInput } from './profile.js';
 
 /**
  * #857 (decision 0036): the in-app chat's contract, shared by its function and the web app
@@ -98,10 +100,120 @@ export const chatUsage = z.object({
 });
 export type ChatUsage = z.infer<typeof chatUsage>;
 
+/** The changes one message may suggest (0036, Limits). */
+export const CHAT_MAX_CARDS = 2;
+
+const { shape: setting } = searchInput;
+/** Search settings, only those a change is about. `minSalary: null`: none. */
+const chatSearchSettings = z.strictObject({
+  locations: setting.locations.unwrap().optional(),
+  workplace: setting.workplace.unwrap().optional(),
+  employmentTypes: setting.employmentTypes.unwrap().optional(),
+  minSalary: money.nullable().optional(),
+  seniority: setting.seniority.unwrap().optional(),
+  excludeKeywords: setting.excludeKeywords.unwrap().optional(),
+  sponsorsOnly: z.boolean().optional(),
+});
+export type ChatSearchSettings = z.infer<typeof chatSearchSettings>;
+
+const settingsIn = (settings: ChatSearchSettings) => Object.keys(settings).sort().join();
+
+/** A saved role as a change names it. `version`: what else it holds is as it was, too. */
+const chatRole = z.strictObject({
+  roleId,
+  title: z.string().min(1),
+  version: z.number().int().min(1),
+});
+
+/**
+ * A change the person may make with a click (0036, Decision 4): a card. Every field is the server's,
+ * checked against the person's own data; none is the model's description of it. The browser keeps it
+ * in the tab, so it checks it with this again before showing it and before making the change.
+ */
+export const chatChange = z.discriminatedUnion('kind', [
+  z
+    .strictObject({
+      kind: z.literal('stage'),
+      jobId: z.string().regex(/^[0-9a-f]{32}$/),
+      title: z.string().min(1),
+      companyKey: z.string().min(1),
+      companyName: z.string().min(1).optional(),
+      before: jobStage,
+      after: jobStage,
+    })
+    .refine(
+      ({ before, after }) =>
+        before !== after && jobStageBody.safeParse({ stage: after, from: before }).success,
+      'Not a change a job can make',
+    ),
+  z.strictObject({
+    kind: z.literal('roles'),
+    before: z.array(chatRole).max(100),
+    /** Every title once the change is made: those that stay, as saved, then the new ones. */
+    after: z.array(createRoleInput.shape.title).min(1).max(MAX_ROLES),
+  }),
+  z
+    .strictObject({
+      kind: z.literal('search'),
+      before: chatSearchSettings,
+      after: chatSearchSettings,
+    })
+    .refine(
+      ({ before, after }) => settingsIn(after) !== '' && settingsIn(before) === settingsIn(after),
+      'Both must have the same settings',
+    ),
+]);
+export type ChatChange = z.infer<typeof chatChange>;
+
+/** The settings of `like` as `saved` has them (the route's answer), to compare with a card's. */
+export function searchSettingsLike(
+  saved: Record<string, unknown>,
+  like: ChatSearchSettings,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.keys(like).map((key) => {
+      const value = saved[key];
+      if (key === 'minSalary') return [key, value ?? null];
+      if (key === 'sponsorsOnly') return [key, value === true];
+      return [key, value ?? []];
+    }),
+  );
+}
+
+/** Whether two values hold the same, whatever the order of an object's fields. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  const sorted = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(sorted)
+      : value !== null && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([, each]) => each !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : 1))
+              .map(([key, each]) => [key, sorted(each)]),
+          )
+        : value;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+}
+
+/**
+ * An address as the browser would open it, to compare two; undefined for anything but a web page's
+ * (`javascript:`, a sign-in name in it).
+ */
+export function webAddress(address: string): string | undefined {
+  if (!/^https?:\/\//i.test(address) || !URL.canParse(address)) return undefined;
+  const { href, username, password } = new URL(address);
+  return username || password ? undefined : href;
+}
+
 /** One event of the answer. The last is always `done` or `error`; a stream without one was cut. */
 export const chatEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({ type: z.literal('notice'), notice: z.enum(CHAT_NOTICES) }),
+  /** The addresses of jobs a lookup just gave: with those before, all an answer may link to. */
+  z.object({ type: z.literal('links'), links: z.array(z.string()) }),
+  /** A change the model suggests. Nothing is changed: the web app shows a card to click. */
+  z.object({ type: z.literal('change'), change: chatChange }),
   z.object({
     type: z.literal('error'),
     /** As the API's problem answers (`problem` in http.ts). */

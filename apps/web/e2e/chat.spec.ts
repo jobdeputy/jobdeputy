@@ -5,11 +5,14 @@ import {
   answerWith,
   askChat,
   chatButton,
+  chatCard,
   chatPanel,
+  chooseCard,
   openChat,
   openSettings,
   showScreen,
   toChatAgreement,
+  toChatCard,
   toChatKey,
   toChatReady,
   toJobs,
@@ -164,6 +167,80 @@ test('a message refused for the day says when to try again', async ({ page }) =>
   await expect(said).toBeVisible();
   await expect(chatPanel(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await expectFits(page);
+});
+
+test('a suggested change is made by the person’s press alone, with the keyboard too', async ({
+  page,
+}) => {
+  await start(page, (at) => toChatCard(at, 'stage'));
+  const card = chatCard(page);
+  await expect(card).toContainText('Not applied');
+  await expect(card).toContainText('Applied');
+  await expectFits(page);
+  await expectNoAccessibilityViolations(page);
+  const title = await card.getAttribute('aria-labelledby');
+  await expect(card.getByRole('button', { name: 'Not now' })).toHaveAttribute(
+    'aria-describedby',
+    String(title),
+  );
+  await card.getByRole('button', { name: 'Make this change' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(card).toContainText('Done.');
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await expectNoAccessibilityViolations(page);
+  await press(card.getByRole('link', { name: 'See your applications' }));
+  await expect(page).toHaveURL(/\/applications$/);
+  await expect(
+    page.getByRole('main').getByText('Senior Backend Engineer').filter({ visible: true }).first(),
+  ).toBeVisible();
+});
+
+for (const kind of ['roles', 'search'] as const) {
+  test(`a suggested change of ${kind} fits, and can be put away`, async ({ page }) => {
+    await start(page, (at) => toChatCard(at, kind));
+    await expectFits(page);
+    await expectNoAccessibilityViolations(page);
+    await doubleText(page);
+    await settled(page);
+    await expectFits(page);
+    await chooseCard(page, 'Not now');
+    await expect(chatCard(page)).toContainText('Not changed.');
+    await expect(chatCard(page).getByRole('button')).toHaveCount(0);
+  });
+}
+
+test('a suggested change saved elsewhere since is left alone', async ({ page }) => {
+  await start(page, (at) => toChatCard(at, 'changed'));
+  await chooseCard(page, 'Make this change');
+  await expect(chatCard(page)).toContainText('This changed after I suggested it');
+  await expect(chatCard(page).getByRole('button')).toHaveCount(0);
+  await expectNoAccessibilityViolations(page);
+});
+
+test('a suggested change the app refuses says why, and can be tried again', async ({ page }) => {
+  await start(page, (at) => toChatCard(at, 'full'));
+  await chooseCard(page, 'Make this change');
+  await expect(chatCard(page)).toContainText('you reached the limit of applications');
+  await expect(chatCard(page).getByRole('button', { name: 'Make this change' })).toBeVisible();
+  await expectFits(page);
+  await expectNoAccessibilityViolations(page);
+});
+
+test('a job’s own page opens beside the app, and no address like it does', async ({ page }) => {
+  await start(page, toChatReady);
+  await answerWith(page, 'job-link');
+  await askChat(page, 'Which job fits me best?');
+  const panel = chatPanel(page);
+  await expect(panel.getByText(/^Another address stays text/)).toBeVisible();
+  const links = panel.getByRole('listitem').locator('a[target="_blank"]');
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) {
+    await expect(link).toHaveAttribute('href', 'https://boards.greenhouse.io/acme/jobs/4567');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await expectFits(page);
+  await expectNoAccessibilityViolations(page);
 });
 
 test('a very long word stays inside the panel', async ({ page }) => {

@@ -28,3 +28,16 @@ export function rolesQuery(api: ApiClient) {
     queryFn: async () => (await api.request<{ roles: Role[] }>('GET', '/me/roles')).roles,
   };
 }
+
+/** Adds a target role with this title, within the API's limit (422 past it). */
+export const addRole = (api: ApiClient, title: string) =>
+  api.request<Role>('POST', '/me/roles', { title });
+
+/** Removes a saved role; one already gone is what was wanted. */
+export async function removeRole(api: ApiClient, { roleId }: Pick<Role, 'roleId'>): Promise<void> {
+  try {
+    await api.request('DELETE', `/me/roles/${encodeURIComponent(roleId)}`);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
+  }
+}

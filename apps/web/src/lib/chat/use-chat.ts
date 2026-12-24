@@ -1,12 +1,17 @@
+import { type ChatEvent, webAddress } from '@jobdeputy/shared/chat';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApi } from '@/lib/api/index.ts';
 import { useAuth } from '@/lib/auth/index.ts';
 import {
+  type ChatCard,
   type ChatProblem,
   type Exchange,
   loadConversation,
   saveConversation,
   turnsToSend,
 } from './conversation.ts';
+import { makeChange } from './make-change.ts';
 import { type ChatEndpoint, ChatFailed, sendMessage } from './stream.ts';
 
 /**
@@ -26,27 +31,56 @@ export interface ChatState {
   retry: () => void;
   /** New conversation: this one is forgotten. */
   clear: () => void;
+  /** The person's press on a card: makes its change, once. By its exchange and its place in it. */
+  confirm: (exchange: number, card: number) => void;
+  /** Puts a card away: nothing is changed. */
+  dismiss: (exchange: number, card: number) => void;
+}
+
+/** What an event adds to an exchange; nothing for the others. */
+function added(exchange: Exchange, event: ChatEvent): Partial<Exchange> {
+  const { answer, notices, links = [], cards = [] } = exchange;
+  if (event.type === 'text') return { answer: answer + event.text };
+  if (event.type === 'notice' && !notices.includes(event.notice)) {
+    return { notices: [...notices, event.notice] };
+  }
+  if (event.type === 'links') {
+    return { links: [...new Set([...links, ...event.links.flatMap((l) => webAddress(l) ?? [])])] };
+  }
+  if (event.type === 'change') {
+    return { cards: [...cards, { change: event.change, state: 'open' }] };
+  }
+  return {};
 }
 
 /**
  * #857: the open conversation of one person: kept in the tab as it goes, sent within the contract's
- * limits, its answers read as they arrive. `onEnd` hears how each answer ended.
+ * limits, its answers read as they arrive. `onEnd` hears how each answer ended, `onCard` what became
+ * of a card the person chose on.
  */
 export function useChat(
   endpoint: ChatEndpoint,
   userId: string,
   onEnd: (exchange: Exchange) => void,
+  onCard: (card: ChatCard) => void,
 ): ChatState {
   const auth = useAuth();
+  const api = useApi();
+  const queries = useQueryClient();
   const [exchanges, setExchanges] = useState(() => loadConversation(userId));
   // The newest, for work that outlives a render. Saved in the same step as it changes, never in an
   // effect: one still waiting at sign-out would keep the conversation again after it was forgotten.
   const current = useRef(exchanges);
   const running = useRef<AbortController | null>(null);
   const ended = useRef(onEnd);
+  const chosen = useRef(onCard);
   useEffect(() => {
     ended.current = onEnd;
+    chosen.current = onCard;
   });
+  // Whether this is still on the screen: a change that ends after the person signed out must not
+  // keep their conversation again.
+  const here = useRef(true);
 
   const update = useCallback(
     (next: Exchange[]) => {
@@ -58,13 +92,15 @@ export function useChat(
   );
 
   // Gone from the screen (signed out, another account): nothing more is read or kept.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set on every mount: React's development check mounts, unmounts and mounts again.
+    here.current = true;
+    return () => {
+      here.current = false;
       running.current?.abort();
       running.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const ask = useCallback(
     async (before: Exchange[], message: string) => {
@@ -73,26 +109,28 @@ export function useChat(
       const { turns, older } = turnsToSend(before);
       // Said once, where it first happens.
       const said = before.some((each) => each.notices.includes('older_dropped'));
-      let exchange: Exchange = {
-        id: (before.at(-1)?.id ?? 0) + 1,
+      const id = (before.at(-1)?.id ?? 0) + 1;
+      const asked: Exchange = {
+        id,
         message,
         answer: '',
         state: 'answering',
         notices: older && !said ? ['older_dropped'] : [],
       };
+      // As it is now: a card, here or further up, may have changed since the last event.
+      const exchange = () => current.current.find((each) => each.id === id) ?? asked;
       const change = (part: Partial<Exchange>) => {
         // Stopped, cleared or signed out meanwhile: no longer this answer's to change.
         if (running.current !== control) return;
-        exchange = { ...exchange, ...part };
-        update([...before, exchange]);
+        update(current.current.map((each) => (each.id === id ? { ...each, ...part } : each)));
       };
       const end = (part: Pick<Exchange, 'state'> & { problem?: ChatProblem }) => {
         if (running.current !== control) return;
         change(part);
         running.current = null;
-        ended.current(exchange);
+        ended.current(exchange());
       };
-      change({});
+      update([...before, asked]);
       const limit = setTimeout(() => {
         end({ state: 'failed', problem: { code: 'cut-off' } });
         control.abort();
@@ -105,13 +143,13 @@ export function useChat(
           signal: control.signal,
         });
         for await (const event of events) {
-          if (event.type === 'text') change({ answer: exchange.answer + event.text });
-          if (event.type === 'notice' && !exchange.notices.includes(event.notice)) {
-            change({ notices: [...exchange.notices, event.notice] });
-          }
+          change(added(exchange(), event));
         }
         // A model can spend its whole answer thinking (0036, Open): said, never an empty answer.
-        if (exchange.answer.trim() === '') end({ state: 'failed', problem: { code: 'empty' } });
+        // A card alone is one.
+        const { answer, cards = [] } = exchange();
+        if (answer.trim() === '' && cards.length === 0)
+          end({ state: 'failed', problem: { code: 'empty' } });
         else end({ state: 'done' });
       } catch (error) {
         const problem = error instanceof ChatFailed ? error.problem : { code: 'unknown' };
@@ -152,7 +190,57 @@ export function useChat(
     update([]);
   }, [update]);
 
+  const setCard = useCallback(
+    (exchange: number, at: number, card: ChatCard) => {
+      update(
+        current.current.map((each) =>
+          each.id === exchange && each.cards?.[at]
+            ? { ...each, cards: each.cards.with(at, card) }
+            : each,
+        ),
+      );
+    },
+    [update],
+  );
+  /** The card, while it can still be chosen on: never once it is being made, done or put away. */
+  const choosable = useCallback((exchange: number, at: number) => {
+    const card = current.current.find((each) => each.id === exchange)?.cards?.[at];
+    return card && (card.state === 'open' || card.state === 'refused') ? card : undefined;
+  }, []);
+  const confirm = useCallback(
+    async (exchange: number, at: number) => {
+      const card = choosable(exchange, at);
+      if (!card) return;
+      const { change } = card;
+      // At once, so a second press finds it no longer open.
+      setCard(exchange, at, { change, state: 'making' });
+      const wanted = () => here.current;
+      const result: ChatCard = {
+        change,
+        ...(await makeChange({ api, queries, wanted }, change)),
+      };
+      // The conversation may be a new one meanwhile, with another card in this place.
+      const now = current.current.find((each) => each.id === exchange)?.cards?.[at];
+      if (!here.current || now?.change !== change) return;
+      setCard(exchange, at, result);
+      chosen.current(result);
+    },
+    [api, queries, choosable, setCard],
+  );
+  const dismiss = useCallback(
+    (exchange: number, at: number) => {
+      const card = choosable(exchange, at);
+      if (!card) return;
+      const put: ChatCard = { change: card.change, state: 'dismissed' };
+      setCard(exchange, at, put);
+      chosen.current(put);
+    },
+    [choosable, setCard],
+  );
+
   return {
+    confirm: (exchange, at) => void confirm(exchange, at),
+    dismiss,
     exchanges,
     answering: exchanges.at(-1)?.state === 'answering',
     send,
