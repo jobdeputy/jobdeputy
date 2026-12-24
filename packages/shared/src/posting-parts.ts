@@ -94,7 +94,7 @@ for (const list of POSTING_HEADINGS) {
   for (const [kind, phrases] of Object.entries(list)) {
     for (const phrase of phrases) {
       const at = phrase.startsWith('*') ? ENDS : phrase.endsWith('*') ? STARTS : EXACT;
-      at.set(phrase.replace('*', ''), kind as PostingHeadingKind);
+      at.set(phrase.replaceAll('*', ''), kind as PostingHeadingKind);
     }
   }
 }

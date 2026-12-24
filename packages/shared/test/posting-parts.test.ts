@@ -237,7 +237,7 @@ describe('POSTING_HEADINGS', () => {
     const phrases = POSTING_HEADINGS.flatMap((list) => Object.values(list).flat());
     expect(new Set(phrases).size).toBe(phrases.length);
     for (const phrase of phrases) {
-      const words = phrase.replace('*', '');
+      const words = phrase.replaceAll('*', '');
       expect(headingKey(words)).toBe(words);
     }
   });
