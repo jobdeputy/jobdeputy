@@ -169,13 +169,15 @@ const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
 function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string | undefined {
   const last = after.at(-1);
   if (isSupport) {
-    // "Help desk or IT support manager", "help desk or IT manager". Not "help desk or data scientist".
-    const said = after.find(
-      (job) => job.who && (job.isSupport || /^(?:it|support|it support)$/i.test(job.field)),
-    )?.who;
-    // As employers call them: every "technical support" title in the US files is an engineer's.
-    if (/^tech/i.test(field)) return said && !/^technician$/i.test(said) ? said : 'engineer';
-    return said ?? 'technician';
+    // "Help desk or IT support manager", "help desk or IT manager". Not past a job of another kind:
+    // "help desk, data analyst or IT manager".
+    const said = after.find((job) => job.who || job.short);
+    const who =
+      said && (said.isSupport || /^(?:it|support|it support)$/i.test(said.field)) ? said.who : '';
+    // As employers call them: every "technical support" title in the US files is an engineer's, and
+    // no help desk has engineers or architects.
+    if (/^tech/i.test(field)) return who && !/^technician$/i.test(who) ? who : 'engineer';
+    return /^(?:technician|analyst|specialist|manager)$/i.test(who ?? '') ? who : 'technician';
   }
   // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
   const isTechnicians = last?.isSupport && /^technician$/i.test(last.who ?? '');
@@ -212,7 +214,8 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   // "AI / ML" is one field, whoever works in it, and "product manager / platform" one job.
   // "Cloud / technical support" too.
   const last = jobs.at(-1);
-  const isSaid = last?.who || last?.short || jobs.every((job) => job.isSupport);
+  const isSaid =
+    last?.who || last?.short || jobs.every((job) => job.isSupport || job.who || job.short);
   if (!/ or /i.test(line) && !isSaid) return undefined;
   const titles = jobs.flatMap((job, at) => {
     if (job.short) return [job.short];

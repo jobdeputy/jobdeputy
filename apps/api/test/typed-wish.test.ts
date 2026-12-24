@@ -269,6 +269,17 @@ describe('readWish (#890)', () => {
     ],
     ['help desk / desktop support', ['help desk technician', 'desktop support technician']],
     ['servicedesk or data analyst', ['service desk technician', 'data analyst']],
+    ['data analyst / help desk', ['data analyst', 'help desk technician']],
+    ['software engineer / IT support', ['software engineer', 'IT support technician']],
+    [
+      'help desk or technical support engineer',
+      ['help desk technician', 'technical support engineer'],
+    ],
+    ['help desk or IT administrator', ['help desk technician', 'IT administrator']],
+    [
+      'help desk, data analyst or IT manager',
+      ['help desk technician', 'data analyst', 'IT manager'],
+    ],
     ['QA or DevOps', ['QA engineer', 'DevOps engineer']],
     ['data analyst or QA', ['data analyst', 'QA engineer']],
     [
