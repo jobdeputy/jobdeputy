@@ -287,6 +287,36 @@ describe('in the industry (#992)', () => {
   });
 });
 
+describe('who asks, and of what employer (#999)', () => {
+  it.each([
+    'software engineer for veterans',
+    'veteran friendly software engineer',
+    'women in tech software engineer',
+    'faang software engineer',
+    'software engineer at a big tech company',
+    'software engineer fortune 500',
+    'software engineer at top tech companies',
+    'yc startup software engineer',
+    'software engineer good benefits',
+    'software engineer with equity',
+    'software engineer equity',
+    'software engineer unlimited pto',
+  ])('%s is software engineer', (typed) => expect(widened(typed)).toBe('software engineer'));
+
+  it('leaves "paid" out after an internship too', () =>
+    expect(widened('data internship paid summer 2027')).toBe('data internship summer 2027'));
+
+  it.each([
+    'veteran affairs analyst',
+    'benefits analyst',
+    'equity research analyst',
+    'analyst private equity',
+    'software engineer 4 day week',
+    'software engineer no weekends',
+    'fortune teller',
+  ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
+});
+
 describe('tech jobs alone (#997)', () => {
   it.each([
     ['tech jobs', ''],

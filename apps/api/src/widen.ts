@@ -73,6 +73,13 @@ const UNLISTED = [
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
+  // #999: who is asking. Not the work of a "veteran affairs analyst".
+  /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b/gi,
+  // The kind of employer, as "startup" above.
+  /,? ?\b(?:(?:at|in|for)(?: an?| the)? )?(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|(?:top|best)(?: tech)?(?= compan)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies))\b/gi,
+  // What it pays beside the salary, not a "benefits analyst" or "equity research".
+  /,? ?\b(?:with )?(?:(?:good|great|best|full) benefits|unlimited (?:pto|vacation)|(?:with |and )(?:equity|stock options|benefits)|(?<!\b(?:private|of|pay|brand|health|and) )equity(?=\s*$))\b/gi,
+  /(?<=\bintern(?:s|ships?)?),? paid\b/gi,
   UNSAID_OF_INTERNSHIPS,
 ];
 /** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
