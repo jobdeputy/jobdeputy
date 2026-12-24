@@ -930,17 +930,18 @@ function codesLast(line: string, home: readonly string[]): string {
   return near || isJob ? `${before} ${near ?? 'in'} ${codes.replaceAll(', ', ' or ')}` : line;
 }
 
-/** A job, which may have its place, and its level after them. */
-const LEVEL_LAST =
-  /^(?!(?:senior|sr\.?|staff|principal|lead) )(.*[^ ,]),? (?:(senior|sr\.?)|(staff|principal))$/i;
+/** A job and its place, and its level after them: "software engineer Seattle senior jobs". */
+const LEVEL_LAST = new RegExp(
+  `^(?!(?:senior|sr\\.?|staff|principal|lead) )(.*?[^ ,]),? (?:((?:senior|sr\\.?)(?: staff)?)|(staff|principal))(?: ${JOBS})?$`,
+  'i',
+);
 const SAYS_WHO = new RegExp(`\\b(?:${WHO})s?\\b`, 'i');
-/** "SRE Seattle senior", but "help desk Seattle staff" is the staff. */
+/** "Senior" after a place is a level; "help desk Seattle staff" is the staff. */
 function levelFirst(line: string, home: readonly string[]): string {
   const [, said = '', senior, other] = LEVEL_LAST.exec(line) ?? [];
   const at = said && (endingPlaces(codesLast(said, home), home) ?? leadingPlace(said, home));
-  if (!at) return line;
-  const isJob = SAYS_WHO.test(at.rest) || (senior && oneJob(at.rest) !== undefined);
-  return isJob ? `${senior ?? other} ${said}` : line;
+  if (!at || !(senior || SAYS_WHO.test(at.rest))) return line;
+  return `${senior ?? other} ${said}`;
 }
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:

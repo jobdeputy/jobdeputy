@@ -939,6 +939,12 @@ describe('a level after a job and its place (#1118)', () => {
     ['SRE seattle senior', 'senior SRE seattle'],
     ['devops NYC senior', 'senior devops NYC'],
     ['help desk seattle senior', 'senior help desk seattle'],
+    ['SRE jobs seattle senior', 'senior SRE jobs seattle'],
+    ['SDET seattle senior', 'senior SDET seattle'],
+    ['seattle SDET senior', 'senior SDET seattle'],
+    ['scrum master seattle senior', 'senior scrum master seattle'],
+    ['software engineer seattle senior jobs', 'senior software engineer seattle'],
+    ['software engineer seattle senior staff', 'senior staff software engineer seattle'],
   ])('reads "%s"', (last, first) => {
     expect(readWish(last, ['US'])).toEqual(readWish(first, ['US']));
   });
