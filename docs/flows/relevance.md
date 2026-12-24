@@ -61,7 +61,7 @@ flowchart TD
   B --> C{Keyword filter<br/>per job}
   C -->|title matches a role,<br/>or the headline, or a skill| K[candidate<br/>title_match, headline_match, skill_in_title]
   C -->|no roles set yet| K2[candidate<br/>no_target_roles]
-  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417),<br/>not a known sponsor (#615, if asked)| N[not_relevant<br/>hidden, expires in 7 days]
+  C -->|evidence against it:<br/>title, seniority, place, workplace,<br/>type, salary, excluded word,<br/>won't sponsor (#417),<br/>not a known sponsor (#615, if asked),<br/>company left out, posted too early,<br/>states no pay (#1036, if asked)| N[not_relevant<br/>hidden, expires in 7 days]
   K --> R[Rank each company's candidates:<br/>AI score if known, role priority,<br/>title names the role, date]
   K2 --> R
   R --> T{Within the company limit?<br/>default 3}
@@ -75,6 +75,14 @@ flowchart TD
 ```
 
 **Only employers known to sponsor (#615).** `SEARCH` `sponsorsOnly`, off by default, set on the Profile page (Job preferences, Visa sponsorship) or by an assistant. On, a job is kept only when its text offers sponsorship (reason `sponsor_in_text`) or its employer has a sponsor record (`sponsor_record`: USCIS H-1B approvals, or the UK register). The text wins: one that refuses is hidden whatever the record. Every other job is hidden as `not_known_sponsor`, including one where nothing is known. The filter has only what the crawl read: an employer's record comes with a catalog answer, never with a read of the site itself, and a board whose list carries no descriptions gives no text at this step, so more of those jobs are hidden. A GitHub list's rows say nothing of sponsorship, so picking its companies ignores the setting and each company's own crawl applies it.
+
+**Companies left out, posted within, only stated pay (#1036).** Three `SEARCH` settings, each off unless saved, by an assistant for now (no form sets them yet). While one is on, Find jobs names it with the other saved filters, and Profile's *Places and pay* and an empty Matches' *What you are looking for* show it. They hide jobs at a crawl, a daily pick and a catalog search.
+
+- **`excludeCompanies`** (reason `company_left_out`): a job whose company has one of these names. The name is the listing's, else the one the board's key says (`greenhouse:acme`, Workday's tenant). It is compared without case, accents, punctuation, spaces and legal endings (`employerKey`): "Example Corp" is "example corp." and "Example, Inc.". Not caught: a company that posts under another name ("Example Holdings", a brand, #528), a board's short name that differs from the company's, and a company's own site whose listing names nobody. The `companyKey` that counts a company's 3 jobs is a board, not a name, so it can't be compared with what a person types. A GitHub list never crawls a company left out.
+- **`postedWithin`** (`posted_too_early`): the employer's own `postedAt`, never when we first saw the job. Counted in whole UTC days, as many boards give only the day: `day` is today or yesterday, `month` 30 days. A job that states no date is kept, with the reason `posted_not_stated`, as one that states no pay is for a minimum pay. A GitHub list's dates are its own, so picking its companies ignores this setting and the next.
+- **`payStatedOnly`** (`no_stated_pay`): only a job that states an amount.
+
+A job the person brought is always kept. A changed setting doesn't judge again the jobs already in Matches.
 
 **A person who needs sponsorship sees known sponsors first (#554).** `GET /me/matches` puts a job known to sponsor before one that says nothing when both have the same AI score (or none), the same role priority and titles that name the role alike (#760); then the date decides. It never passes a better score, and nothing is hidden for lacking a record. What counts is the sponsorship line the page shows that person (`sponsorshipFor` in packages/shared): the posting's own offer, or its employer's record from a country they need it in; an offer in its text doesn't when every place of the job states its country and the person needs sponsorship in none of them. Only the web app's Matches is ordered so: an assistant's grant may not cover the person's right-to-work answers, and the order would tell. It is worked out at each read from what is stored, never saved in the company's `shown`, so a changed answer or a new record counts at once. A company's places are still given by the crawl's own order.
 

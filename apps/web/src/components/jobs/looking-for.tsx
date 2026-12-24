@@ -1,6 +1,7 @@
 import { TargetIcon } from '@/components/icons.tsx';
 import { type FactRow, Facts } from '@/components/profile/group.tsx';
 import { RolesGroup } from '@/components/profile/roles-group.tsx';
+import { leaveOutFacts } from '@/components/profile/search-facts.ts';
 import { Section } from '@/components/section.tsx';
 import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -30,6 +31,8 @@ export function lookingForFacts(profile: Profile, search: SavedAnswers): FactRow
         ? COUNTRIES[country as keyof typeof COUNTRIES]
         : undefined,
     ],
+    // #1036: a filter that is on is never out of sight where the list may be empty for it.
+    ...leaveOutFacts(search),
   ];
 }
 

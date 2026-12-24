@@ -70,6 +70,55 @@ describe('searchWith (#619)', () => {
     });
   });
 
+  describe('the leave-out settings (#1036)', () => {
+    const settings = {
+      excludeCompanies: ['Example Corp'],
+      postedWithin: 'week' as const,
+      payStatedOnly: true,
+    };
+    const only = saved({ ...NONE.search, ...settings }, []);
+    const call = { country: 'US' };
+
+    it('are used, and named', () => {
+      const { search, savedFilters } = searchWith(call, only);
+      expect(search?.wanted?.search).toMatchObject(settings);
+      expect(savedFilters).toEqual(settings);
+    });
+
+    it('give way to the call’s own, each over its own', () => {
+      const given = searchWith({ ...call, postedWithin: 'day', excludeCompanies: [] }, only);
+      expect(given.search?.wanted?.search).toMatchObject({
+        postedWithin: 'day',
+        payStatedOnly: true,
+      });
+      expect(given.search?.wanted?.search).not.toHaveProperty('excludeCompanies');
+      expect(given.savedFilters).toEqual({ payStatedOnly: true });
+      const any = searchWith({ ...call, payStatedOnly: false }, only);
+      expect(any.search?.wanted?.search).not.toHaveProperty('payStatedOnly');
+      // With nothing saved too.
+      expect(searchWith({ ...call, ...settings }, undefined)).toEqual({
+        search: {
+          ...call,
+          wanted: { roles: [], skills: [], search: expect.objectContaining(settings) },
+        },
+      });
+    });
+
+    it.each(['excludeCompanies', 'postedWithin', 'payStatedOnly'] as const)(
+      'are left out by name: %s',
+      (name) => {
+        const { search, savedFilters } = searchWith({ ...call, ignoreSaved: [name] }, only);
+        const { [name]: _, ...rest } = settings;
+        expect(savedFilters).toEqual(rest);
+        expect(search?.wanted?.search).not.toHaveProperty(name);
+      },
+    );
+
+    it('are off with everything else saved', () => {
+      expect(searchWith({ ...call, ignoreSaved: ['all'] }, only)).toEqual({ search: call });
+    });
+  });
+
   it('the call’s own values win, each over its own saved one', () => {
     const { search, savedFilters } = searchWith(
       {

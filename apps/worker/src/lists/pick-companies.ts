@@ -154,16 +154,29 @@ export function pickCompanies(
   const country = options.country ?? LIST_COUNTRY;
   const adaptersOn = options.adaptersOn ?? [];
   // #615: a list's rows say nothing of sponsorship, so "only known sponsors" would skip every
-  // company; each picked company's own crawl applies it to the jobs it reads.
+  // company; each picked company's own crawl applies it to the jobs it reads. #1036: nor of pay,
+  // and their date is the list's own. A company left out is not crawled.
   const wants: FilterProfile = profile.search
-    ? { ...profile, search: { ...profile.search, sponsorsOnly: false } }
+    ? {
+        ...profile,
+        search: {
+          ...profile.search,
+          sponsorsOnly: false,
+          payStatedOnly: false,
+          postedWithin: undefined,
+        },
+      }
     : profile;
   const byCompany = new Map<string, Tally>();
   let matched = 0;
   for (const row of rows) {
     if (!inCountry(row, country)) continue;
     const verdict = filterJob(
-      { title: row.title, locations: row.locations.map((text) => ({ text })) },
+      {
+        title: row.title,
+        locations: row.locations.map((text) => ({ text })),
+        companyName: row.company,
+      },
       wants,
     );
     if (verdict.state !== 'candidate') continue;

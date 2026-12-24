@@ -115,6 +115,50 @@ describe('titles that only have the role’s words (#760)', () => {
   });
 });
 
+describe('the leave-out settings at a crawl (#1036)', () => {
+  it('hide what a crawl read, never a job the person brought', async () => {
+    const posting = (jobId: string, over: object = {}) =>
+      ({
+        jobId,
+        companyKey: 'greenhouse:acme',
+        title: 'Data Engineer',
+        locations: [],
+        ...over,
+      }) as unknown as Parameters<typeof fitJobs>[1][number];
+    const store = { get: async () => ({ shown: {}, version: 0 }), put: async () => undefined };
+    const search = {
+      locations: [],
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+      excludeCompanies: ['Acme, Inc.'],
+    };
+    const inputs = {
+      profile: { roles: [], skills: [], search },
+      companyLimit: 3,
+    } as unknown as Parameters<typeof fitJobs>[2];
+    const result = await fitJobs(
+      'u',
+      [
+        posting('board'),
+        posting('named', { companyName: 'ACME' }),
+        posting('other', { companyKey: 'greenhouse:beta' }),
+        posting('mine', { companyKey: 'name:acme', companyName: 'Acme', origin: 'pasted' }),
+      ],
+      inputs,
+      store,
+    );
+    expect(result.jobs.map((x) => [x.jobId, x.fit?.filter.state])).toEqual([
+      ['board', 'not_relevant'],
+      ['named', 'not_relevant'],
+      ['other', 'candidate'],
+      ['mine', 'candidate'],
+    ]);
+    expect(result.jobs[0]?.fit?.filter.reasons).toEqual(['company_left_out']);
+  });
+});
+
 describe('compareRank with scores (T08d)', () => {
   it('scored jobs first by score, then unscored ones by priority', () => {
     const jobs: RankedJob[] = [

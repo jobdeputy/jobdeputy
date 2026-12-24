@@ -127,6 +127,30 @@ describe('save_search_settings (#615)', () => {
     expect(s.search()?.sponsorsOnly).toBe(true);
   });
 
+  it('saves the leave-out settings, and shows them (#1036)', async () => {
+    const s = store();
+    const change = z.object(SEARCH_SETTINGS_INPUT).parse({
+      excludeCompanies: [' Example Corp', 'example corp'],
+      postedWithin: 'week',
+      payStatedOnly: true,
+    });
+    const settings = {
+      excludeCompanies: ['Example Corp'],
+      postedWithin: 'week',
+      payStatedOnly: true,
+    };
+    const res = await saveSearchSettings(change, s.call());
+    expect(body(res)).toMatchObject({ saved: settings, search: settings });
+    // The audit entry has no company's name.
+    expect(JSON.stringify(s.audit.mock.calls)).not.toContain('Example');
+    // Another change keeps them; null removes the posting time, an empty list the companies.
+    await saveSearchSettings({ workplace: ['remote'] }, s.call());
+    expect(s.search()).toMatchObject(settings);
+    await saveSearchSettings({ postedWithin: null, excludeCompanies: [] }, s.call());
+    expect(s.search()).not.toHaveProperty('postedWithin');
+    expect(s.search()).toMatchObject({ excludeCompanies: [], payStatedOnly: true });
+  });
+
   it('writes with the grant’s guard, and names the assistant in the audit', async () => {
     const s = store();
     await saveSearchSettings({ workplace: ['remote'] }, s.call());

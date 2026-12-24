@@ -309,6 +309,18 @@ describe('search settings (#857)', () => {
     expect(shown).toEqual([]);
   });
 
+  it('can’t be the leave-out settings, which a card has no words for yet (#1036)', async () => {
+    const { shown, propose } = message();
+    for (const input of [
+      { excludeCompanies: ['Example Corp'] },
+      { postedWithin: 'week' },
+      { payStatedOnly: true },
+    ]) {
+      expect(await propose('propose_search_settings', input)).toBe('refused by its schema');
+    }
+    expect(shown).toEqual([]);
+  });
+
   it('start from the defaults where none are saved', async () => {
     const { shown, propose } = message({
       'GET /me/preferences/search': ok({ version: 0, locations: [], workplace: [] }),

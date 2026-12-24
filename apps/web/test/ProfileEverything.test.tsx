@@ -5,6 +5,7 @@ import { ProfilePage } from '../src/components/profile/profile-page.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
+import type { OpenJobs } from '../src/lib/api/open-jobs.ts';
 import { useProfile } from '../src/lib/api/profile.ts';
 import { type AuditEntry, assistantSaves } from '../src/lib/api/saved-by.ts';
 import { openProfileSections } from './open-profile.ts';
@@ -272,6 +273,88 @@ describe('Your search (#674)', () => {
       locations: [{ city: 'Austin', country: 'US' }],
       sponsorsOnly: true,
     });
+  });
+});
+
+describe('settings no form sets yet (#1036)', () => {
+  const settings = {
+    excludeCompanies: ['Example Corp'],
+    postedWithin: 'week',
+    payStatedOnly: true,
+  };
+
+  it.each(['Level and how you work', 'Places and pay', 'Visa sponsorship'])(
+    'a save of %s keeps them',
+    async (group) => {
+      const api = createFakeApi({ delay: 0 });
+      await withProfile(api);
+      await api.request('PUT', '/me/preferences/search', {
+        version: 0,
+        seniority: ['senior'],
+        ...settings,
+      });
+      show(api);
+      await openProfileSections();
+      fireEvent.click(await screen.findByRole('button', { name: `Edit ${group}` }));
+      if (group === 'Visa sponsorship') {
+        fireEvent.change(screen.getByLabelText('Only employers known to sponsor'), {
+          target: { value: 'yes' },
+        });
+      } else if (group === 'Places and pay') {
+        fireEvent.change(screen.getByLabelText('Leave out jobs that mention'), {
+          target: { value: 'crypto' },
+        });
+      } else fireEvent.click(screen.getByLabelText('Remote'));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(async () =>
+        expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+          version: 2,
+          seniority: ['senior'],
+          ...settings,
+        }),
+      );
+    },
+  );
+
+  it('Places and pay shows the ones that are on, and no row for one that is off', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      ...settings,
+      excludeCompanies: ['Contoso', 'Litware'],
+      payStatedOnly: false,
+    });
+    show(api);
+    await openProfileSections();
+    await waitFor(() =>
+      expect(facts('Places and pay')).toEqual([
+        'Places: Not added',
+        'Lowest pay: Not added',
+        'Leave out jobs that mention: Not added',
+        'Leave out companies: Contoso, Litware',
+        'Posted: In the last week',
+      ]),
+    );
+  });
+
+  it('Find jobs uses them, names them, and counts what each left out', async () => {
+    const api = createFakeApi({ delay: 0 });
+    const search = () => api.request<OpenJobs>('GET', '/me/open-jobs?query=engineer');
+    const before = await search();
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      excludeCompanies: ['litware'],
+      postedWithin: 'three_days',
+    });
+    const after = await search();
+    expect(after.savedFilters).toMatchObject({
+      excludeCompanies: ['litware'],
+      postedWithin: 'three_days',
+    });
+    expect(after.total).toBeLessThan(before.total);
+    expect(after.leftOut?.postedWithin).toBeGreaterThan(0);
+    expect(after.jobs.some((job) => job.companyName === 'Litware')).toBe(false);
   });
 });
 

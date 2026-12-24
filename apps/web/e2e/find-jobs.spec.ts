@@ -126,6 +126,19 @@ test('a whole wish in one line: what was read out of it, and the saved filters l
   await expect(page.getByText(/^Using your saved filters: United States/)).toBeVisible();
 });
 
+test('names the companies left out and the posting time an assistant saved (#1036)', async ({
+  page,
+}) => {
+  await show(page, 'search-role-left-out');
+  await expect(
+    page.getByText(/^Using your saved filters: Remote, .*posted in the last 3 days, leaving out 2/),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Change them' })).toBeVisible();
+  const jobs = page.getByRole('region', { name: /open jobs for “site reliability engineer”$/ });
+  await expect(jobs.getByText('Tailspin Toys')).toBeVisible();
+  await expect(jobs.getByText('Litware')).toHaveCount(0);
+});
+
 test('says when the spelling was put right, names the saved roles, and no line starts with a dot', async ({
   page,
 }) => {
@@ -242,6 +255,7 @@ for (const name of [
   'search-role-understood',
   'search-role-corrected',
   'search-role-saved-roles',
+  'search-role-left-out',
   'search-role-limit',
 ]) {
   test(`${name}: accessible, and never wider than the screen, at 200% too`, async ({ page }) => {

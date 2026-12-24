@@ -75,18 +75,21 @@ export function savedRolesText(saved: SavedFilters | undefined): string | undefi
  */
 export function savedFiltersText(saved: SavedFilters | undefined): string | undefined {
   if (!saved) return undefined;
-  const { minPay } = saved;
+  const { minPay, postedWithin, excludeCompanies = [] } = saved;
   const parts = [
     ...(saved.workplace ?? []).map((each) => names.workplaceNames[each] ?? each),
     ...few(placeNames(saved.places ?? [], saved.countries ?? []), text.morePlaces),
     ...(saved.employmentTypes ?? []).map((each) => lower(names.typeNames[each] ?? each)),
     ...(saved.levels ?? []).map((each) => lower(names.levelNames[each] ?? each)),
     ...(minPay ? [payText(minPay)] : []),
+    ...(saved.payStatedOnly ? [text.payStated] : []),
+    ...(postedWithin ? [text.postedWithin[postedWithin] ?? postedWithin] : []),
     ...(saved.sponsorsOnly ? [lower(sponsorNames.sponsors ?? '')] : []),
     ...few(
       (saved.excludeWords ?? []).map((word) => fill(text.without, { word })),
       text.moreWords,
     ),
+    ...(excludeCompanies.length > 0 ? [plural(text.companies, excludeCompanies.length)] : []),
   ];
   return parts.length > 0 ? parts.join(', ') : undefined;
 }

@@ -1877,6 +1877,59 @@ describe('the catalog search (#608)', () => {
     expect((await search({ country: 'US' })).jobs.some((job) => job.payNotStated)).toBe(false);
   });
 
+  it('leaves out companies, older jobs and jobs without pay, and counts what each did (#1036)', async () => {
+    const salary = { max: 200_000, currency: 'USD', period: 'year' as const };
+    const postedAt = '2026-12-09T00:00:00Z';
+    const good = { salary, postedAt };
+    const jobs = [
+      line('1', good),
+      line('2', { ...good, companyName: 'Example, Inc.' }),
+      // No name in its listing: its board's.
+      line('3', { ...good, companyName: undefined as never, boardKey: 'greenhouse:example' }),
+      line('4', { ...good, postedAt: '2026-11-01T00:00:00Z' }),
+      line('5', { postedAt }),
+      // No date: kept, after those with one, though first seen later.
+      line('6', { salary, firstSeenAt: '2026-12-10T00:00:00.000Z' }),
+      // Two filters leave it out: neither alone does.
+      line('7', { postedAt, companyName: 'Example' }),
+      line('8', { ...good, title: 'Office Manager', companyName: 'Example' }),
+    ];
+    const { search, state } = searcher(published({ software: jobs }));
+    state.now = Date.parse('2026-12-10T12:00:00Z');
+    const settings = {
+      excludeCompanies: ['example corp.'],
+      postedWithin: 'week',
+      payStatedOnly: true,
+    };
+    const query = 'backend engineer';
+    const answer = await search({ country: 'US', query, wanted: wants(settings) });
+    expect(ids(answer)).toEqual(['1', '6']);
+    expect(answer.total).toBe(2);
+    expect(answer.leftOut).toEqual({ excludeCompanies: 2, postedWithin: 1, payStatedOnly: 1 });
+    // The same counts on a later page, and none where nothing was left out.
+    const next = await search({ country: 'US', query, wanted: wants(settings), offset: 1 });
+    expect(next.leftOut).toEqual(answer.leftOut);
+    expect(await search({ country: 'US', query })).not.toHaveProperty('leftOut');
+    const all = await search({ country: 'US', query, wanted: wants({ payStatedOnly: false }) });
+    expect([all.total, all.leftOut]).toEqual([7, undefined]);
+  });
+
+  it('counts what the lowest pay and the words left out did, a job of two countries once (#1036)', async () => {
+    const low = line('1', { salary: { max: 90_000, currency: 'USD', period: 'year' } });
+    const files = new Map([
+      ...published({ software: [low, line('2', { title: 'Backend Engineer, Crypto' })] }),
+      ...published({ software: [low, line('3')] }, 'gb'),
+    ]);
+    const { search } = searcher(files);
+    const wanted = wants({
+      minSalary: { amount: 150_000, currency: 'USD', period: 'year' },
+      excludeKeywords: ['crypto'],
+    });
+    const answer = await search({ country: ['US', 'GB'], wanted });
+    expect(ids(answer)).toEqual(['3']);
+    expect(answer.leftOut).toEqual({ minPay: 1, excludeWords: 1 });
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([

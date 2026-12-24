@@ -161,7 +161,13 @@ describe('the MCP server (#122, deployed)', () => {
     await save('save_search_settings', {
       minSalary: { amount: 150_000, currency: 'USD', period: 'year' },
     });
-    await save('save_search_settings', { sponsorsOnly: true });
+    // #1036: with the leave-out settings, whose attributes the server's own put may carry.
+    const leaveOut = {
+      excludeCompanies: ['Example Corp'],
+      postedWithin: 'week',
+      payStatedOnly: true,
+    };
+    await save('save_search_settings', { sponsorsOnly: true, ...leaveOut });
     const { added: newRoles } = await save('save_target_roles', {
       add: [{ title: 'Software Engineer', seniority: ['senior'] }, { title: 'Data Engineer' }],
     });
@@ -170,7 +176,7 @@ describe('the MCP server (#122, deployed)', () => {
       remove: [newRoles[1].roleId],
     });
     expect(await call('get_search_settings')).toMatchObject({
-      search: { minSalary: { amount: 150_000 }, sponsorsOnly: true },
+      search: { minSalary: { amount: 150_000 }, sponsorsOnly: true, ...leaveOut },
       roles: [{ title: 'Software Engineer', altTitles: ['SDE'], seniority: ['senior'] }],
     });
     expect((await callApi(api, 'GET', 'me/roles', bob.accessToken)).body.roles).toEqual([]);
@@ -202,6 +208,7 @@ describe('the MCP server (#122, deployed)', () => {
         roles: [{ title: 'Software Engineer', altTitles: ['SDE'], levels: ['senior'] }],
         minPay: { amount: 150_000 },
         sponsorsOnly: true,
+        ...leaveOut,
       },
       jobs: [],
     });

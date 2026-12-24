@@ -134,6 +134,26 @@ export const profileInput = z.strictObject({
 
 export type ProfileInput = z.infer<typeof profileInput>;
 
+/** #1036: how recently a job was posted, as saved, and the days each goes back. */
+export const POSTED_WITHIN_DAYS = { day: 1, three_days: 3, week: 7, month: 30 } as const;
+export type PostedWithin = keyof typeof POSTED_WITHIN_DAYS;
+export const POSTED_WITHIN = Object.keys(POSTED_WITHIN_DAYS) as [PostedWithin, ...PostedWithin[]];
+
+/** #1036: the most companies a person can leave out. */
+export const MAX_EXCLUDED_COMPANIES = 50;
+
+/** Each name once, whatever its case: the first spelling given. */
+const eachOnce = (names: string[]): string[] => {
+  const seen = new Set<string>();
+  return names.filter((name) => {
+    const key = name.toLowerCase();
+    return !seen.has(key) && seen.add(key);
+  });
+};
+
+/** #1036: company names, trimmed, each once: a saved setting, and what a search is given. */
+export const companyNames = z.array(text(100)).overwrite(eachOnce).max(MAX_EXCLUDED_COMPANIES);
+
 export const searchInput = z.strictObject({
   version: expectedVersion,
   locations: list(place, 20),
@@ -150,21 +170,32 @@ export const searchInput = z.strictObject({
    * its text offers sponsorship or its employer has a sponsor record. Absent or false: off.
    */
   sponsorsOnly: z.boolean().optional(),
+  /** #1036: companies whose jobs are never shown. Absent: none. */
+  excludeCompanies: companyNames.optional(),
+  /** #1036: only jobs posted this recently; one that states no date is kept. Absent: any time. */
+  postedWithin: z.enum(POSTED_WITHIN).optional(),
+  /** #1036: only jobs that state their pay. Absent or false: off. */
+  payStatedOnly: z.boolean().optional(),
 });
 export type SearchInput = z.infer<typeof searchInput>;
 
 /**
  * The search settings with `change` made on what is saved (`saved`, as the route gives it), checked
- * as the route checks a save. A setting left out stays as it is saved; `minSalary: null` removes it.
+ * as the route checks a save. A setting left out stays as it is saved; `minSalary: null` and
+ * `postedWithin: null` remove theirs.
  */
 export function changedSearch(saved: Record<string, unknown>, change: Record<string, unknown>) {
   const keys: readonly string[] = searchInput.keyof().options;
-  const { minSalary, ...rest } = Object.fromEntries(
+  const { minSalary, postedWithin, ...rest } = Object.fromEntries(
     Object.entries({ ...saved, ...change, version: saved.version }).filter(
       ([key, value]) => keys.includes(key) && value !== undefined,
     ),
   );
-  return searchInput.safeParse({ ...rest, ...(minSalary ? { minSalary } : {}) });
+  return searchInput.safeParse({
+    ...rest,
+    ...(minSalary ? { minSalary } : {}),
+    ...(postedWithin === null || postedWithin === undefined ? {} : { postedWithin }),
+  });
 }
 
 export const MAX_ROLES = 10;

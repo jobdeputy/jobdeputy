@@ -13,6 +13,7 @@ import {
   askedPlaces,
   type FilterJob,
   type FilterProfile,
+  type FilterReason,
   type FilterSearch,
   hasOtherNames,
   isInPlace,
@@ -202,8 +203,32 @@ export interface CatalogSearchAnswer {
   nextOffset?: number;
   /** The countries whose jobs may be shown now. Empty: the catalog shows nothing yet. */
   countries: string[];
+  /** #1036: jobs that fit all else and only this filter left out; no filter that left out none. */
+  leftOut?: LeftOut;
   /** Some files could not be read: there may be more jobs than these. */
   partial?: true;
+}
+
+/** By the names of `SAVED_FILTERS`; whether saved or given in the call. */
+type LeftOut = Partial<
+  Record<'excludeCompanies' | 'postedWithin' | 'payStatedOnly' | 'minPay' | 'excludeWords', number>
+>;
+
+/** #1036: the one counted filter that left a job out; undefined when several did, or another. */
+function onlyFilter(reasons: readonly FilterReason[]): keyof LeftOut | undefined {
+  if (reasons.length !== 1) return undefined;
+  switch (reasons[0]) {
+    case 'company_left_out':
+      return 'excludeCompanies';
+    case 'posted_too_early':
+      return 'postedWithin';
+    case 'no_stated_pay':
+      return 'payStatedOnly';
+    case 'salary_below':
+      return 'minPay';
+    default:
+      return reasons[0]?.startsWith('excluded_word:') ? 'excludeWords' : undefined;
+  }
 }
 
 /** A job as the container keeps it: the answer's fields, and what the filters read. */
@@ -221,7 +246,15 @@ interface Kept {
   /** The words of each place, apart: one place must hold all the words asked for. */
   places: string[][];
   /** #619: what the relevance filter reads that the answer's job lacks. */
-  facts: Pick<FilterJob, 'locations' | 'remoteCountries' | 'sponsorshipText' | 'employerSponsor'>;
+  facts: Pick<
+    FilterJob,
+    | 'locations'
+    | 'remoteCountries'
+    | 'sponsorshipText'
+    | 'employerSponsor'
+    | 'companyName'
+    | 'companyKey'
+  >;
   at: number;
 }
 
@@ -819,6 +852,9 @@ function kept(line: SnapshotLine): Kept | undefined {
       remoteCountries: line.remoteCountries,
       sponsorshipText: line.facets?.sponsorship as TextSponsorship,
       employerSponsor: line.sponsor,
+      // As the listing gives it: the one shown may be the board's key.
+      companyName: line.companyName,
+      companyKey: line.boardKey,
     },
     at: Number.isNaN(posted) ? (Number.isNaN(seen) ? 0 : seen) : posted,
   };
@@ -1107,7 +1143,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const levels = listed(search.level);
     const { wanted, levelIfKnown = [] } = search;
     const notWords = new Set((search.notLevel ?? []).flatMap((level) => LEVEL_WORDS[level] ?? []));
-    const judge = wanted ? jobFilter(wanted) : undefined;
+    const judge = wanted ? jobFilter(wanted, deps.now()) : undefined;
     // A job found by its other spelling: the excluded words are read in it too.
     const excluded = wanted?.search?.excludeKeywords ?? [];
     const judgeOther = SPELLINGS.map((spell) =>
@@ -1146,16 +1182,22 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         hasWords(have) &&
         (isRemoteToo || inPlace(have)) &&
         !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
-        (search.link === undefined || search.link(job.jobUrl)) &&
-        // Last: it reads the most of a job.
-        (judge === undefined || judge({ ...job, ...facts }).state === 'candidate')
+        (search.link === undefined || search.link(job.jobUrl))
       );
     };
 
     const found: Kept[] = [];
     let partial = false;
     // A job of two countries asked for is in both their files, and is one job.
+    const isNew = (seen: Set<string>, { job }: Kept): boolean => {
+      if (wantedCountries.length === 1) return true;
+      if (seen.has(job.jobUrl)) return false;
+      seen.add(job.jobUrl);
+      return true;
+    };
     const seen = new Set<string>();
+    const seenOut = new Set<string>();
+    const leftOut: LeftOut = {};
     const { fields } = switches.launched;
     const reads = wantedCountries.flatMap((country) => fields.map((field) => ({ country, field })));
     for (const { country, field } of reads) {
@@ -1178,17 +1220,21 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         }
         for (const entry of jobs) {
           if (!matches(entry)) continue;
-          if (wantedCountries.length > 1) {
-            if (seen.has(entry.job.jobUrl)) continue;
-            seen.add(entry.job.jobUrl);
-          }
-          found.push(entry);
+          // Last: it reads the most of a job.
+          const verdict = judge?.({ ...entry.job, ...entry.facts });
+          if (verdict?.state === 'not_relevant') {
+            const filter = onlyFilter(verdict.reasons);
+            if (filter && isNew(seenOut, entry)) leftOut[filter] = (leftOut[filter] ?? 0) + 1;
+          } else if (isNew(seen, entry)) found.push(entry);
         }
       }
     }
     const minPay = wanted?.search?.minSalary;
     // #619: with a minimum pay, the jobs that state enough come before those that can't be told.
     const pay = ({ job }: Kept) => (minPay && !payMeets(job, minPay) ? 1 : 0);
+    // #1036: and with a posting time, those that state a date before those that don't.
+    const noDate = ({ job }: Kept) =>
+      wanted?.search?.postedWithin && Number.isNaN(Date.parse(job.postedAt ?? '')) ? 1 : 0;
     // #758: a title that names a saved role, before one that only has its words. Any of the roles:
     // the search does not rank by their priority, so they are read as equals.
     const byTitle =
@@ -1215,6 +1261,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .map((entry) => ({
         entry,
         pay: pay(entry),
+        noDate: noDate(entry),
         elsewhere: elsewhere(entry),
         // #976: the titles that state the year typed, then those that state none.
         undated: anytime && !anytime.states(entry.title) ? 1 : 0,
@@ -1226,6 +1273,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       .sort(
         (a, b) =>
           a.pay - b.pay ||
+          a.noDate - b.noDate ||
           a.elsewhere - b.elsewhere ||
           a.undated - b.undated ||
           a.inTitle - b.inTitle ||
@@ -1237,6 +1285,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       inOrder,
       (a, b) =>
         a.pay === b.pay &&
+        a.noDate === b.noDate &&
         a.elsewhere === b.elsewhere &&
         a.undated === b.undated &&
         a.inTitle === b.inTitle &&
@@ -1255,6 +1304,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       total: ranked.length,
       ...(end < ranked.length ? { nextOffset: end } : {}),
       countries,
+      ...(Object.keys(leftOut).length > 0 ? { leftOut } : {}),
       ...(partial ? { partial: true as const } : {}),
     };
   };

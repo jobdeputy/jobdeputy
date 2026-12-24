@@ -11,7 +11,12 @@
  * (the API), so both read the person's settings by the same rules. Pure: no AWS, no network.
  */
 
-import { type EmployerSponsor, jobSponsorship } from '@jobdeputy/shared';
+import {
+  type EmployerSponsor,
+  jobSponsorship,
+  POSTED_WITHIN_DAYS,
+  type PostedWithin,
+} from '@jobdeputy/shared';
 import {
   CONTRACT_ROLES,
   INTERNS_OF_THE_ROLE,
@@ -22,6 +27,7 @@ import {
 import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
+import { employerKey, jobEmployerKey } from './employer-name.js';
 
 /**
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
@@ -52,8 +58,9 @@ import { readItFacts } from './classify/packs/it-facts.js';
  * #886: 31 reads "SW Engineer", "Tech Support" and more titles as they are usually written.
  * #897: 32 finds more narrow or rare titles' jobs under their usual name ("Mobile App Developer").
  * #953: 33 finds a tester's jobs by the work ("Manual Testing"), and "AWS DevOps Engineer".
+ * #1036: 34 adds companies left out, posted within, and only jobs that state pay.
  */
-export const FILTER_VERSION = 33;
+export const FILTER_VERSION = 34;
 
 export type Seniority =
   | 'intern'
@@ -91,6 +98,12 @@ export interface FilterSearch {
   excludeKeywords: string[];
   /** #615: only jobs whose text offers sponsorship, or whose employer has a sponsor record. */
   sponsorsOnly?: boolean | undefined;
+  /** #1036: companies never wanted, by name (`employerKey`). */
+  excludeCompanies?: readonly string[] | undefined;
+  /** #1036: only jobs posted this recently; one that states no date is kept. */
+  postedWithin?: PostedWithin | undefined;
+  /** #1036: only jobs that state pay (`statesPay`). */
+  payStatedOnly?: boolean | undefined;
 }
 
 /** What the filter knows about the user: active roles only. */
@@ -128,6 +141,11 @@ export interface FilterJob {
   salary?:
     | { min?: number | undefined; max?: number | undefined; currency: string; period: string }
     | undefined;
+  /** #1036: who posts it: the listing's name, and the board's key where it gives none. */
+  companyName?: string | undefined;
+  companyKey?: string | undefined;
+  /** #1036: when the employer says it was posted (ISO 8601); never when we first saw it. */
+  postedAt?: string | undefined;
 }
 
 /** Why a job was kept or dropped (codes; `excluded_word:<word>` names the word). */
@@ -152,6 +170,14 @@ export type FilterReason =
   | 'sponsor_record'
   /** #615: a minimum pay is wanted and the job states none: kept, and said. */
   | 'pay_not_stated'
+  /** #1036: its company is one the person leaves out. */
+  | 'company_left_out'
+  /** #1036: posted before the time wanted. */
+  | 'posted_too_early'
+  /** #1036: a posting time is wanted and the job states no date: kept, and said. */
+  | 'posted_not_stated'
+  /** #1036: only jobs that state pay are wanted, and it states none. */
+  | 'no_stated_pay'
   /** #385: a job the person brought: always kept (relevance/fit.ts). */
   | 'brought'
   | `excluded_word:${string}`;
@@ -164,6 +190,7 @@ export const NOTE_REASONS: ReadonlySet<string> = new Set<FilterReason>([
   'sponsor_in_text',
   'sponsor_record',
   'pay_not_stated',
+  'posted_not_stated',
 ]);
 
 export interface JobFilter {
@@ -1408,6 +1435,23 @@ export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * #1036: whether a job was posted within the time wanted; `undefined` when it states no date.
+ * Counted in whole UTC days, as many boards give only the day: "the last day" is today or
+ * yesterday.
+ */
+export function isPostedWithin(
+  { postedAt }: Pick<FilterJob, 'postedAt'>,
+  within: PostedWithin,
+  now: number,
+): boolean | undefined {
+  const posted = Date.parse(postedAt ?? '');
+  if (Number.isNaN(posted)) return undefined;
+  return Math.floor(posted / DAY_MS) >= Math.floor(now / DAY_MS) - POSTED_WITHIN_DAYS[within];
+}
+
 // --- Workplace ---
 
 /** A place that is home. Not "Anywhere, USA": real jobs that say it are a driver's or a mechanic's. */
@@ -1867,12 +1911,18 @@ export function knownSponsor(job: FilterJob): 'sponsor_in_text' | 'sponsor_recor
   return said.from === 'job_text' ? 'sponsor_in_text' : 'sponsor_record';
 }
 
-export function filterJob(job: FilterJob, profile: FilterProfile): JobFilter {
-  return jobFilter(profile)(job);
+export function filterJob(job: FilterJob, profile: FilterProfile, now?: number): JobFilter {
+  return jobFilter(profile, now)(job);
 }
 
-/** #619: the filter for one person, their words read once: for many jobs in one call. */
-export function jobFilter(saved: FilterProfile): (job: FilterJob) => JobFilter {
+/**
+ * #619: the filter for one person, their words read once: for many jobs in one call. `now` is
+ * what `postedWithin` counts back from.
+ */
+export function jobFilter(
+  saved: FilterProfile,
+  now: number = Date.now(),
+): (job: FilterJob) => JobFilter {
   const profile: FilterProfile = {
     ...saved,
     roles: saved.roles.map((role) =>
@@ -1886,20 +1936,24 @@ export function jobFilter(saved: FilterProfile): (job: FilterJob) => JobFilter {
     candidates: candidatesFrom(profile),
     excluded: phrases(profile.search?.excludeKeywords ?? []),
     skills: phrases(profile.skills),
+    companies: new Set((profile.search?.excludeCompanies ?? []).map(employerKey).filter(Boolean)),
   };
-  return (job) => judge(job, profile, words);
+  return (job) => judge(job, profile, words, now);
 }
 
 interface ProfileWords {
   candidates: Candidate[];
   excluded: Phrase[];
   skills: Phrase[];
+  /** The companies left out, by `employerKey`. */
+  companies: ReadonlySet<string>;
 }
 
 function judge(
   job: FilterJob,
   profile: FilterProfile,
-  { candidates, excluded, skills }: ProfileWords,
+  { candidates, excluded, skills, companies }: ProfileWords,
+  now: number,
 ): JobFilter {
   const search = profile.search;
   const title = jobTitle(job.title);
@@ -1944,6 +1998,17 @@ function judge(
     else global.push('not_known_sponsor');
   }
   if (search?.minSalary && !statesPay(job)) notes.push('pay_not_stated');
+  // #1036
+  if (companies.size > 0) {
+    const company = jobEmployerKey(job);
+    if (company !== undefined && companies.has(company)) global.push('company_left_out');
+  }
+  if (search?.postedWithin) {
+    const recent = isPostedWithin(job, search.postedWithin, now);
+    if (recent === false) global.push('posted_too_early');
+    else if (recent === undefined) notes.push('posted_not_stated');
+  }
+  if (search?.payStatedOnly && !statesPay(job)) global.push('no_stated_pay');
 
   if (candidates.length === 0) {
     // No roles and no headline: skills in the title add a reason; nothing is dropped for

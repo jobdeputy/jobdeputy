@@ -305,6 +305,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toRoleSavedRoles,
   },
+  // #1036: the companies left out and the posting time Claude saved, named with the other filters.
+  {
+    name: 'search-role-left-out',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toRoleLeftOut,
+  },
   {
     name: 'search-role-limit',
     path: '/',
@@ -2199,6 +2207,18 @@ async function toRoleSavedRoles(page: Page) {
   await press(page.getByRole('button', { name: 'Show open jobs' }));
   await page.getByText(/^Searched for your target roles: .* and \d+ more\./).waitFor();
   await page.getByText('20 of 23 shown').waitFor();
+}
+
+/** #1036: open jobs found with what Claude saved while it drafted (as `toProfileAssistant`). */
+async function toRoleLeftOut(page: Page) {
+  await toAssistantDrafts(page);
+  await press(page.getByRole('button', { name: /^Close$|Back to Jobs for you/ }));
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await openTab(page, 'Find jobs');
+  await page.locator('#bridges-title').waitFor();
+  await findBox(page).fill('site reliability engineer');
+  await press(page.getByRole('button', { name: 'Show open jobs' }));
+  await page.getByText(/^Using your saved filters: .*leaving out 2 companies\./).waitFor();
 }
 
 /** #875: the day's searches by words are used up. */

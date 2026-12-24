@@ -1760,6 +1760,15 @@ export const en = {
         without: 'without “{word}”',
         morePlaces: { one: '{count} more place', other: '{count} more places' },
         moreWords: { one: '{count} more word left out', other: '{count} more words left out' },
+        /** #1036: companies left out, how recently a job was posted, and only stated pay. */
+        companies: { one: 'leaving out {count} company', other: 'leaving out {count} companies' },
+        postedWithin: {
+          day: 'posted in the last day',
+          three_days: 'posted in the last 3 days',
+          week: 'posted in the last week',
+          month: 'posted in the last month',
+        } as Record<string, string>,
+        payStated: 'only jobs that state pay',
       },
       more: 'More',
       moreLabel: 'More open jobs',
@@ -4256,6 +4265,19 @@ export const en = {
         exclude: 'Leave out jobs that mention',
         excludeHint: 'One word or phrase a line, up to 50.',
         excludeInvalid: 'Each line can be up to 60 characters, and up to 50 lines.',
+      },
+      /** #1036: settings an assistant can save, shown only while they are on. */
+      leaveOut: {
+        companies: 'Leave out companies',
+        posted: 'Posted',
+        postedWithin: {
+          day: 'In the last day',
+          three_days: 'In the last 3 days',
+          week: 'In the last week',
+          month: 'In the last month',
+        } as Record<string, string>,
+        pay: 'Stated pay',
+        payStated: 'Only jobs that state pay',
       },
       levelNames: {
         intern: 'Intern',

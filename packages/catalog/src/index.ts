@@ -11,6 +11,7 @@ export * from './boards.js';
 export * from './brought.js';
 export * from './daily-picks.js';
 export * from './details.js';
+export { normalizeEmployer } from './employer-name.js';
 export * from './expiring.js';
 export * from './facets.js';
 export * from './feeds.js';

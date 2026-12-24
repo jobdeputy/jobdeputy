@@ -49,10 +49,20 @@ describe('profile, search settings, and roles (deployed)', () => {
       version: 0,
       workplace: ['remote'],
       minSalary: { amount: 4500000, currency: 'INR', period: 'year' },
+      // #1036
+      excludeCompanies: ['Example Corp', 'example corp'],
+      postedWithin: 'week',
+      payStatedOnly: true,
     });
     expect(res.status).toBe(200);
     const got = await callApi(api, 'GET', 'me/preferences/search', alice.accessToken);
-    expect(got.body).toMatchObject({ version: 1, workplace: ['remote'] });
+    expect(got.body).toMatchObject({
+      version: 1,
+      workplace: ['remote'],
+      excludeCompanies: ['Example Corp'],
+      postedWithin: 'week',
+      payStatedOnly: true,
+    });
   });
 
   it('manages roles, and nobody else can change them', async () => {

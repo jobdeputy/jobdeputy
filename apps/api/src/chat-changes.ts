@@ -151,8 +151,19 @@ async function rolesChange(
   return { kind: 'roles', before, after };
 }
 
+/**
+ * The settings a card can show. #1036's three have no words on the page yet, so the chat can't
+ * suggest them; a change to another leaves them as they are saved.
+ */
+const {
+  excludeCompanies: _companies,
+  postedWithin: _posted,
+  payStatedOnly: _pay,
+  ...CARD_SETTINGS
+} = SEARCH_SETTINGS_INPUT;
+
 async function searchChange(
-  asked: z.infer<z.ZodObject<typeof SEARCH_SETTINGS_INPUT>>,
+  asked: z.infer<z.ZodObject<typeof CARD_SETTINGS>>,
   ctx: ReadToolContext,
 ): Promise<ChatChange> {
   const res = await ctx.read('GET /me/preferences/search');
@@ -219,7 +230,7 @@ export function changeTools(ctx: ReadToolContext, show: (change: ChatChange) => 
     tool(
       'propose_search_settings',
       'Changes what the person is looking for: places, workplace, job types, lowest pay, levels, words to leave out, and only employers known to sponsor. Give only the settings that change. One given replaces what is saved, so give its whole list: read it with get_search_settings first.',
-      SEARCH_SETTINGS_INPUT,
+      CARD_SETTINGS,
       searchChange,
     ),
   ];

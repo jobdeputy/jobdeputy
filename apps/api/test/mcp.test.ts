@@ -2793,6 +2793,19 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       expect(may.answer.savedFilters).toMatchObject({ roles: [{ title: 'Zookeeper' }] });
       expect([may.reads, may.noted]).toEqual([2, ['profile']]);
 
+      // #1036: what a call leaves out reaches the search.
+      const { search } = await searched(['jobs:read'], {
+        country: 'US',
+        excludeCompanies: ['Example Corp', 'example corp'],
+        postedWithin: 'week',
+        payStatedOnly: true,
+      });
+      expect(search[0]?.[0].wanted?.search).toMatchObject({
+        excludeCompanies: ['Example Corp'],
+        postedWithin: 'week',
+        payStatedOnly: true,
+      });
+
       const mayNot = await searched(['jobs:read'], { country: 'US' });
       expect(mayNot.isError).toBeFalsy();
       expect(mayNot.answer).not.toHaveProperty('savedFilters');

@@ -1,3 +1,4 @@
+import type { PostedWithin } from '@jobdeputy/shared/profile';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { FirstJob } from './first-jobs.ts';
 import { useApi } from './index.ts';
@@ -31,7 +32,16 @@ export interface SavedFilters {
   levels?: string[];
   excludeWords?: string[];
   sponsorsOnly?: true;
+  /** #1036: companies left out, how recently posted, and only jobs that state pay. */
+  excludeCompanies?: string[];
+  postedWithin?: PostedWithin;
+  payStatedOnly?: true;
 }
+
+/** #1036: how many jobs fit all else and only this filter left out; a filter that left out none is absent. */
+export type LeftOut = Partial<
+  Record<'excludeCompanies' | 'postedWithin' | 'payStatedOnly' | 'minPay' | 'excludeWords', number>
+>;
 
 /** #890, #900: what the API read out of the words typed (apps/api/src/typed-wish.ts `Understood`). */
 export interface Understood {
@@ -59,6 +69,7 @@ export interface OpenJobs {
   /** Some of what JobDeputy holds couldn't be read: there may be more. */
   partial?: true;
   savedFilters?: SavedFilters;
+  leftOut?: LeftOut;
   /** Absent when the words are all searched as words. */
   understood?: Understood;
 }

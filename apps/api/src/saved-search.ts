@@ -5,7 +5,14 @@
  */
 
 import type { FilterPlace, FilterProfile, FilterRole } from '@jobdeputy/catalog/filter';
-import { type HttpResponse, type JobLevel, money, type SearchInput } from '@jobdeputy/shared';
+import {
+  companyNames,
+  type HttpResponse,
+  type JobLevel,
+  money,
+  POSTED_WITHIN,
+  type SearchInput,
+} from '@jobdeputy/shared';
 import { z } from 'zod';
 import { type CatalogSearch, countryOf, SEARCH_LEVELS } from './catalog-search.js';
 import { withoutLevelsOf } from './not-level.js';
@@ -20,6 +27,9 @@ export const SAVED_FILTERS = [
   'levels',
   'excludeWords',
   'sponsorsOnly',
+  'excludeCompanies',
+  'postedWithin',
+  'payStatedOnly',
 ] as const;
 type SavedFilter = (typeof SAVED_FILTERS)[number];
 
@@ -69,6 +79,21 @@ export const SAVED_SEARCH_INPUT = {
     .max(50)
     .optional()
     .describe('Words that leave a job out when its title has one.'),
+  excludeCompanies: companyNames
+    .optional()
+    .describe(
+      'Companies whose jobs are left out, by name; case, punctuation and endings such as "Inc" don’t matter. Used in place of the saved ones; an empty list leaves none out.',
+    ),
+  postedWithin: z
+    .enum(POSTED_WITHIN)
+    .optional()
+    .describe(
+      'Only jobs posted in the last day, three days, week or month (30 days). A job that states no date is kept, has no `postedAt`, and is listed after those that do.',
+    ),
+  payStatedOnly: z
+    .boolean()
+    .optional()
+    .describe('true: only jobs that state their pay, which most don’t. false: all of them.'),
   ignoreSaved: z
     .array(z.enum(['all', ...SAVED_FILTERS]))
     .max(SAVED_FILTERS.length + 1)
@@ -108,6 +133,9 @@ export interface SavedWants {
     | 'seniority'
     | 'excludeKeywords'
     | 'sponsorsOnly'
+    | 'excludeCompanies'
+    | 'postedWithin'
+    | 'payStatedOnly'
   >;
   roles: FilterRole[];
 }
@@ -130,6 +158,9 @@ export interface SavedFilters {
   levels?: JobLevel[];
   excludeWords?: string[];
   sponsorsOnly?: true;
+  excludeCompanies?: string[];
+  postedWithin?: SearchInput['postedWithin'];
+  payStatedOnly?: true;
 }
 
 /** The two reads of the profile API, as one; or the answer of the one that failed. */
@@ -181,6 +212,9 @@ export function searchWith(
     titles,
     minPay,
     excludeWords,
+    excludeCompanies,
+    postedWithin,
+    payStatedOnly,
     ignoreSaved = [],
     country,
     notLevelNamed = [],
@@ -214,6 +248,10 @@ export function searchWith(
   const workplace = from('workplace', call.remote)?.workplace ?? [];
   const employmentTypes = from('employmentTypes', undefined)?.employmentTypes ?? [];
   const sponsorsOnly = from('sponsorsOnly', call.sponsor)?.sponsorsOnly === true;
+  // #1036
+  const companies = from('excludeCompanies', excludeCompanies)?.excludeCompanies ?? [];
+  const within = from('postedWithin', postedWithin)?.postedWithin;
+  const payStated = from('payStatedOnly', payStatedOnly)?.payStatedOnly === true;
 
   const roles: FilterRole[] = titles
     ? titles.map((title, i) => ({
@@ -241,6 +279,11 @@ export function searchWith(
       ...(minSalary && minSalary.amount > 0 ? { minSalary } : {}),
       seniority,
       excludeKeywords: excludeWords ?? words?.excludeKeywords ?? [],
+      ...filled({
+        excludeCompanies: excludeCompanies ?? companies,
+        postedWithin: postedWithin ?? within,
+        payStatedOnly: payStatedOnly || payStated || undefined,
+      }),
     },
     skills: [],
   };
@@ -269,6 +312,9 @@ export function searchWith(
     levels: shared((role) => role.seniority.length > 0) ? seniority : [],
     excludeWords: words?.excludeKeywords ?? [],
     ...(sponsorsOnly ? { sponsorsOnly } : {}),
+    excludeCompanies: companies,
+    ...(within ? { postedWithin: within } : {}),
+    ...(payStated ? { payStatedOnly: true } : {}),
   });
 
   return {

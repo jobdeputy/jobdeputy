@@ -21,6 +21,7 @@
 
 import type { EmployerSponsor, TextSponsorship } from '@jobdeputy/shared';
 import { parseCsv } from './board-list.js';
+import { normalizeEmployer } from './employer-name.js';
 
 export type SponsorValue = 'sponsors' | 'wont_sponsor' | 'unknown';
 export type RegisterSource = EmployerSponsor['source'];
@@ -70,48 +71,6 @@ export interface SponsorMatch {
   how: 'exact' | 'alias' | 'prefix';
   fiscalYear?: number;
   asOf: string;
-}
-
-/**
- * Words dropped from a name's end, again and again ("Acme Holdings Co Ltd" keeps "holdings"):
- * legal forms, and the country a subsidiary names ("Spotify USA Inc", "Google (UK) Limited"),
- * which is the same employer to someone reading a job ad. Not "America": "Bank of America".
- */
-const LEGAL_SUFFIXES = new Set([
-  ...['inc', 'incorporated', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company'],
-  ...['plc', 'lp', 'llp', 'pllc', 'pc', 'gmbh', 'ag', 'sa', 'bv', 'nv', 'pty', 'lc', 'ltda'],
-  ...['us', 'usa', 'uk'],
-]);
-
-/**
- * A name as matching reads it: lower case, accents off, "&" as "and", punctuation as spaces,
- * legal suffixes off the end, a leading "the" off. Empty when nothing is left.
- */
-export function normalizeEmployer(name: string, keepThe = false): string {
-  const words = name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean);
-  // "L.L.C.", "S.A.": the letters of a suffix written apart, as single letters.
-  const spelledApart = (n: number) =>
-    words.length > n &&
-    words.slice(-n).every((word) => word.length === 1) &&
-    LEGAL_SUFFIXES.has(words.slice(-n).join(''));
-  while (words.length > 1) {
-    if (spelledApart(3)) words.splice(-3);
-    else if (spelledApart(2)) words.splice(-2);
-    else if (LEGAL_SUFFIXES.has(words.at(-1) as string)) words.pop();
-    // "Goldman Sachs & Co LLC": the "and" left before a dropped "Co".
-    else if (words.at(-1) === 'and' && words.length > 2) words.pop();
-    else break;
-  }
-  if (!keepThe && words[0] === 'the' && words.length > 1) words.shift();
-  return words.join(' ');
 }
 
 /** "Acme Ltd DBA Widgets": the legal name and the trading name, both indexed. */

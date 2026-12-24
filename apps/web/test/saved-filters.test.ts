@@ -50,6 +50,25 @@ describe('the saved filters a search used, in words (#875)', () => {
       'pay from 120,000 USD a year',
     ],
     ['sponsors only', { sponsorsOnly: true }, 'sponsors visas'],
+    ['one company left out (#1036)', { excludeCompanies: ['Contoso'] }, 'leaving out 1 company'],
+    ['companies left out', { excludeCompanies: ['Contoso', 'Litware'] }, 'leaving out 2 companies'],
+    ['no company left out', { excludeCompanies: [] }, undefined],
+    ['the last day', { postedWithin: 'day' }, 'posted in the last day'],
+    ['the last 3 days', { postedWithin: 'three_days' }, 'posted in the last 3 days'],
+    ['the last week', { postedWithin: 'week' }, 'posted in the last week'],
+    ['the last month', { postedWithin: 'month' }, 'posted in the last month'],
+    ['only stated pay', { payStatedOnly: true }, 'only jobs that state pay'],
+    [
+      'the three beside others',
+      {
+        workplace: ['remote'],
+        excludeCompanies: ['Contoso', 'Litware'],
+        postedWithin: 'week',
+        payStatedOnly: true,
+        excludeWords: ['crypto'],
+      },
+      'Remote, only jobs that state pay, posted in the last week, without “crypto”, leaving out 2 companies',
+    ],
     [
       'words left out',
       { excludeWords: ['crypto', 'sales', 'casino', 'night', 'intern'] },
@@ -65,9 +84,9 @@ describe('the saved filters a search used, in words (#875)', () => {
   });
 
   it('a field newer than this page changes nothing', () => {
-    const newer = { levels: ['senior'], postedWithin: 'week' };
+    const newer = { levels: ['senior'], newerField: 'week' };
     expect(savedFiltersText(newer)).toBe('senior');
-    expect(savedFiltersText({ postedWithin: 'week' } as SavedFilters)).toBeUndefined();
+    expect(savedFiltersText({ newerField: 'week' } as SavedFilters)).toBeUndefined();
   });
 });
 
