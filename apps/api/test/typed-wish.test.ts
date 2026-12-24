@@ -704,7 +704,6 @@ describe('a place first (#950)', () => {
     ['ny software engineer', 'software engineer', 'NY'],
     ['bay area senior software engineer', 'senior software engineer', 'Bay Area'],
     ['staff seattle software engineer', 'staff software engineer', 'Seattle'],
-    ['seattle tech jobs', 'tech jobs', 'Seattle'],
     ['ny or nj software engineer', 'software engineer', 'NY or NJ'],
     ['seattle/new york software engineer', 'software engineer', 'Seattle or New York'],
     ['software engineer seattle/new york', 'software engineer', 'Seattle or New York'],
@@ -752,6 +751,29 @@ describe('a place first (#950)', () => {
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
   });
+});
+
+describe('tech jobs are any jobs (#997)', () => {
+  it.each([
+    ['remote tech jobs', { remote: true }],
+    ['entry level tech jobs', { level: 'junior' }],
+    ['seattle tech jobs', { place: 'Seattle' }],
+    ['technology jobs in Austin', { place: 'Austin' }],
+  ])('"%s" names no work', (typed, read) => {
+    const { call, understood } = readWish(typed, ['US']);
+    expect(call.query).toBeUndefined();
+    expect(understood).toEqual(read);
+  });
+
+  it('reads "IT jobs" so in India alone', () => {
+    expect(readWish('remote it jobs', ['IN']).call.query).toBeUndefined();
+    expect(readWish('remote it jobs', ['US']).call.query).toBe('it jobs');
+  });
+
+  it.each(['remote tech sales jobs', 'remote tech lead', 'remote georgia tech jobs'])(
+    '"%s" keeps its work',
+    (typed) => expect(readWish(typed, ['US']).call.query).toMatch(/tech/i),
+  );
 });
 
 describe('a place alone (#952)', () => {
