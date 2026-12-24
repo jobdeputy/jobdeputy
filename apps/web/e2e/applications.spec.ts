@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
-import { showScreen, toApplicationsGroups } from './screens.ts';
+import { openTab, showScreen, toApplicationsGroups, toApplicationsNoteCard } from './screens.ts';
 
 test('Applications: cards in groups, a stage by keyboard, and Undo in view (#850)', async ({
   page,
@@ -92,14 +92,14 @@ test('Applications: Download my applications saves the list as a CSV (#1038)', a
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const rows = bytes.toString('utf8').slice(1).split('\r\n');
   expect(rows[0]).toBe(
-    'Company,Title,Place,Link,Stage,Date applied,Stage last changed,Follow-up date,Contact name,Contact email,Contact link',
+    'Company,Title,Place,Link,Stage,Date applied,Stage last changed,Follow-up date,Contact name,Contact email,Contact link,Your note',
   );
   // Three applications, newest first, and the end of the last line.
   expect(rows).toHaveLength(5);
   expect(rows[1]).toMatch(/^Acme,"Platform Engineer, Developer Experience",.*,Applied,2026-11-25,/);
   expect(rows[2]).toMatch(/^Acme,"Staff Software Engineer, Payments",.*,Rejected,2026-11-25,/);
   expect(rows[3]).toMatch(
-    /^Acme,Senior Backend Engineer,.*,Applied,2026-11-25,2026-11-25,2026-11-25,,,$/,
+    /^Acme,Senior Backend Engineer,.*,Applied,2026-11-25,2026-11-25,2026-11-25,,,,$/,
   );
   await expect(
     page.getByRole('status').filter({ hasText: 'Your download has started.' }),
@@ -164,4 +164,56 @@ test('Applications: on a phone, Undo is above the menu’s bar (#853)', async ({
     'aria-current',
     'page',
   );
+});
+
+test('Applications: a note is written, still there on coming back, changed and cleared by keyboard (#1021)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await showScreen(page, {
+    name: 'applications-note-by-hand',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsNoteCard,
+  });
+  const title = 'Senior Backend Engineer';
+  const card = page.getByRole('article', { name: title });
+  const pane = page.getByRole('region', { name: 'Your note' });
+  const box = pane.getByRole('textbox');
+  // One line of it on the card, cut at the card's edge.
+  await expect(card.getByText(/^Note: Robin says two more rounds/)).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await expectNoAccessibilityViolations(page);
+
+  // Another page, then Applications again. (The test build keeps its data in the page, so a reload
+  // starts afresh; the integration tests read a saved note back from the API.)
+  await openTab(page, 'Jobs for you');
+  await expect(card).toHaveCount(0);
+  await openTab(page, 'Applications');
+  await expect(card.getByText(/^Note: Robin says/)).toBeVisible();
+
+  await card.getByRole('button', { name: title, exact: true }).click();
+  await expect(pane.getByText(/Ask about on-call/)).toBeVisible();
+  await pane.getByRole('button', { name: /^Edit your note/ }).focus();
+  await page.keyboard.press('Enter');
+  // At its end, to go on writing.
+  await expect(box).toBeFocused();
+  await page.keyboard.type(' Send thanks.');
+  await expect(box).toHaveValue(/want someone to start\. Send thanks\.$/);
+  // The open job alone: the card behind it is dimmed.
+  await expectNoAccessibilityViolations(page, '[role="dialog"]');
+  await expectNoHorizontalScroll(page);
+  await pane.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(pane.getByText(/Send thanks\.$/)).toBeVisible();
+  await expect(pane.getByRole('button', { name: /^Edit your note/ })).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await box.fill('');
+  await pane.getByRole('button', { name: 'Save' }).click();
+  await expect(pane.getByText('No note yet.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(card.getByText('Note:')).toHaveCount(0);
 });

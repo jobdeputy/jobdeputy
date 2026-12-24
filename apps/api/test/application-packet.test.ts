@@ -218,6 +218,18 @@ describe('applicationPacket (#273)', () => {
     expect(PACKET_INSTRUCTIONS).toContain('call record_application with this jobId and packetId');
   });
 
+  it('never carries the person’s note on the job or their contact there (#555, #1021)', async () => {
+    const savedAt = AT.toISOString();
+    const noted = job({
+      note: { text: 'PRIVATE-NOTE', savedAt },
+      followUp: { contact: { name: 'Robin Recruiter' }, savedAt },
+    });
+    const { d } = deps({ jobs: { get: vi.fn(async () => noted) } });
+    const res = await applicationPacket('u1', JOB, d, 'req-1', agent, ALL);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toMatch(/PRIVATE-NOTE|"note"|Robin/);
+  });
+
   it('never carries the self-ID answers, nor stored fields', async () => {
     const { d } = deps({
       // Nothing here reads VOLUNTARY; an attribute the form doesn't name is never passed on.

@@ -17,6 +17,8 @@ import {
 } from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
+  type ApplicationNote,
+  applicationNoteBody,
   cooldownUntil,
   DEFAULT_APPLY_COMPANY_LIMIT,
   DEFAULT_APPLY_COOLDOWN_DAYS,
@@ -1255,6 +1257,7 @@ export function createFakeApi({
                     ? { appliedCoverLetterId: moved.appliedCoverLetterId }
                     : {}),
                   ...(moved.followUp ? { followUp: moved.followUp } : {}),
+                  ...(moved.note ? { note: moved.note } : {}),
                 }
               : { ...scored, status: 'new' };
           });
@@ -1945,7 +1948,7 @@ export function createFakeApi({
         myStages.set(sentOf, next);
         return myJobs().find((each) => each.jobId === sentOf) as T;
       }
-      // #555: when to follow up, and the contact, by the API's own rules.
+      // #555: when to follow up, and the contact (#1021: or the note), by the API's own rules.
       const followOf = /^\/me\/jobs\/([0-9a-f]{32})\/follow-up$/.exec(path)?.[1];
       if (followOf && method === 'PUT') {
         const was = myStages.get(followOf);
@@ -1953,20 +1956,33 @@ export function createFakeApi({
           throw new ApiError('not-found', { status: 404 });
         }
         if (!was) throw new ApiError('conflict', { status: 409, code: 'not-applied' });
+        // Each save has a time of its own, as two never share one on the API.
+        const savedNow = (last?: string) =>
+          new Date(Math.max(now(), last ? Date.parse(last) + 1 : 0)).toISOString();
+        // #1021: the note alone, on the same route.
+        if (Object.hasOwn(Object(body), 'note')) {
+          const written = applicationNoteBody.safeParse(body);
+          if (!written.success) throw new ApiError('invalid', { status: 400 });
+          if (written.data.savedAt !== (was.note?.savedAt ?? null)) {
+            throw new ApiError('conflict', { status: 409, code: 'note-changed' });
+          }
+          const { note: text } = written.data;
+          const note = { ...(text ? { text } : {}), savedAt: savedNow(was.note?.savedAt) };
+          myStages.set(followOf, { ...was, note });
+          return myJobs().find((each) => each.jobId === followOf) as T;
+        }
         const change = followUpBody.safeParse(body);
         if (!change.success) throw new ApiError('invalid', { status: 400 });
         const { on, contact, savedAt } = change.data;
         if (savedAt !== (was.followUp?.savedAt ?? null)) {
           throw new ApiError('conflict', { status: 409, code: 'follow-up-changed' });
         }
-        // Each save has a time of its own, as two never share one on the API.
-        const last = was.followUp ? Date.parse(was.followUp.savedAt) : 0;
         myStages.set(followOf, {
           ...was,
           followUp: {
             ...(on !== null ? { on } : {}),
             ...(contact && Object.keys(contact).length > 0 ? { contact } : {}),
-            savedAt: new Date(Math.max(now(), last + 1)).toISOString(),
+            savedAt: savedNow(was.followUp?.savedAt),
           },
         });
         return myJobs().find((each) => each.jobId === followOf) as T;
@@ -2018,6 +2034,7 @@ export function createFakeApi({
               ? { appliedCoverLetterId: used.appliedCoverLetterId }
               : {}),
             ...(was?.followUp ? { followUp: was.followUp } : {}),
+            ...(was?.note ? { note: was.note } : {}),
           });
         }
         return myJobs().find((each) => each.jobId === stageOf) as T;
@@ -2867,6 +2884,8 @@ interface FakeStage {
   appliedCoverLetterId?: string;
   /** #555: when to follow up, and the contact. */
   followUp?: FollowUp;
+  /** #1021: the person's note. */
+  note?: ApplicationNote;
 }
 
 interface FakeCrawl {

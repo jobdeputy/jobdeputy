@@ -93,3 +93,14 @@ describe('the site’s config: the in-app chat (#857)', () => {
     }
   });
 });
+
+describe('the site’s config: a note on each application (#1021)', () => {
+  it('is on only where the config says exactly so', async () => {
+    serving({ ...BASE, applicationNotes: true });
+    expect(await readConfig()).toEqual({ ...BASE, applicationNotes: true });
+    for (const applicationNotes of [undefined, null, false, 'true', 1, {}]) {
+      serving({ ...BASE, applicationNotes });
+      expect(await readConfig()).toEqual(BASE);
+    }
+  });
+});

@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationsPage, newestFollowUp } from '../src/components/jobs/applications-page.tsx';
+import { ApplicationsPage, newestOwn } from '../src/components/jobs/applications-page.tsx';
 import { webAddress } from '../src/components/jobs/follow-up-section.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { JobSummary, Matches } from '../src/lib/api/jobs.ts';
+import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
 
 const TITLE = 'Senior Backend Engineer';
 const DAY = 86_400_000;
@@ -32,7 +33,9 @@ async function open(days: number, stage?: string) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <ApplicationsPage />
+        <ApplicationNotesContext.Provider value={false}>
+          <ApplicationsPage />
+        </ApplicationNotesContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
@@ -270,7 +273,9 @@ describe('Follow-up and contact (#555)', () => {
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
         <ApiContext.Provider value={api}>
-          <ApplicationsPage pageSize={1} />
+          <ApplicationNotesContext.Provider value={false}>
+            <ApplicationsPage pageSize={1} />
+          </ApplicationNotesContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
@@ -338,9 +343,18 @@ describe('Follow-up and contact (#555)', () => {
   it('an older read never undoes a follow-up saved here; a newer one, or a new apply, wins', () => {
     const row = { jobId: 'j', appliedAt: 'A', followUp: { savedAt: '1' } } as JobSummary;
     const at = (savedAt: string, appliedAt = 'A') => ({ ...row, appliedAt, followUp: { savedAt } });
-    expect(newestFollowUp(row, at('2')).followUp).toEqual({ savedAt: '2' });
-    expect(newestFollowUp(at('3'), at('2')).followUp).toEqual({ savedAt: '3' });
-    expect(newestFollowUp(row, at('2', 'B'))).toBe(row);
-    expect(newestFollowUp(row, undefined)).toBe(row);
+    expect(newestOwn(row, at('2')).followUp).toEqual({ savedAt: '2' });
+    expect(newestOwn(at('3'), at('2')).followUp).toEqual({ savedAt: '3' });
+    expect(newestOwn(row, at('2', 'B'))).toBe(row);
+    expect(newestOwn(row, undefined)).toBe(row);
+    // #1021: the note by its own time, whatever the follow-up's: a cleared one too.
+    const noted = { ...row, note: { text: 'Old', savedAt: '1' } } as JobSummary;
+    const cleared = { ...noted, note: { savedAt: '2' } } as JobSummary;
+    expect(newestOwn(noted, cleared)).toEqual({ ...row, note: { savedAt: '2' } });
+    expect(newestOwn(cleared, noted)).toBe(cleared);
+    expect(newestOwn(noted, { ...at('2'), note: { savedAt: '0' } })).toEqual({
+      ...noted,
+      followUp: { savedAt: '2' },
+    });
   });
 });

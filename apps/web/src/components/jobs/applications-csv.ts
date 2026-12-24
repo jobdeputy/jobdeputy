@@ -28,14 +28,21 @@ const COLUMNS: [string, (job: JobSummary, timeZone?: string) => string | undefin
   [text.columns.contactLink, (job) => job.followUp?.contact?.link],
 ];
 
+/** #1021: last, where applications have notes. */
+const NOTE: (typeof COLUMNS)[number] = [text.columns.note, (job) => job.note?.text];
+
 /**
  * #1038: applications as a CSV file, one a row, in the order given. `timeZone` is an IANA name;
  * undefined: the device's own, as the page shows its days.
  */
-export function applicationsCsv(jobs: readonly JobSummary[], timeZone?: string): string {
+export function applicationsCsv(
+  jobs: readonly JobSummary[],
+  { timeZone, notes = false }: { timeZone?: string; notes?: boolean } = {},
+): string {
+  const columns = notes ? [...COLUMNS, NOTE] : COLUMNS;
   return toCsv([
-    COLUMNS.map(([heading]) => heading),
-    ...jobs.map((job) => COLUMNS.map(([, value]) => value(job, timeZone) ?? '')),
+    columns.map(([heading]) => heading),
+    ...jobs.map((job) => columns.map(([, value]) => value(job, timeZone) ?? '')),
   ]);
 }
 

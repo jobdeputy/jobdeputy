@@ -4,6 +4,7 @@ import { App } from '../src/App.tsx';
 import type { ApiClient } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
+import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
 import { ChatContext, type ReadChat } from '../src/lib/chat/service.ts';
@@ -27,11 +28,14 @@ export async function renderApp(
     waitForPage = true,
     extension = null,
     chat = async () => null,
+    notes = false,
   }: {
     waitForPage?: boolean;
     extension?: ExtensionLink | null;
     /** #857: the in-app chat; none unless a test gives one, as in prod. */
     chat?: ReadChat;
+    /** #1021: a note on each application; none unless a test says so, as in prod. */
+    notes?: boolean;
   } = {},
 ) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -40,9 +44,11 @@ export async function renderApp(
       <AuthContext.Provider value={auth}>
         <ApiContext.Provider value={api}>
           <ChatContext.Provider value={chat}>
-            <ExtensionContext.Provider value={extension}>
-              <App />
-            </ExtensionContext.Provider>
+            <ApplicationNotesContext.Provider value={notes}>
+              <ExtensionContext.Provider value={extension}>
+                <App />
+              </ExtensionContext.Provider>
+            </ApplicationNotesContext.Provider>
           </ChatContext.Provider>
         </ApiContext.Provider>
       </AuthContext.Provider>

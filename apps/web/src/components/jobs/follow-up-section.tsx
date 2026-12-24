@@ -8,10 +8,11 @@ import {
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { dayWords } from '@/components/jobs/job-text.ts';
+import { type OwnSectionProps, useOwnSave } from '@/components/jobs/own-save.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { ApiError, useApi } from '@/lib/api/index.ts';
-import { companyName, type JobSummary, saveFollowUp } from '@/lib/api/jobs.ts';
+import { useApi } from '@/lib/api/index.ts';
+import { type JobSummary, saveFollowUp } from '@/lib/api/jobs.ts';
 
 const text = copy.applicationsPage.list.followUp;
 
@@ -38,44 +39,17 @@ export function followUpDue(job: JobSummary): boolean {
  * there, both theirs to edit. I followed up sets the next reminder.
  */
 export function FollowUpSection({
-  job,
   arrive = false,
-  isOpen,
-  onSaving,
-  onSaved,
-  onStale,
-}: {
-  job: JobSummary;
+  ...props
+}: OwnSectionProps & {
   /** #850: the job was opened for its follow-up (its card's next thing): it is shown, focused. */
   arrive?: boolean;
-  /** Whether the job is still the one open, once a save has answered. */
-  isOpen: () => boolean;
-  /** A save starts, or has answered: its job stays open meanwhile. */
-  onSaving: (saving: boolean) => void;
-  onSaved: (job: JobSummary) => void;
-  /** It may not be as shown; `words`, when it left Applications, to say on the page. */
-  onStale: (words?: string) => void;
 }) {
+  const { job } = props;
   const api = useApi();
   const heading = useId();
-  const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [said, setSaid] = useState('');
-  const edit = useRef<HTMLButtonElement>(null);
-  // The same job left and opened again is another section: this one can say nothing.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  // The button pressed goes with its form (or its reminder): Edit takes the focus.
-  const [toEdit, setToEdit] = useState(0);
-  useEffect(() => {
-    if (toEdit > 0) edit.current?.focus();
-  }, [toEdit]);
+  const own = useOwnSave(props, text.lost);
+  const { named, edit, editing, pending, error, said } = own;
 
   const title = useRef<HTMLHeadingElement>(null);
   // As it opens only, and after the pane has focused its own title.
@@ -89,42 +63,12 @@ export function FollowUpSection({
     return () => window.clearTimeout(later);
   }, [arrives]);
 
-  const named = { title: job.title, company: companyName(job) };
   const waiting = job.status === 'applied';
   const day = followUpDay(job);
   const contact = job.followUp?.contact;
 
-  async function save(change: Parameters<typeof saveFollowUp>[2], words: string) {
-    if (pending) return;
-    setPending(true);
-    onSaving(true);
-    setError(null);
-    setSaid('');
-    try {
-      onSaved(await saveFollowUp(api, job.jobId, change));
-      setSaid(words);
-      setEditing(false);
-      setToEdit((was) => was + 1);
-    } catch (failure) {
-      const kind = failure instanceof ApiError ? failure.kind : undefined;
-      const code = failure instanceof ApiError ? failure.code : undefined;
-      if (kind === 'not-found') onStale(fill(text.missing, named));
-      else if (code === 'not-applied') onStale(fill(text.undone, named));
-      // Left with the browser's Back meanwhile: nothing here to say it on, so the page says it.
-      else if (!mounted.current || !isOpen()) onStale(fill(text.lost, named));
-      else if (code === 'try-again') setError(text.busy);
-      else if (kind === 'conflict' || kind === 'unsure' || kind === 'server') {
-        onStale();
-        const words = editing ? text.form : text.pane;
-        setError(kind === 'conflict' ? words.changed : words.unsure);
-        // I followed up may go, once read again.
-        if (!editing) setToEdit((was) => was + 1);
-      } else setError(text.failed);
-    } finally {
-      setPending(false);
-      onSaving(false);
-    }
-  }
+  const save = (change: Parameters<typeof saveFollowUp>[2], words: string) =>
+    own.save(() => saveFollowUp(api, job.jobId, change), words);
 
   function followedUp() {
     const next = dayIn(Date.now(), HERE, FOLLOW_UP_DAYS);
@@ -151,12 +95,7 @@ export function FollowUpSection({
           job={job}
           pending={pending}
           onSave={(change) => void save(change, text.saved)}
-          onCancel={() => {
-            if (pending) return;
-            setError(null);
-            setEditing(false);
-            setToEdit((was) => was + 1);
-          }}
+          onCancel={own.cancel}
         />
       ) : (
         <>
@@ -207,12 +146,7 @@ export function FollowUpSection({
               variant="outline"
               aria-label={fill(text.editFor, named)}
               aria-disabled={pending}
-              onClick={() => {
-                if (pending) return;
-                setError(null);
-                setSaid('');
-                setEditing(true);
-              }}
+              onClick={own.open}
             >
               {text.edit}
             </Button>

@@ -358,6 +358,17 @@ describe('tailored résumés (deployed)', () => {
     const overwrite = await callApi(api, 'PUT', `me/jobs/${jobId}/follow-up`, token, followUp);
     expect(overwrite.status).toBe(409);
     expect(overwrite.body.code).toBe('follow-up-changed');
+    // #1021: a note, on the same route and apart from the follow-up; undone, it goes with it.
+    const written = { note: 'Ask about the team', savedAt: null };
+    const noted = await callApi(api, 'PUT', `me/jobs/${jobId}/follow-up`, token, written);
+    ok(noted, 200);
+    expect(noted.body).toMatchObject({
+      note: { text: written.note },
+      followUp: { on: followUp.on },
+    });
+    const readBack = await callApi(api, 'GET', `me/jobs/${jobId}`, token);
+    ok(readBack, 200);
+    expect(readBack.body.note).toEqual(noted.body.note);
     const undone = await callApi(api, 'PUT', `me/jobs/${jobId}/stage`, token, {
       stage: 'new',
       from: 'applied',
@@ -366,6 +377,7 @@ describe('tailored résumés (deployed)', () => {
     expect(undone.body).not.toHaveProperty('appliedResumeId');
     expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
     expect(undone.body).not.toHaveProperty('followUp');
+    expect(undone.body).not.toHaveProperty('note');
 
     // #124: the user's own edit of the ready version: a new version, scored and rendered by the
     // worker with no model call (the AI usage doesn't move), its files from the edited text.

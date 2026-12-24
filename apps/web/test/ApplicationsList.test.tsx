@@ -7,6 +7,7 @@ import { ApiError, type ApiMethod } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
+import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
 import { readOut } from './facts-read.ts';
 
 /** A link pressed here never navigates (happy-dom would open the employer's real page). */
@@ -68,7 +69,9 @@ function renderPage(api: FakeApi, pageSize?: number) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <ApplicationsPage pageSize={pageSize} />
+        <ApplicationNotesContext.Provider value={false}>
+          <ApplicationsPage pageSize={pageSize} />
+        </ApplicationNotesContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
@@ -518,7 +521,9 @@ describe('Applications (#52 PR D)', () => {
     render(
       <QueryClientProvider client={queries}>
         <ApiContext.Provider value={api}>
-          <ApplicationsPage />
+          <ApplicationNotesContext.Provider value={false}>
+            <ApplicationsPage />
+          </ApplicationNotesContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
@@ -938,7 +943,9 @@ describe('a card opens its job (#121 slice 7)', () => {
     render(
       <QueryClientProvider client={queries}>
         <ApiContext.Provider value={api}>
-          <ApplicationsPage />
+          <ApplicationNotesContext.Provider value={false}>
+            <ApplicationsPage />
+          </ApplicationNotesContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
