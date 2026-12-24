@@ -643,9 +643,12 @@ const TIER = (() => {
 /** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
 const TIERED_WORK =
   /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations (?:cent(?:er|re)|analyst|engineer|technician|specialist)s?)\b/i;
-/** A job by its noun: "software engineer L2, customer support" has the grade of the engineer. */
-const JOB_NOUN =
-  /\b(?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
+/**
+ * A job by its field and noun: "software engineer L2, customer support" has the engineer's grade.
+ * "SOC - L1 analyst" names no other field.
+ */
+const NAMED_JOB =
+  /(?<!\w)(?!(?:senior|sr|junior|jr|lead|staff|principal)\b)[a-z][\w+#.]* (?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
 /** Beside `NO_FIELD` and `LINKS`, words before "support" that name no field: "2nd shift support". */
 const NO_SUPPORT_FIELD = new Set(
   [
@@ -718,7 +721,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .some(
       (part) =>
         part.includes('\n') &&
-        JOB_NOUN.test(part) &&
+        NAMED_JOB.test(part) &&
         !/\b(?:support|(?:help|service)?desk|noc|soc|operations)\b/i.test(part),
     );
   if (isGrade) return undefined;
