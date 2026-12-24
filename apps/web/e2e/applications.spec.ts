@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
 import { showScreen, toApplicationsGroups } from './screens.ts';
@@ -64,6 +65,48 @@ test('Applications: cards in groups, a stage by keyboard, and Undo in view (#850
   const step = await button('Interviewing').boundingBox();
   const bar = await undo.boundingBox();
   expect((step?.y ?? 0) + (step?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
+});
+
+// Under the site's Content-Security-Policy, as every test here is (showScreen checks it).
+test('Applications: Download my applications saves the list as a CSV (#1038)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await showScreen(page, {
+    name: 'applications-download',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsGroups,
+  });
+  const button = page.getByRole('button', { name: 'Download my applications' });
+  await button.focus();
+  const saving = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  const download = await saving;
+  expect(download.suggestedFilename()).toBe('jobdeputy-applications-2026-11-25.csv');
+  const file = testInfo.outputPath('applications.csv');
+  await download.saveAs(file);
+  const bytes = await readFile(file);
+  // The BOM, so Excel reads it as UTF-8.
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const rows = bytes.toString('utf8').slice(1).split('\r\n');
+  expect(rows[0]).toBe(
+    'Company,Title,Place,Link,Stage,Date applied,Stage last changed,Follow-up date,Contact name,Contact email,Contact link',
+  );
+  // Three applications, newest first, and the end of the last line.
+  expect(rows).toHaveLength(5);
+  expect(rows[1]).toMatch(/^Acme,"Platform Engineer, Developer Experience",.*,Applied,2026-11-25,/);
+  expect(rows[2]).toMatch(/^Acme,"Staff Software Engineer, Payments",.*,Rejected,2026-11-25,/);
+  expect(rows[3]).toMatch(
+    /^Acme,Senior Backend Engineer,.*,Applied,2026-11-25,2026-11-25,2026-11-25,,,$/,
+  );
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your download has started.' }),
+  ).toBeAttached();
+  await expect(button).toBeFocused();
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
 });
 
 // #853: the menu's bar is at a phone's foot too, and would cover it.

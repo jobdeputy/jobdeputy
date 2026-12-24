@@ -2,6 +2,7 @@ import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApplicationCard } from '@/components/jobs/application-card.tsx';
 import { APPLICATION_GROUPS, groupOf } from '@/components/jobs/application-next.ts';
+import { applicationsCsv, applicationsFileName } from '@/components/jobs/applications-csv.ts';
 import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
 import { FollowUpSection } from '@/components/jobs/follow-up-section.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
@@ -37,6 +38,7 @@ import {
   useJob,
 } from '@/lib/api/jobs.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
+import { saveBlob } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
 
 const page = copy.applicationsPage;
@@ -353,6 +355,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       .invalidateQueries(again, { cancelRefetch: false })
       .then(() => queries.refetchQueries(again, { cancelRefetch: false }));
   }
+  /** #1038: the list as shown, as a file made here: nothing is read or sent for it. */
+  function downloadList(jobs: JobSummary[]) {
+    const file = new Blob([applicationsCsv(jobs)], { type: 'text/csv;charset=utf-8' });
+    saveBlob(file, applicationsFileName(Date.now()));
+    say(text.download.started);
+  }
   function card(job: JobSummary) {
     return (
       <ApplicationCard
@@ -418,14 +426,35 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
             : event.target;
       }}
     >
-      <h2
-        id="applications-list-title"
-        ref={heading}
-        tabIndex={-1}
-        className={cn(SECTION_TITLE_CLASS, 'outline-none')}
-      >
-        {text.title}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h2
+          id="applications-list-title"
+          ref={heading}
+          tabIndex={-1}
+          className={cn(SECTION_TITLE_CLASS, 'outline-none')}
+        >
+          {text.title}
+        </h2>
+        {/* #1038: not with no applications; and not until all are here, or the file would miss some. */}
+        {rows && rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button
+              variant="outline"
+              className="min-h-11"
+              aria-disabled={apps.hasNextPage}
+              aria-describedby={apps.hasNextPage ? 'applications-download-wait' : undefined}
+              onClick={() => downloadList(rows)}
+            >
+              {text.download.button}
+            </Button>
+            {apps.hasNextPage && (
+              <p id="applications-download-wait" className="m-0 text-sm text-muted-foreground">
+                {text.download.waiting}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
       {/* #121: a link to a job whose own read failed (not "gone"): said, the address kept. */}
       {linkFailed && (
         <LoadFailed

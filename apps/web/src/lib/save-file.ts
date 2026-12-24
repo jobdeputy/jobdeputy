@@ -14,3 +14,13 @@ export function saveFile(url: string, fileName: string): void {
   link.click();
   link.remove();
 }
+
+/** Long enough for a phone that asks before it downloads. */
+const KEEP_BLOB_MS = 60_000;
+
+/** Saves a file made here in the browser as `fileName`; it is never sent anywhere. */
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  saveFile(url, fileName);
+  window.setTimeout(() => URL.revokeObjectURL(url), KEEP_BLOB_MS);
+}

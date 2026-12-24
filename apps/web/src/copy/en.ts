@@ -2556,6 +2556,29 @@ export const en = {
       /** #869: past the first 50, while the rest are read by themselves. */
       loadingRest: 'Loading the rest…',
       restFailed: 'The rest of your applications didn’t load.',
+      /** #1038: the list as a spreadsheet file (CSV), made in the browser. */
+      download: {
+        button: 'Download my applications',
+        /** Older ones aren’t loaded yet, or didn’t load: a file now would miss them. */
+        waiting: 'You can download once the rest have loaded.',
+        /** Read out as the file starts to download. */
+        started: 'Your download has started.',
+        fileName: 'jobdeputy-applications-{date}.csv',
+        /** The file’s first row. */
+        columns: {
+          company: 'Company',
+          title: 'Title',
+          place: 'Place',
+          link: 'Link',
+          stage: 'Stage',
+          applied: 'Date applied',
+          changed: 'Stage last changed',
+          followUp: 'Follow-up date',
+          contactName: 'Contact name',
+          contactEmail: 'Contact email',
+          contactLink: 'Contact link',
+        },
+      },
       /** #850: on a card, before the day it was applied to. */
       applied: 'Applied',
       /** #850: the groups, each with its count ("3+" while older applications aren’t loaded). */

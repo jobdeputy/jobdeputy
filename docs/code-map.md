@@ -49,6 +49,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `lib/cover-letter-draft.ts` | #773: `draftLetter`, the free cover letter with no AI: role and company from the post, the post's skills matched to the résumé and backed by its own lines, a highlighted blank for what it doesn't show; with no résumé (#602), written from the post alone with a blank per skill |
 | `lib/resume-template.ts` | #602: `templateBlocks`, a résumé's text read into its parts (name, contact, sections, roles, bullets), and `orderSections`, put in a design's order; adds nothing |
 | `lib/document-docx.ts` | #602, #773: the Word files of a résumé or letter in one of the six designs, made in the browser (`docx`), and `downloadDocx` |
+| `lib/csv.ts`, `components/jobs/applications-csv.ts` | #1038: Download my applications: `toCsv` (RFC 4180, a BOM, and no cell a spreadsheet would run as a formula), and `applicationsCsv` and `applicationsFileName` (the columns and the file's name), saved with `lib/save-file.ts` `saveBlob`: made in the browser, never sent |
 | `lib/template-scores.ts`, `lib/templates-hash.ts` | #602: each template's ATS score, read from `public/templates/manifest.json`; the hash of the templates' definitions and samples that keeps the stored files current |
 | `lib/file-name.ts` | #602: `fileName`, a download's name from the person's name |
 | `lib/tool-hand-over.ts` | #602: what a free tool keeps for a sign-up (in `sessionStorage`, 30 minutes at most, deleted once read), and `clearHandOvers` for Clear my data |
