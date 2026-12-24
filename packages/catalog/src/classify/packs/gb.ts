@@ -5,6 +5,7 @@
  * districts, which are kept as parts of London. A place's region is its nation.
  */
 import type { CountryPack, PackArea } from './country.js';
+import { PAY_NOTES } from './pay-notes.js';
 
 const ENGLAND = 'England';
 
@@ -231,6 +232,5 @@ export const gbPack: CountryPack = {
     onsite: ['office-based', 'field-based'],
   },
   timeZone: 'Europe/London',
-  legalNote:
-    'Pay is shown as the employer posted it, in pounds before tax, and is not checked or converted. A day rate is for a contract, not a salary.',
+  legalNote: PAY_NOTES.GB,
 };

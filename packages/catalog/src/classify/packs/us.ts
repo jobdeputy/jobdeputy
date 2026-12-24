@@ -5,6 +5,7 @@
  * ("Mountain View", "Redmond"), and the metro areas postings use.
  */
 import type { CountryPack, PackRegion } from './country.js';
+import { PAY_NOTES } from './pay-notes.js';
 
 const STATES: readonly PackRegion[] = [
   ['AL', 'Alabama'],
@@ -371,6 +372,5 @@ export const usPack: CountryPack = {
     onsite: ['in person', 'in-person'],
   },
   timeZone: 'America/New_York',
-  legalNote:
-    'Pay is shown as the employer posted it, in US dollars, and is not checked or converted. Several states and cities require a pay range in a job posting; whether a posting meets them is for the employer.',
+  legalNote: PAY_NOTES.US,
 };

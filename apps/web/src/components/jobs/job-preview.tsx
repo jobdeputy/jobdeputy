@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FitBox } from '@/components/jobs/fit-box.tsx';
-import { dayHere, postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { JobFacts, JobSkills } from '@/components/jobs/job-facts.tsx';
+import { dayHere, postedAgo, whereText } from '@/components/jobs/job-text.ts';
 import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
@@ -55,8 +56,11 @@ export function JobPreview({
   footer?: ReactNode;
 }) {
   // `summary` is the job as the list has it now (read again when a crawl's work ends); the job read
-  // here only adds the posting's text, and only when the board shared one (the list says so).
-  const job = useJob(summary.hasDescription === false ? null : summary.jobId);
+  // here adds the posting's text, when the board shared one (the list says so), and #1020 what the
+  // catalog knows of a job it gave (its level, its skills).
+  const job = useJob(
+    summary.hasDescription === false && summary.origin !== 'catalog' ? null : summary.jobId,
+  );
   const title = useRef<HTMLHeadingElement>(null);
   const heads = { about: useId(), posting: useId() };
   // Mounted afresh for each job (the list keys it by its ID).
@@ -64,7 +68,8 @@ export function JobPreview({
     title.current?.focus();
   }, []);
   const stage = summary.status && summary.status !== 'new' ? summary.status : undefined;
-  const where = whereText(summary);
+  // On-site, hybrid or remote is among the facts under this line (JobFacts).
+  const where = whereText({ locations: summary.locations });
   return (
     <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
       {/* #121: what the job is and how to apply, first. Not pinned as the sheet scrolls: with
@@ -88,6 +93,7 @@ export function JobPreview({
             <p className="m-0 text-sm text-muted-foreground">
               {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
             </p>
+            <JobFacts job={job.data ?? summary} />
           </div>
           {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
           <Button variant="outline" onClick={onClose}>
@@ -125,6 +131,7 @@ export function JobPreview({
           <h3 id={heads.about} className="m-0 text-base font-[700]">
             {text.aboutTitle}
           </h3>
+          <JobSkills skills={job.data?.skills} />
           <section aria-labelledby={heads.posting} className="grid gap-3">
             <h4 id={heads.posting} className="m-0 text-sm font-[700]">
               {text.postingTitle}
@@ -311,8 +318,8 @@ function Posting({ job }: { job: Job }) {
   );
 }
 
-/** "Posted Nov 3, 2026", when the board said. */
+/** "Posted 3 hours ago", or "Posted Nov 3, 2026" after a week, when the board said. */
 function postedText(job: Pick<JobSummary, 'postedAt'>): string | null {
-  const day = postedDay(job);
+  const day = postedAgo(job);
   return day && fill(text.posted, { date: day });
 }

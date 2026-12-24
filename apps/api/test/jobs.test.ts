@@ -377,7 +377,7 @@ describe('a brought job’s catalog match (#385)', () => {
     expect(d.catalogJob).toHaveBeenCalledWith('greenhouse:acme', '11');
   });
 
-  it('says a match is gone, and reads nothing for a job a search found', async () => {
+  it('says a match is gone; a job a search found has none', async () => {
     const gone: JobsDeps = {
       ...deps({ get: vi.fn(async () => job({ origin: 'agent', catalogRef: REF })) }),
       ...ON,
@@ -420,7 +420,77 @@ describe('a brought job’s catalog match (#385)', () => {
       catalogJob: vi.fn(async () => undefined),
     };
     expect(body(await get(found)).catalogMatch).toBeUndefined();
-    expect(found.catalogJob).not.toHaveBeenCalled();
+  });
+
+  describe('a found job’s facts, read as it opens (#1020)', () => {
+    const POSTING = {
+      title: 'Backend Engineer',
+      level: 'senior',
+      employmentType: 'contract',
+      workplace: 'remote',
+      salary: { min: 2_500_000, max: 3_500_000, currency: 'INR', period: 'year', basis: 'ctc' },
+      facets: { skills: ['Java', 'AWS'] },
+    };
+    const facts = (own: Partial<Job> = {}, over: Partial<JobsDeps> = {}): JobsDeps => ({
+      ...deps({ get: vi.fn(async () => job({ origin: 'catalog', catalogRef: REF, ...own })) }),
+      ...ON,
+      catalogJob: vi.fn(async () => POSTING) as unknown as NonNullable<JobsDeps['catalogJob']>,
+      ...over,
+    });
+    it('adds its level and skills, and what the feed left out', async () => {
+      expect(body(await get(facts()))).toMatchObject({
+        level: 'senior',
+        skills: ['Java', 'AWS'],
+        salary: POSTING.salary,
+        employmentType: 'contract',
+        workplace: 'remote',
+      });
+    });
+
+    it('never replaces what the job itself says', async () => {
+      const own = {
+        salary: { min: 100_000, currency: 'USD', period: 'year' },
+        employmentType: 'full_time',
+        workplace: 'hybrid',
+      };
+      expect(body(await get(facts(own)))).toMatchObject(own);
+    });
+
+    it('answers without them when the catalog can’t say, or gives nothing out', async () => {
+      const silent: Partial<JobsDeps>[] = [
+        { catalogJob: vi.fn(async () => undefined) },
+        {
+          catalogJob: vi.fn(async () => {
+            throw new Error('throttled');
+          }),
+        },
+        { catalogSwitches: vi.fn(async () => ({ ...SWITCHES, answers: false })) },
+        { catalogBoardStatus: vi.fn(async () => ({ status: 'opted_out', adapter: 'greenhouse' })) },
+      ];
+      for (const over of silent) {
+        const d = facts({}, over);
+        const res = await get(d);
+        expect(res.statusCode).toBe(200);
+        for (const fact of ['level', 'skills', 'salary', 'catalogMatch']) {
+          expect(body(res)).not.toHaveProperty(fact);
+        }
+        // Only a brought job's match is ever taken off it.
+        expect(d.repo.dropMatchedApply).not.toHaveBeenCalled();
+      }
+    });
+
+    it('never takes them from a brought job’s match, which may be wrong', async () => {
+      const res = body(await get(facts({ origin: 'pasted' })));
+      expect(res.catalogMatch).toEqual({ title: 'Backend Engineer' });
+      expect(res).not.toHaveProperty('level');
+      expect(res).not.toHaveProperty('salary');
+    });
+
+    it('reads no catalog job for a list', async () => {
+      const d = facts();
+      await route(event('GET /me/matches'), d);
+      expect(d.catalogJob).not.toHaveBeenCalled();
+    });
   });
 
   it('shows nothing of the match while the catalog does not answer people', async () => {

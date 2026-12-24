@@ -6,6 +6,7 @@
  * parks postings name as the place ("Whitefield", "Hinjewadi", "Gachibowli").
  */
 import type { CountryPack, PackArea } from './country.js';
+import { PAY_NOTES } from './pay-notes.js';
 
 const STATES: readonly (readonly [string, ...string[]])[] = [
   ['Andhra Pradesh'],
@@ -233,6 +234,5 @@ export const inPack: CountryPack = {
     onsite: ['WFO', 'work from office'],
   },
   timeZone: 'Asia/Kolkata',
-  legalNote:
-    'Pay is shown as the employer posted it, in rupees, and is not checked or converted. A figure given as CTC or LPA is the cost to the company for a year, which is more than the take-home pay.',
+  legalNote: PAY_NOTES.IN,
 };
