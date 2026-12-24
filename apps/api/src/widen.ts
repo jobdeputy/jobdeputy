@@ -630,10 +630,12 @@ const TIER = (() => {
   // "LI" is Long Island.
   const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))`;
   const end =
-    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|shifts?)\\b)';
+    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
+  // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
+  const count = '(?![ -]?(?:weeks?|days?|hours?|hrs?|shifts?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
-  const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]|i{2,3})${end}){0,3}`;
+  const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]${count}|i{2,3})${end}){0,3}`;
   const lines = `${nth}(?:(?:${named})?${and}${nth}){0,2}${named}`;
   return new RegExp(`(?<!\\w)(?:${grades}|${lines})(?!\\w)`, 'gi');
 })();
@@ -645,7 +647,7 @@ const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
-  /^(?:(?:i'?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
+  /^(?:(?:i['’]?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
 /** Two jobs, which `eitherJob` reads. */
 const TWO_JOBS = /(?:^| )or |\b(?:support|desk|noc|analyst)s? and (?!\d)|[a-z]\/(?!sci\b)[a-z]/i;
 
@@ -659,18 +661,21 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .split(/\s+/)
     .join(' ')
     .trim();
+  if (line.search(TIER) < 0 || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const job = line
     .replace(TIER, ' ')
     .split(/\s+/)
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
-    .replace(/^[-–/&+:, ]{1,9}|[-–/&+:, ]{1,9}$/g, '')
+    .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
     .trim();
-  if (job === line || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   // Of the work alone, as `withoutSkills`: a place may have its own "or".
   const work = (readWish(job, home).call.query ?? '')
     .replace(OPENING, '')
-    .replace(/^(?:senior|junior|lead|mid[ -]level|entry[ -]level) /i, '')
+    .replace(
+      /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level) /i,
+      '',
+    )
     .replace(/ (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   if (/^soc$/i.test(work)) return job.replace(/\bsoc\b/i, 'SOC analyst');
