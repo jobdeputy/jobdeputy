@@ -461,6 +461,9 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
     ['security engineer', 'security analyst'],
   ],
   [/^networking$/, ['network engineer']],
+  // #1012: "mean" alone is a plain word.
+  [/^mern(?: stack)?(?: (?:developers?|engineers?))?$/, ['mern', 'full stack developer']],
+  [/^(?:mevn(?: stack)?|mean stack)(?: (?:developers?|engineers?))?$/, ['full stack developer']],
   [/^(?:qa|quality assurance|software testing)$/, ['qa engineer']],
   [/^(?:ui|ux|ui ?ux|ux ?ui)$/, ['ux designer']],
   [/^mobile$/, ['mobile developer']],
