@@ -3,6 +3,17 @@ import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END, isFullJob, placeLast, readWish } from './typed-wish.js';
 
+/**
+ * #986: "paid", "paid or unpaid" and a student's visa before an internship: no title says them.
+ * "Paid search" and "CPT coding" are the work itself, and "unpaid" alone is not left out.
+ */
+const PAID = 'paid(?! (?:search|social|media|ads?|advertising|acquisition)\\b)';
+const VISA_OF_STUDENTS =
+  '(?:f-?1|cpt|opt)\\b(?! (?:cod(?:ing|ers?)|billing|medical)\\b)(?: students?\\b)?(?: visas?\\b)?(?! sponsor)';
+const UNSAID_OF_INTERNSHIPS = new RegExp(
+  `,? ?\\b(?:unpaid(?: or | ?/ ?)${PAID}|${PAID}(?:(?: or | ?/ ?)unpaid)?|${VISA_OF_STUDENTS}(?:(?: or | and | ?/ ?)${VISA_OF_STUDENTS})?)(?= (?:[\\w-]{1,20} ){0,4}intern(?:s|ships?)?\\b)`,
+  'gi',
+);
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -24,6 +35,7 @@ const UNLISTED = [
   /,? ?\b(?:(?:with|no|without) )?(?:an? )?(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)(?:(?: or (?:an? )?| ?\/ ?| and )(?:masters?|master['’]s|bachelors?|bachelor['’]s|college|university|graduate|associates?|associate['’]s)){0,2} degree\b(?: (?:required|needed|preferred)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:security )?clearance\b(?: (?:required|needed)\b)?/gi,
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
+  UNSAID_OF_INTERNSHIPS,
 ];
 /** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
 const POSTED =
@@ -382,7 +394,9 @@ export function widened(query: string, home: readonly string[] = []): string | u
     const { country, query } = readWish(`jobs ${line}`, home).call;
     if (country && !query) line = `jobs ${line}`;
   }
-  if (line === typed || !/\p{L}/u.test(line)) return undefined;
+  // #986: "university graduate 2027": the level goes back beside the year.
+  const isYear = isNew && /^20[2-4]\d$/.test(line);
+  if (line === typed || !(isYear || /\p{L}/u.test(line))) return undefined;
   // A bare amount says no pay in India: thousands or lakhs.
   const isPaid = isSixFigures && (readWish(line, home).call.country ?? home[0]) !== 'IN';
   // At the end: "looking for a …" is read only at the start.

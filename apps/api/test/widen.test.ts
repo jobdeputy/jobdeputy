@@ -182,6 +182,41 @@ describe('widened (#925)', () => {
   });
 });
 
+describe('an internship by what no title says (#986)', () => {
+  it.each([
+    ['paid internship', 'internship'],
+    ['paid internships 2027', 'internships 2027'],
+    ['paid summer software engineer internship', 'summer software engineer internship'],
+    ['cpt internship', 'internship'],
+    ['F-1 internship', 'internship'],
+    ['f1 data science intern in Seattle', 'data science intern in Seattle'],
+    ['paid summer marketing internship', 'summer marketing internship'],
+    ['paid marketing internship', 'marketing internship'],
+    ['F-1 marketing internship', 'marketing internship'],
+    ['cpt social media internship', 'social media internship'],
+    ['paid or unpaid internship', 'internship'],
+    ['unpaid/paid data internship', 'data internship'],
+    ['cpt or opt internship', 'internship'],
+    ['F-1/CPT internship', 'internship'],
+    ['F-1 visa internship', 'internship'],
+    ['f1 student internship', 'internship'],
+    ['F-1 visa sponsorship internship', 'visa sponsorship internship'],
+    ['university graduate 2027', '2027 entry level'],
+    ['recent graduate 2027', '2027 entry level'],
+  ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));
+
+  it.each([
+    'paid search intern',
+    'paid social media internship',
+    'paid media intern',
+    'cpt coding intern',
+    'cpt coder',
+    'unpaid internship',
+    'internship',
+    '2027',
+  ])('%s is searched as typed', (typed) => expect(widened(typed)).toBeUndefined());
+});
+
 describe('a field of study, and what a job is not (#942)', () => {
   it.each([
     ['computer science jobs', 'software developer'],
