@@ -5,6 +5,9 @@ import { configureLogging } from '@strands-agents/sdk';
 
 const KEY_LIKE = /\b(sk-|stub-)[A-Za-z0-9_-]{6,}/g;
 
+/** Strands' OpenAI adapter prints a tool call it can't place, with what the model wrote in it (#857). */
+const TOOL_CALL = /\btool_call=<.*>/gs;
+
 export function redact(value: unknown): string {
   const text =
     value instanceof Error
@@ -12,7 +15,7 @@ export function redact(value: unknown): string {
       : typeof value === 'string'
         ? value
         : safeStringify(value);
-  return text.replace(KEY_LIKE, '$1[redacted]');
+  return text.replace(TOOL_CALL, 'tool_call=<[redacted]>').replace(KEY_LIKE, '$1[redacted]');
 }
 
 function safeStringify(value: unknown): string {

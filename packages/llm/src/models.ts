@@ -23,7 +23,24 @@ export interface ModelSource {
   readonly keySource: KeySource;
   readonly provider: string;
   readonly modelId: string;
-  create(options: { maxTokens: number }): Model;
+  create(options: ModelOptions): Model;
+}
+
+export interface ModelOptions {
+  /** Output tokens per call. */
+  maxTokens: number;
+  /**
+   * The chat's last call (#857): the tools are still listed, but the provider lets the model call
+   * none (`tool_choice: none`). They must stay listed: Claude's newest models refuse a request whose
+   * `tools` changed after they thought ("Prefix checks on thinking blocks", platform.claude.com),
+   * and that page says `tool_choice` may change. Strands' own `toolChoice` has no "none".
+   */
+  noToolCalls?: boolean;
+  /**
+   * Ends the HTTP request itself. Strands gives a call's `cancelSignal` to OpenAI's client but not
+   * to Anthropic's, whose answer would go on being written, and paid for, unread.
+   */
+  signal?: AbortSignal;
 }
 
 export type ModelChoice =
@@ -62,8 +79,21 @@ export function resolveModel(choice: ModelChoice): ModelSource {
  * gpt-6-luna, 2026-12-23). Without reasoning, a task's `maxTokens` is all for its answer too.
  * An older model may refuse the value, so it is sent to these alone.
  */
-const openAiParams = (modelId: string): { params?: Record<string, unknown> } =>
-  /^gpt-6(?![0-9])/i.test(modelId) ? { params: { reasoning_effort: 'none' } } : {};
+const openAiParams = (modelId: string): Record<string, unknown> =>
+  /^gpt-6(?![0-9])/i.test(modelId) ? { reasoning_effort: 'none' } : {};
+
+/** `params` for a Strands model, left out when there are none. */
+const withParams = (params: Record<string, unknown>) =>
+  Object.keys(params).length > 0 ? { params } : {};
+
+/** `fetch` that also ends when `signal` aborts. */
+const abortableFetch =
+  (signal: AbortSignal): typeof fetch =>
+  (url, init) =>
+    fetch(url, {
+      ...init,
+      signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
+    });
 
 /**
  * The user's own key. The provider clients must not retry either (the queue owns retries),
@@ -72,7 +102,7 @@ const openAiParams = (modelId: string): { params?: Record<string, unknown> } =>
 function ownModel(choice: Extract<ModelChoice, { source: 'own' }>): ModelSource {
   const { provider, modelId, apiKey } = choice;
   const clientConfig = { maxRetries: 0, timeout: PROVIDER_REQUEST_TIMEOUT_MS };
-  const create = ({ maxTokens }: { maxTokens: number }): Model => {
+  const create = ({ maxTokens, noToolCalls, signal }: ModelOptions): Model => {
     switch (provider) {
       case 'openai':
         return new OpenAIModel({
@@ -81,10 +111,19 @@ function ownModel(choice: Extract<ModelChoice, { source: 'own' }>): ModelSource 
           apiKey,
           maxTokens,
           clientConfig,
-          ...openAiParams(modelId),
+          ...withParams({
+            ...openAiParams(modelId),
+            ...(noToolCalls ? { tool_choice: 'none' } : {}),
+          }),
         });
       case 'anthropic':
-        return new AnthropicModel({ modelId, apiKey, maxTokens, clientConfig });
+        return new AnthropicModel({
+          modelId,
+          apiKey,
+          maxTokens,
+          clientConfig: signal ? { ...clientConfig, fetch: abortableFetch(signal) } : clientConfig,
+          ...withParams(noToolCalls ? { tool_choice: { type: 'none' } } : {}),
+        });
       default:
         throw new Error(`unknown provider: ${String(provider)}`);
     }

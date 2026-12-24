@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CHAT_LIMITS } from '../src/chat.js';
+import { CHAT_PROMPT_VERSION, chatFingerprint } from '../src/chat-prompt.js';
 import { fingerprint } from '../src/fingerprint.js';
 import { promptVersion } from '../src/task.js';
 import { TASKS } from '../src/tasks/index.js';
@@ -34,5 +36,14 @@ describe('eval/versions.json', () => {
   it('keeps each fingerprint for one version only', () => {
     const hashes = Object.values(versions);
     expect(new Set(hashes).size).toBe(hashes.length);
+  });
+});
+
+describe(CHAT_PROMPT_VERSION, () => {
+  it('matches the fingerprint recorded for its version', () => {
+    const now = chatFingerprint(CHAT_LIMITS);
+    expect(now, `raise CHAT_PROMPT_VERSION and add "${now}" to eval/versions.json`).toBe(
+      versions[CHAT_PROMPT_VERSION],
+    );
   });
 });

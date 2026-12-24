@@ -1,5 +1,7 @@
 import './logging.js';
 
+export * from './chat.js';
+export * from './chat-prompt.js';
 export * from './fingerprint.js';
 export * from './grounding.js';
 export * from './key-check.js';
