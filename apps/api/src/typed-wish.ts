@@ -114,9 +114,15 @@ const SUPPORT_JOB = new RegExp(
   `^(?:(senior|sr\\.?) )?((?:(?:it )?(?:help|service) ?desk|(?:desktop|it|technical|tech) support))(?: (${WHO})s?)?$`,
   'i',
 );
-/** Beside "QA" or "DevOps", whose own work is an engineer's, so is that on these. Not "UX or QA". */
-const ENGINEERS_FIELD =
-  /^(?:qa|devops|front[ -]?end|back[ -]?end|full[ -]?stack|software|data|ml|ai|machine learning|cloud|platform|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|embedded|firmware|hardware|infrastructure|site reliability|test|automation)$/i;
+/** Without who does it, always an engineer's: "backend". */
+const ENGINEERS =
+  'qa|devops|front[ -]?end|back[ -]?end|full[ -]?stack|software|cloud|platform|infrastructure|ml|ai|machine learning|embedded|firmware|site reliability|test|automation';
+/** An engineer's too, where nothing beside it says otherwise: "network or IT support technician". */
+const MAYBE_ENGINEERS =
+  'data|network|systems?|security|cyber ?security|web|mobile|ios|android|java|javascript|python|react|golang|hardware';
+const ANY_ENGINEERS = `(?:${ENGINEERS}|${MAYBE_ENGINEERS})`;
+const IS_ENGINEERS = new RegExp(`^(?:${ANY_ENGINEERS} )*(?:${ENGINEERS})$`, 'i');
+const MAY_BE_ENGINEERS = new RegExp(`^${ANY_ENGINEERS}(?: ${ANY_ENGINEERS})*$`, 'i');
 /** #958: a job said in full, with its field: "data engineer", not "engineer" alone. */
 const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
 export const isFullJob = (work: string): boolean =>
@@ -140,24 +146,32 @@ function oneJob(part: string): OneJob | undefined {
   const [, senior, field = '', who, short] = said;
   return { short, field, who, isSupport: support !== null, isSenior: senior !== undefined };
 }
-/** Who does a job typed without it. */
-function whoDoes({ field, isSupport }: OneJob, later: OneJob): string | undefined {
-  // "Backend or help desk technician": no backend technicians.
-  if (
-    !isSupport &&
-    later.isSupport &&
-    /^technician$/i.test(later.who ?? '') &&
-    ENGINEERS_FIELD.test(field)
-  )
-    return 'engineer';
-  // "Help desk or IT support manager". Not "help desk or data scientist".
-  if (later.who && (!isSupport || later.isSupport)) return later.who.replace(/^dev$/i, 'developer');
-  // As employers call them: every "technical support" title in the US files is an engineer's.
-  if (isSupport) return /^tech/i.test(field) ? 'engineer' : 'technician';
-  // "Backend or SRE": who does both is an engineer.
-  if (later.short) return 'engineer';
-  if (/^(?:qa|devops)$/i.test(field)) return 'engineer';
-  return /^(?:qa|devops)$/i.test(later.field) && ENGINEERS_FIELD.test(field)
+const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
+  [/^(?:data|business|product|security|cyber ?security|research)$/i, /^(?:analyst|scientist)$/i],
+  [/^(?:web|mobile|ios|android|java|javascript|python|react|golang)$/i, /^dev(?:eloper)?$/i],
+];
+/** Who does a job typed without it. `after` are the jobs after it in the list. */
+function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string | undefined {
+  const last = after.at(-1);
+  if (isSupport) {
+    // "Help desk or IT support manager". Not "help desk or data scientist".
+    if (last?.isSupport && last.who) return last.who;
+    // As employers call them: every "technical support" title in the US files is an engineer's.
+    return /^tech/i.test(field) ? 'engineer' : 'technician';
+  }
+  // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
+  const isShared = last?.who && !(last.isSupport && /^technician$/i.test(last.who));
+  if (isShared) return last.who;
+  if (IS_ENGINEERS.test(field)) return 'engineer';
+  // "Data or SRE": who does both is an engineer.
+  if (last?.short) return 'engineer';
+  // Said by the next, where the two go together: "data or business analyst or QA", "web or mobile
+  // developer or DevOps". Not "data or product manager or QA".
+  const next = after[0]?.who ?? '';
+  if (GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next))) return next;
+  if (last?.isSupport && last.who) return last.who;
+  // "Security or DevOps". Not "UX or QA".
+  return last && !last.isSupport && IS_ENGINEERS.test(last.field) && MAY_BE_ENGINEERS.test(field)
     ? 'engineer'
     : undefined;
 }
@@ -173,20 +187,19 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
     .split(/ or /i.test(line) ? /,? or |, | \/ /i : / \/ /)
     .map(oneJob);
   if (parts.length < 2 || parts.length > 5) return undefined;
-  const last = parts.at(-1);
-  if (!last) return undefined;
-  // "Data or business analyst or QA": who does it is said before the last.
-  const saysWho = (at: number) =>
-    last.who ? last : (parts.slice(at + 1).find((part) => part?.who) ?? last);
-  const titles = parts.flatMap((part, at) => {
-    if (part?.short) return [part.short];
-    const who = part && (part.who ?? whoDoes(part, saysWho(at)));
-    return who ? [`${part.field.replace(/^tech /i, 'technical ')} ${who}`] : [];
+  const jobs = parts.filter((part) => part !== undefined);
+  if (jobs.length < parts.length) return undefined;
+  const titles = jobs.flatMap((job, at) => {
+    if (job.short) return [job.short];
+    const who = job.who ?? whoDoes(job, jobs.slice(at + 1))?.replace(/^dev$/i, 'developer');
+    // The names the search knows: "service desk technician", "technical support engineer".
+    const field = job.field.replace(/^tech /i, 'technical ').replace(/^it (?=service)/i, '');
+    return who ? [`${field} ${who}`] : [];
   });
   if (titles.length < parts.length) return undefined;
   // "Senior frontend or backend engineer": said once at the start, it is meant for each. Said only
   // later, it is one job's, which the search can't ask for.
-  const senior = parts.map((part) => part?.isSenior === true);
+  const senior = jobs.map((job) => job.isSenior);
   if (senior.includes(true) && !senior[0]) return undefined;
   if (senior[0] && titles.some(isOfPeople)) return undefined;
   return { titles, isSenior: senior[0] === true };
