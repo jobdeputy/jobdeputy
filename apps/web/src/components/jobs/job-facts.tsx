@@ -1,5 +1,6 @@
 import { useId } from 'react';
-import { payText, workplaceText } from '@/components/jobs/job-text.ts';
+import { FactLine, factOf, wayFact } from '@/components/jobs/fact-line.tsx';
+import { payText } from '@/components/jobs/job-text.ts';
 import { CHIP_CLASS, Chips } from '@/components/jobs/skill-questions.tsx';
 import { copy } from '@/copy/index.ts';
 import type { Job } from '@/lib/api/jobs.ts';
@@ -18,18 +19,17 @@ export function JobFacts({
   job: Pick<Job, 'salary' | 'employmentType' | 'level' | 'locations' | 'workplace'>;
 }) {
   const pay = payText(job);
-  const rest = [
-    names.typeNames[job.employmentType ?? ''],
-    names.levelNames[job.level ?? ''],
-    workplaceText(job),
-  ].filter(Boolean);
-  if (!pay && rest.length === 0) return null;
+  const facts = [
+    ...factOf('pay', pay && <span className="font-[650] text-ink">{pay.pay}</span>),
+    ...factOf('type', names.typeNames[job.employmentType ?? '']),
+    ...factOf('level', names.levelNames[job.level ?? '']),
+    ...wayFact(job),
+  ];
+  if (facts.length === 0) return null;
   return (
     <div className="grid gap-1">
       <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
-        {pay && <span className="font-[650] text-ink">{pay.pay}</span>}
-        {pay && rest.length > 0 && ' · '}
-        {rest.join(' · ')}
+        <FactLine facts={facts} />
       </p>
       {pay && <p className="m-0 text-xs text-muted-foreground">{pay.note}</p>}
     </div>

@@ -5,6 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
 import { tailoringsKey } from '../src/lib/api/tailorings.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { readOut } from './facts-read.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 /** #855: Today in the app: its three lists, each item's one button, and each part on its own. */
@@ -102,8 +103,9 @@ describe('Today', () => {
     await open(api);
     await settled();
     const region = screen.getByRole('region', { name: 'New jobs that fit' });
-    expect(within(region).getByText(/^Acme · Remote, United States/).textContent).toBe(
-      'Acme · Remote, United States · Posted Nov 12, 2026',
+    // #1095: the dots between the facts aren't read out; a pause is.
+    expect([...region.querySelectorAll('li p')].map(readOut)).toContain(
+      'Acme, Remote, United States, Posted Nov 12, 2026',
     );
   });
 
@@ -185,7 +187,9 @@ describe('Today', () => {
     await open(api);
     await settled();
     expect(buttons('For you to review')).toEqual([`Review the draft: ${BACKEND} at Drafted`]);
-    expect(screen.getByText('Drafted · Claude drafted your résumé')).toBeTruthy();
+    expect([...document.querySelectorAll('main li p')].map(readOut)).toContain(
+      'Drafted, Claude drafted your résumé',
+    );
     expect(said()[0]).toBe('A résumé is ready for you to review.');
     // No company was opened for it, and no run was started.
     expect(spy.mock.calls.some(([, path]) => path.includes('companyKey='))).toBe(false);

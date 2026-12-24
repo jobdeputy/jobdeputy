@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { JobFacts, JobSkills } from '../src/components/jobs/job-facts.tsx';
 import { payText, postedAgo, whereText } from '../src/components/jobs/job-text.ts';
+import { readOut } from './facts-read.ts';
 
 afterEach(cleanup);
 
@@ -114,8 +115,8 @@ describe('a job’s facts (#1020)', () => {
         }}
       />,
     );
-    expect(container.querySelector('p')?.textContent).toBe(
-      '$150,000–$190,000 a year · Full-time · Mid-level · On-site',
+    expect(readOut(container.querySelector('p'))).toBe(
+      '$150,000–$190,000 a year, Full-time, Mid-level, On-site',
     );
     expect(screen.getByText(/^Pay is shown as the employer posted it, in US dollars/)).toBeTruthy();
   });
@@ -131,11 +132,11 @@ describe('a job’s facts (#1020)', () => {
     const facts = (text: string, workplace: string) => {
       const job = { locations: [{ text }], level: 'senior', workplace };
       const { container } = render(<JobFacts job={job} />);
-      return container.textContent;
+      return readOut(container);
     };
     expect(facts('Remote, United States', 'remote')).toBe('Senior');
-    expect(facts('United States', 'remote')).toBe('Senior · Remote');
-    expect(facts('Remote, United States', 'hybrid')).toBe('Senior · Hybrid');
+    expect(facts('United States', 'remote')).toBe('Senior, Remote');
+    expect(facts('Remote, United States', 'hybrid')).toBe('Senior, Hybrid');
   });
 
   it('are nothing at all for a job with none', () => {

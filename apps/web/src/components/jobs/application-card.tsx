@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from 'react';
 import { nextThing } from '@/components/jobs/application-next.ts';
+import { FactLine, factOf } from '@/components/jobs/fact-line.tsx';
 import { dayHere } from '@/components/jobs/job-text.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -57,15 +58,19 @@ export function ApplicationCard({
             </button>
           </h4>
           <p className="mx-0 mt-1.5 mb-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {companyName(job)}
-            {day && (
-              <>
-                {' · '}
-                <span className="whitespace-nowrap">
-                  {text.applied} <time dateTime={job.appliedAt}>{day}</time>
-                </span>
-              </>
-            )}
+            <FactLine
+              facts={[
+                ...factOf('company', companyName(job)),
+                ...factOf(
+                  'applied',
+                  day && (
+                    <>
+                      {text.applied} <time dateTime={job.appliedAt}>{day}</time>
+                    </>
+                  ),
+                ),
+              ]}
+            />
           </p>
         </div>
         {next?.kind === 'line' && <p className="m-0 text-sm font-[650] text-ink">{next.words}</p>}

@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalIcon, SearchIcon } from '@/components/icons.tsx';
+import { FactLine, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { linkError, refusal } from '@/components/jobs/find-errors.ts';
-import { postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { postedDay } from '@/components/jobs/job-text.ts';
 import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -192,7 +193,7 @@ export function JobItem({
   onAdd: () => void;
 }) {
   const posted = postedDay(job);
-  const where = whereText({
+  const where = whereFacts({
     locations: job.locations.map((place) => ({ text: place })),
     ...(job.workplace ? { workplace: job.workplace } : {}),
   });
@@ -210,9 +211,13 @@ export function JobItem({
           <span className="sr-only">{text.newTab}</span>
         </a>
         <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
-          {[job.companyName, where, posted && fill(text.posted, { date: posted })]
-            .filter(Boolean)
-            .join(' · ')}
+          <FactLine
+            facts={[
+              ...factOf('company', job.companyName),
+              ...where,
+              ...factOf('posted', posted && fill(text.posted, { date: posted })),
+            ]}
+          />
         </p>
         {job.credit && <p className="m-0 text-xs text-ink-soft">{job.credit}</p>}
       </div>

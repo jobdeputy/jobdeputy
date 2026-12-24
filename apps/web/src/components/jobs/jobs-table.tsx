@@ -178,7 +178,7 @@ export function JobsTable<Row>({
                     {column.cell(row)}
                     {compact && column.title && (
                       <>
-                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft @min-[694px]:hidden">
+                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft [overflow-wrap:anywhere] @min-[694px]:hidden">
                           {compact(row)}
                         </div>
                         <span

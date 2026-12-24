@@ -7,6 +7,7 @@ import { ApiError, type ApiMethod } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
+import { readOut } from './facts-read.ts';
 
 /** A link pressed here never navigates (happy-dom would open the employer's real page). */
 function stayHere(event: MouseEvent) {
@@ -137,7 +138,9 @@ describe('Applications (#52 PR D)', () => {
     const link = list().getByRole('button', { name: BACKEND });
     expect(link.getAttribute('aria-haspopup')).toBe('dialog');
     const row = card(BACKEND);
-    expect(row.getByText(/^Acme/)).toBeTruthy();
+    // #1095: the dot between them isn't read out; a pause is.
+    const line = screen.getByRole('article', { name: BACKEND }).querySelector('p');
+    expect(readOut(line)).toBe('Acme, Applied Nov 25, 2026');
     expect(row.getByText('Nov 25, 2026').getAttribute('dateTime')).toBe('2026-11-25T15:01:00.000Z');
     expect(stageOf(BACKEND)).toBe('applied');
     // Every stage is one press away, each named with its job (#850).
