@@ -149,6 +149,11 @@ describe('what was read out of the words typed, in words (#890)', () => {
       'Hybrid · Mid-level · Contract · Seattle · Sponsors visas',
     ],
     [
+      'more than one level (#1035)',
+      { level: ['senior', 'lead', 'wizard'], place: 'Seattle' },
+      'Senior · Lead · Seattle',
+    ],
+    [
       'values newer than this page, left out',
       { workplace: 'orbit', level: 'wizard', employmentType: 'gig', sponsor: 'not_wont' },
       undefined,

@@ -532,7 +532,6 @@ describe('readWish (#890)', () => {
     'contract coordinator',
     'contract paralegal',
     'contract pricing analyst',
-    'junior or senior data analyst',
     'google or data analyst',
     'software engineer, data engineer',
     'software engineer and data engineer',
@@ -553,7 +552,6 @@ describe('readWish (#890)', () => {
     'not fully onsite data analyst',
     'contract closeout specialist',
     'senior level designer',
-    'junior to mid level developer',
     'general contractor',
     'contract administration lead',
     'part time mba program manager',
@@ -601,8 +599,6 @@ describe('readWish (#890)', () => {
     'software engineer in Seattle or remote',
     'software engineer in Portland or remote',
     'software engineer remote or in Seattle',
-    'junior or senior software engineer',
-    'junior/mid software engineer',
     // Two places, or one we don't know.
     'software engineer in London, Ontario',
     'software engineer in Paris, Texas',
@@ -971,4 +967,83 @@ it('reads no developer in "business dev" (#961)', () => {
     'java dev',
     'data analyst',
   ]);
+});
+
+describe('two levels in one line (#1035)', () => {
+  const read = (line: string) => readWish(line, ['US']).call;
+
+  it.each([
+    ['senior or staff software engineer', 'software engineer', ['senior', 'lead']],
+    ['Senior/Staff Software Engineer', 'Software Engineer', ['senior', 'lead']],
+    ['software engineer, senior or staff', 'software engineer', ['senior', 'lead']],
+    ['software engineer (mid or senior level)', 'software engineer', ['mid', 'senior']],
+    ['junior or mid level data analyst', 'data analyst', ['junior', 'mid']],
+    ['junior or senior data analyst', 'data analyst', ['junior', 'senior']],
+    ['junior/mid software engineer', 'software engineer', ['junior', 'mid']],
+    ['junior to mid level developer', 'developer', ['junior', 'mid']],
+    ['junior to senior data analyst', 'data analyst', ['junior', 'mid', 'senior']],
+    ['mid-senior data engineer', 'data engineer', ['mid', 'senior']],
+    ['mid, senior or staff data engineer', 'data engineer', ['mid', 'senior', 'lead']],
+    ['staff or principal engineer', 'engineer', ['lead', 'principal']],
+    ['senior or staff or principal engineer', 'engineer', ['senior', 'lead', 'principal']],
+    ['senior/staff/principal engineer', 'engineer', ['senior', 'lead', 'principal']],
+    ['junior, mid or senior developer', 'developer', ['junior', 'mid', 'senior']],
+    ['mid level, senior or staff engineer', 'engineer', ['mid', 'senior', 'lead']],
+    ['contract junior, mid or senior developer', 'developer', ['junior', 'mid', 'senior']],
+    ['staff or senior staff engineer', 'engineer', ['lead', 'principal']],
+    ['senior or senior staff engineer', 'engineer', ['senior', 'principal']],
+    ['senior or staff product manager', 'product manager', ['senior', 'lead']],
+    ['junior-mid developer', 'developer', ['junior', 'mid']],
+    ['entry level or junior developer', 'developer', ['junior']],
+    ['intern or entry level developer', 'developer', ['intern', 'junior']],
+    ['senior data engineer or staff data engineer', 'data engineer', ['senior', 'lead']],
+  ])('reads "%s"', (line, query, level) => {
+    expect(read(line)).toMatchObject({ query, level });
+  });
+
+  it('leaves a manager of people alone beside a place and other filters', () => {
+    expect(read('full time senior or staff engineering manager in Seattle')).toMatchObject({
+      query: 'senior or staff engineering manager',
+      place: ['Seattle'],
+      employmentType: 'full_time',
+    });
+    expect(read('senior or staff engineering manager in Seattle')).not.toHaveProperty('level');
+  });
+
+  it('reads them beside a place, before it or after, and beside other filters', () => {
+    for (const line of [
+      'remote senior or staff software engineer in Seattle',
+      'Seattle senior or staff software engineer remote',
+      'remote, senior or staff software engineer in Seattle',
+      'software engineer, remote, senior or staff in Seattle',
+    ])
+      expect(read(line)).toMatchObject({
+        query: 'software engineer',
+        level: ['senior', 'lead'],
+        remote: true,
+        place: ['Seattle'],
+      });
+    expect(read('senior or staff backend or frontend engineer')).toMatchObject({
+      titles: ['backend engineer', 'frontend engineer'],
+      level: ['senior', 'lead'],
+    });
+  });
+
+  it.each([
+    'senior staff software engineer',
+    'senior-staff software engineer',
+    'senior software engineer',
+    'lead or staff nurse',
+    'product lead or senior product manager',
+    'senior data engineer or staff data scientist',
+    'not senior or staff engineer',
+    'software engineer, not senior or staff',
+    'tech lead or principal',
+    'senior or staff engineering manager',
+    'senior or staff lead engineer',
+    'QA lead or senior',
+    'senior or staff',
+  ])('leaves "%s" as it is', (line) => {
+    expect(read(line)).toEqual({ query: line });
+  });
 });

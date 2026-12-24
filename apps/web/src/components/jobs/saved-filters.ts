@@ -100,7 +100,7 @@ export function understoodParts(read: Understood | undefined): string[] {
   const workplace = read?.remote ? 'remote' : read?.workplace;
   return [
     workplace && names.workplaceNames[workplace],
-    read?.level && names.levelNames[read.level],
+    ...[read?.level ?? []].flat().map((level) => names.levelNames[level]),
     read?.employmentType && names.typeNames[read.employmentType],
     read?.minPay && payText(read.minPay),
     read?.place,
