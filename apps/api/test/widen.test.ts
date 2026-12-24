@@ -842,9 +842,7 @@ describe('a support job without its tier (#1091)', () => {
     ['soc l1, Austin', 'SOC analyst, Austin'],
     ['SOC L1 entry level', 'SOC analyst entry level'],
     ['SOC support analyst tier 2', 'SOC support analyst'],
-    ['social media support L1', 'social media support'],
     ['help desk tier 1 visa sponsorship', 'help desk visa sponsorship'],
-    ['L2 file transfer support', 'file transfer support'],
     ['remote tier 1 support', 'remote IT support'],
     ['L1-L4 support', 'IT support'],
     ['L0/L1 support', 'IT support'],
@@ -916,7 +914,6 @@ describe('a support job without its tier (#1091)', () => {
     ['help desk tier 1 and/or tier 2', 'help desk'],
     ['help desk tier 1 h1b visa', 'help desk h1b visa'],
     ['tier 1 help desk Fort Wayne, IN', 'help desk Fort Wayne, IN'],
-    ['tier 1 help desk Columbus, IN', 'help desk Columbus, IN'],
     ['help desk L1 and 2nd line in Austin', 'help desk in Austin'],
     ['L1 or 2nd line support', 'IT support'],
     ['tier 1 help desk portland or', 'help desk portland or'],
@@ -1002,6 +999,26 @@ describe('a support job without its tier (#1091)', () => {
     'L1 support and L2 support',
     'L2 support, L3 support',
     'help desk no tier 1',
+    'social media support L1',
+    'tier 1 help desk Columbus, IN',
+    'help desk with level 3 clearance',
+    'CMMC level 2 support',
+    'NVQ level 3 support worker',
+    'L1 support/L2 support',
+    'L2 support to L3',
+    'L1 support plus L2',
+    'L1 support up to L3',
+    'network support L2/L3 switching',
+    'network support engineer L2 L3 protocols',
+    'tier 1 investment bank application support',
+    'level 1 trauma center help desk',
+    'EV level 2 charger support',
+    'software engineer L2 customer support',
+    'product manager L3 support tools',
+    'help desk other than tier 1',
+    'support above L1',
+    'anything but L1 support',
+    'support engineer, avoid L1',
     'help desk, not L1',
     'L1 support, no L2',
     'tier 1 help desk, not tier 2',
@@ -1039,6 +1056,28 @@ describe('a support job without its tier (#1091)', () => {
       expect(withoutTier(typed, ['US'])).toBeUndefined();
     },
   );
+});
+
+it('leaves a line with a word it does not know as it is (#1091)', () => {
+  const words = [
+    'clearance',
+    'trauma center',
+    'charger',
+    'supplier',
+    'patient',
+    'not',
+    'other than',
+    'city',
+  ];
+  for (const word of words)
+    for (const tier of ['L1', 'tier 2', '2nd line'])
+      for (const job of ['support', 'help desk', 'SOC analyst'])
+        for (const typed of [
+          `${word} ${tier} ${job}`,
+          `${tier} ${word} ${job}`,
+          `${job} ${tier} ${word}`,
+        ])
+          expect(withoutTier(typed, ['US']), typed).toBeUndefined();
 });
 
 // As `typed-combinations.test.ts`: a loaded CI runner takes many times a laptop's time.

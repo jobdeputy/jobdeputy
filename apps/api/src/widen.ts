@@ -630,7 +630,7 @@ const TIER = (() => {
   // "LI" is Long Island.
   const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:levels?|tiers?)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
-    '(?! (?:cit(?:y|ies)|towns?)\\b|\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
+    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
   const count =
     '(?!:|-\\d|/\\d\\d| to \\d|[ -]?(?:am|pm|on-?site|openings?|weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
@@ -659,6 +659,52 @@ const NO_SUPPORT_FIELD = new Set(
     'on site office person home based local nearby new best top paid paying high well experience now asap please',
   ].flatMap((words) => words.split(' ')),
 );
+/** The words of a support job. */
+const SUPPORT_JOB = new Set(
+  [
+    'support help desk helpdesk service servicedesk noc soc security network operations center centre',
+    'it ict technical tech desktop deskside application applications app software hardware system',
+    'systems infrastructure production product cloud database server end user customer client field',
+    'computer pc device mobile web website platform enterprise remote office maintenance cyber',
+    'cybersecurity cyber information data search engine business process',
+    'engineer engineers analyst analysts technician technicians specialist specialists agent agents',
+    'associate associates executive executives representative representatives consultant consultants',
+    'administrator administrators admin admins manager managers coordinator officer professional',
+    'supervisor advisor operator operators staff team fully week schedule 365 sap salesforce',
+  ].flatMap((words) => words.split(' ')),
+);
+/**
+ * Whether every word is one of a support job, a filler, a skill, or an employer after "at". Where one
+ * is not, the tier may be its own: "level 3 clearance", "L2 switching", "tier 1 bank", "not L1".
+ */
+function isAllSupport(work: string): boolean {
+  const said = work
+    .replace(/ at [^,]+$/i, '')
+    // "3 pm to 11 pm", "4:30", "2-3 days", "4/10".
+    .replace(
+      /\b\d{1,2}(?::\d\d)?(?: ?[ap]m)?(?:(?: to | ?[-–/] ?)\d{1,2}(?::\d\d)?)?(?: ?[ap]m)?\b/gi,
+      ' ',
+    );
+  const words = (askedSkills(said)?.rest ?? said).toLowerCase().split(/[^a-z0-9+#]+/);
+  return (
+    // "Software engineer L2 customer support": the engineer's grade.
+    !/\b(?:engineer|analyst|administrator|admin|manager|consultant|coordinator|supervisor)s?\b.*\b(?:support|(?:help|service)?desk|noc|soc)\b/i.test(
+      said,
+    ) &&
+    // "L1 support/L2 support" is two.
+    !['support', 'noc', 'soc', 'desk'].some(
+      (one) => words.indexOf(one) !== words.lastIndexOf(one),
+    ) &&
+    words.every(
+      (word) =>
+        !word ||
+        SUPPORT_JOB.has(word) ||
+        NO_SUPPORT_FIELD.has(word) ||
+        LINKS.has(word) ||
+        CATALOG_NO_FIELD.has(word),
+    )
+  );
+}
 /** Support with nothing that says of what: "support executive" and "support for SAP" say it. */
 function isAny(kind: 'support' | 'soc', work: string): boolean {
   const [before = '', after] = work.toLowerCase().split(new RegExp(`\\b${kind}\\b(.*)`, 's'), 2);
@@ -721,9 +767,6 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     )
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
     .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
-  // Not the jobs that were ruled out: "help desk, not L1", "L1 support, no L2".
-  if (/\b(?:no|not|non|except|excluding|without|never)[ -]+(?:(?:an?|any|in) +)?\n/i.test(marked))
-    return undefined;
   const isGrade = typed
     // "Software engineer L2 - customer support", "software engineer (L2) customer support".
     .replace(/[)\]]| [-–|] (?![$£€₹\d])/g, ',')
@@ -765,6 +808,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     )
     .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
     .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
+  if (!isAllSupport(work)) return undefined;
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   const named = isAny('soc', work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
