@@ -671,6 +671,8 @@ function inCodes(
   if (!parts.some(isCode)) return undefined;
   return parts.map((one) => (isCode(one) ? one.toUpperCase() : one)).join('');
 }
+/** A country by its name, not a code: "India". */
+const isCountry = (text: string) => text.length > 3 && countryCalled(text) !== undefined;
 /** Universities, which hire too: "Georgia Tech jobs". */
 const IS_SCHOOL =
   /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
@@ -682,6 +684,10 @@ const JUST_JOBS = new RegExp(
   `^(?:(?:tech|technology|engineering|developer|${FIELD}) )*(?:${JOBS}|internships?)$`,
   'i',
 );
+/** #1053: no more than who does it: "Seattle engineer", "London senior developer". */
+const JUST_WHO = new RegExp(`^(?:${WHO})s?$`, 'i');
+/** Codes that say more than a state before one: numerical control, a distribution center, veterans. */
+const OTHER_CODE = /^(?:nc|dc|va)$/i;
 const AROUND_JOB = new RegExp(
   `^(?:${LEVEL} )+|(?: (?:interns?|internships?|co-?ops?|(?:level )?(?:[1-5]|i{1,3}|iv|v)))?(?: ${JOBS})?$`,
   'gi',
@@ -704,10 +710,15 @@ function leadingPlace(
     const codes = inCodes(typed, home);
     const rest = `${levels}${words.slice(n).join(' ')}`;
     const job = eitherLevel(rest)?.rest ?? rest;
-    const isJob = ONE_JOB.test(job.replace(AROUND_JOB, '')) || eitherJob(job) !== undefined;
+    const plain = job.replace(AROUND_JOB, '');
+    const isJob =
+      ONE_JOB.test(plain) ||
+      (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
+      eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
     if (IS_FIELD.test(typed)) continue;
-    const place = endingPlaces(codes ? `x in ${codes}` : `x ${typed}`, home);
+    const at = codes ?? (isCountry(typed) ? typed : undefined);
+    const place = endingPlaces(at ? `x in ${at}` : `x ${typed}`, home);
     if (place?.rest === 'x') return { rest, place: place.place };
   }
   return undefined;
@@ -761,9 +772,8 @@ function placeAlone(
 ): { rest: string; place: NamedAs } | undefined {
   // The VA and the DMV are employers as well.
   if (IS_FIELD.test(text) || /^(?:va|dmv)$/i.test(text)) return undefined;
-  const isCountry = text.length > 3 && countryCalled(text) !== undefined;
   const codes = inCodes(text, home);
-  const at = endingPlaces(codes || isCountry ? `x in ${codes ?? text}` : `x ${text}`, home);
+  const at = endingPlaces(codes || isCountry(text) ? `x in ${codes ?? text}` : `x ${text}`, home);
   return at?.rest === 'x' ? { rest: '', place: at.place } : undefined;
 }
 

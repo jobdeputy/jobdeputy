@@ -75,6 +75,18 @@ const PAID_AFTER = new RegExp(
   `(?<=\\bintern(?:s|ships?)?),? (?:unpaid(?: or | ?/ ?)${PAID}|${PAID}(?:(?: or | ?/ ?)unpaid)?)\\b`,
   'gi',
 );
+/** #945, #1053: a right to work. "In the US citizens only" keeps its country. */
+const RIGHT_TO_WORK = [
+  String.raw`(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?`,
+  'green ?card holders?',
+  String.raw`(?<!\b(?:in (?:the )?|non[- ]))(?:us|u\.s\.) citizens?`,
+  String.raw`(?<=\bin (?:the )?(?:us|u\.s\.) )citizens?`,
+  String.raw`(?<!\bnon[- ](?:(?:us|u\.s\.) )?)citizens?(?= only\b)`,
+].join('|');
+const WHO_ASKS = new RegExp(
+  String.raw`,? ?\b(?:(?:not an?|as|for)(?: an?)? )?(?:${RIGHT_TO_WORK})\b(?:(?: or | and | ?/ ?)(?:an? )?(?:${RIGHT_TO_WORK})\b)*(?: only\b)?`,
+  'gi',
+);
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -83,10 +95,17 @@ const UNLISTED = [
   KINDS_OF_EMPLOYER,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
+  // #945: what a person is, not the job. Before "only" is taken.
+  WHO_ASKS,
   // #954: "remote US only", "Seattle only".
   /(?<!\bread[ -]?) ?\bonly\b/gi,
-  // #945: what a person is, not the job.
-  /,? ?\b(?:(?:as|for)(?: an?)? )?(?:(?<!\bin (?:the )?)(?:us |u\.s\. )?permanent residents?|green ?card holders?)\b(?: only\b)?/gi,
+  // #1053: the person needs none, so any job will do.
+  /,? ?\b(?:with )?(?:no|without|(?:(?:and )?(?:i|we) )?(?:don['’]?t|do not) need|not needing) (?:any )?(?:(?:visa|h-?1b|work) )?sponsorship(?: (?:needed|required|necessary))?\b/gi,
+  // #1054: "engineers wanted", "jobs that pay well", "at big companies".
+  /,? ?\b(?<!\bhelp )(?:urgently )?(?:wanted|needed|required)(?=\s*(?:,|$)| (?:in|near|remote|hybrid|on-?site|full|part|contract)\b)/gi,
+  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern)s?),? (?:urgently )?(?:wanted|needed)\b/gi,
+  /,? ?\b(?:that |which )?pay(?:s|ing)? (?:well|good|the most|a lot)\b/gi,
+  /,? ?\b(?:(?:at|in|for|with) (?:an? )?)?(?:big|large|small|mid(?:dle)?[- ]?sized?|medium(?:[- ]sized)?|well[- ]known|famous|good|great) (?:companies|company|employers?|firms?)\b/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
   // Not "at Worldwide Express", an employer.
