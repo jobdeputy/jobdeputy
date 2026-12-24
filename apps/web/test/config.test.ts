@@ -74,3 +74,22 @@ describe('the site’s config: its MCP values (#122)', () => {
     }
   });
 });
+
+describe('the site’s config: the in-app chat (#857)', () => {
+  it('keeps its address, only an https one, and has none where the chat is off', async () => {
+    const url = 'https://api.example/chat/messages';
+    serving({ ...BASE, chat: { url } });
+    expect((await readConfig())?.chat).toEqual({ url });
+    for (const chat of [
+      undefined,
+      null,
+      {},
+      { url: 7 },
+      { url: 'nonsense' },
+      { url: 'http://x.example' },
+    ]) {
+      serving({ ...BASE, chat });
+      expect(await readConfig()).toEqual(BASE);
+    }
+  });
+});

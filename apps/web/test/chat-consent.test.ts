@@ -5,7 +5,8 @@ import type { ApiClient } from '../src/lib/api/index.ts';
 
 /**
  * #857: the agreement that the in-app chat may use a key, as the web app asks for it and as the
- * fake API answers (apps/api/src/ai.ts). No screen uses it yet.
+ * fake API answers (apps/api/src/ai.ts). The chat's panel asks for it (Chat.test.tsx) and the key's card takes it
+ * back (AiPage.test.tsx).
  */
 // Built from repeated letters, so no secret scanner mistakes it for a real key.
 const KEY = { apiKey: `sk-test-${'x'.repeat(24)}1234`, modelId: 'gpt-6-luna', consent: true };

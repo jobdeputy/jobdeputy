@@ -59,6 +59,7 @@ import {
 } from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
+import { forgetConversations } from '@/lib/chat/kept.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
   markSignedIn,
@@ -207,6 +208,9 @@ export function App() {
         else if (isAppPage(pathname)) rememberReturnTo(pathname + search + hash);
         else if (pathname !== '/') forgetReturnTo();
       }
+      // #857: signed out elsewhere, or as the page left for managed login's own sign-out: what
+      // this tab still holds of a conversation goes too.
+      if (!email) forgetConversations();
       setUser(email);
     });
     return () => {
@@ -252,6 +256,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     clearReportContext();
     // #694: nor are the set-up's answers the next person's.
     forgetAnswers();
+    // #857: nor is their conversation with the deputy.
+    forgetConversations();
     onSignedOut();
   };
   // And when another account takes this app's place (never on a first render, nor on React's

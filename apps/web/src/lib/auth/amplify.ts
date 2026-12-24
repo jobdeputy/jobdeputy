@@ -141,6 +141,10 @@ export const amplifyAuth: Auth = {
   async isAdmin() {
     return (await groups()).includes(ADMIN_GROUP);
   },
+  async userId() {
+    const id = (await accessClaims())?.sub;
+    return typeof id === 'string' && id !== '' ? id : null;
+  },
   async signInWithGoogle() {
     // The refused attempt left Amplify's in-flight marks (it never finished it): set up with
     // them, Amplify would take this page for that sign-in's return and clear the new one's PKCE.
@@ -241,21 +245,28 @@ let finishing: Promise<FinishedSignIn> | undefined;
 export const FINISH_LIMIT_MS = 30_000;
 
 /**
- * The signed-in person's Cognito groups, from their access token (#153's tier, #324's admin): none
- * when nobody is signed in, the session is gone for good, or sign-in isn't set up here. Fails
- * `offline` when it may read on another try (never caching "no group" it didn't read).
+ * What the signed-in person's access token says: null when nobody is signed in, the session is gone
+ * for good, or sign-in isn't set up here. Fails `offline` when it may read on another try.
  */
-async function groups(): Promise<string[]> {
-  if (!hasStoredSession()) return [];
+async function accessClaims(): Promise<Record<string, unknown> | null> {
+  if (!hasStoredSession()) return null;
   try {
     const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
-    return groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
+    return session.tokens?.accessToken.payload ?? null;
   } catch (error) {
     const name = (error as { name?: string } | null)?.name ?? '';
-    if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession()) return [];
-    if (error instanceof AuthError && error.kind === 'not-set-up') return [];
+    if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession()) return null;
+    if (error instanceof AuthError && error.kind === 'not-set-up') return null;
     throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
   }
+}
+
+/**
+ * The signed-in person's Cognito groups, from their access token (#153's tier, #324's admin): none
+ * where there are no claims to read (never caching "no group" it didn't read: `accessClaims` fails).
+ */
+async function groups(): Promise<string[]> {
+  return groupsFromClaim((await accessClaims())?.['cognito:groups']);
 }
 
 /**

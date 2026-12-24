@@ -269,11 +269,12 @@ export function createFakeApi({
   const keyChecks = new Map<string, number>();
   /**
    * A key as the API shows it now: being checked for `checkMs`, then working, unless the key
-   * has "wrong" in it (the provider rejects it).
+   * has "wrong" in it (the provider rejects it); one with "still-checking" is checked for good.
    */
   function aiKeyView(key: FakeAiKey): Record<string, unknown> {
     const { apiKey: _apiKey, checkUntil, ...view } = key;
-    if (now() < checkUntil) return { ...view, status: 'checking' };
+    if (now() < checkUntil || /still-checking/i.test(key.apiKey))
+      return { ...view, status: 'checking' };
     const checkedAt = new Date(checkUntil).toISOString();
     return /wrong/i.test(key.apiKey)
       ? { ...view, status: 'invalid', reason: 'rejected', checkedAt }

@@ -5,6 +5,7 @@ import { AiPage } from '../src/components/settings/ai-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { ChatContext } from '../src/lib/chat/service.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -18,12 +19,19 @@ type FakeApi = ReturnType<typeof createFakeApi>;
 const OPENAI_KEY = `sk-test-${'x'.repeat(24)}1234`;
 const WRONG_KEY = `sk-wrong-${'y'.repeat(24)}9876`;
 
-async function renderPage(api: FakeApi = createFakeApi({ delay: 0, checkMs: 0 })) {
+async function renderPage(
+  api: FakeApi = createFakeApi({ delay: 0, checkMs: 0 }),
+  { chat = false }: { chat?: boolean } = {},
+) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <AiPage checkEvery={20} />
+        <ChatContext.Provider
+          value={async () => (chat ? { url: 'https://chat.example', fetch } : null)}
+        >
+          <AiPage checkEvery={20} />
+        </ChatContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
@@ -229,4 +237,46 @@ describe('Your own AI key (#197, #848)', () => {
       version: 1,
     });
   });
+
+  // #857: today's words and today's request, to the letter, where there is no chat (prod).
+  const TODAY =
+    'Send my job data and profile, including my whole résumé (to tailor it), to OpenAI with this key. It leaves JobDeputy’s Region.';
+  const WITH_CHAT =
+    'Send my job data and profile, including my whole résumé (to tailor it), and my chat messages and applications (to answer them), to OpenAI with this key. It leaves JobDeputy’s Region.';
+
+  it.each([
+    ['without the chat', false, TODAY, {}],
+    ['with the chat', true, WITH_CHAT, { chatConsent: true }],
+  ])(
+    'asks for the agreement and sends it with the key, %s (#857)',
+    async (_, chat, words, sent) => {
+      const api = createFakeApi({ delay: 0, checkMs: 0 });
+      const request = vi.spyOn(api, 'request');
+      await renderPage(api, { chat });
+      fireEvent.click(within(card('OpenAI')).getByRole('button', { name: 'Add key for OpenAI' }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: words }));
+      expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText('API key'), { target: { value: OPENAI_KEY } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+      await waitFor(() => expect(within(card('OpenAI')).getByText('Ready')).toBeTruthy());
+      const saves = request.mock.calls.filter(([method]) => method === 'PUT');
+      expect(saves).toEqual([
+        [
+          'PUT',
+          '/me/ai-keys/openai',
+          { apiKey: OPENAI_KEY, modelId: 'gpt-6-luna', consent: true, ...sent },
+        ],
+      ]);
+      // Withdrawn beside the key, where the chat is and may use it.
+      const stop = () =>
+        screen.queryByRole('button', { name: 'Stop using it for the chat for OpenAI' });
+      expect(Boolean(stop())).toBe(chat);
+      if (!chat) return;
+      fireEvent.click(stop() as HTMLElement);
+      await waitFor(() => expect(stop()).toBeNull());
+      const { keys } = await api.request<{ keys: object[] }>('GET', '/me/ai-keys');
+      expect(keys).toEqual([expect.not.objectContaining({ chatConsentAt: expect.anything() })]);
+      expect(within(card('OpenAI')).getByText('Ready')).toBeTruthy();
+    },
+  );
 });

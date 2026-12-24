@@ -72,6 +72,10 @@ export function createFakeAuth({
       // The test build turns it on with ADMIN_KEY = '1' in its storage.
       return Boolean((adminHere || read(ADMIN_KEY) === '1') && read(SESSION_KEY));
     },
+    async userId() {
+      const user = read(SESSION_KEY);
+      return user ? `fake-id-${user}` : null;
+    },
     prepare() {},
     async signIn(mode) {
       await settle();

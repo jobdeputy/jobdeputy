@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from 'react';
 import { type Auth, useAuth } from '../auth/index.ts';
-import { readConfig } from '../config.ts';
+import { type Config, readConfig } from '../config.ts';
 import { type ApiClient, createApiClient } from './client.ts';
 import { createFakeApi } from './fake.ts';
 
@@ -16,24 +16,25 @@ export {
   type UploadOptions,
 } from './client.ts';
 
-/** The cell's API address from /config.json, read once (and again after a failed read). */
-let apiUrl: Promise<string | null> | undefined;
-function readApiUrl(): Promise<string | null> {
-  apiUrl ??= readConfig()
-    .then((config) => config?.apiUrl ?? null)
-    .catch((error: unknown) => {
-      apiUrl = undefined;
-      throw error;
-    });
-  return apiUrl;
+/** The site's /config.json, read once for the page (and again after a failed read). */
+let config: Promise<Config | null> | undefined;
+export function siteConfig(): Promise<Config | null> {
+  config ??= readConfig().catch((error: unknown) => {
+    config = undefined;
+    throw error;
+  });
+  return config;
 }
+
+/** The cell's API address, or null where the site has none. */
+const readApiUrl = async () => (await siteConfig())?.apiUrl ?? null;
 
 /**
  * The test build's in-memory API (`--mode e2e`; the production build leaves it out): one per
  * sign-in, shared by every screen that uses it, keyed by whoever that sign-in says is signed in.
  */
 const testBuildApis = new WeakMap<Auth, ApiClient>();
-function testBuildApi(auth: Auth): ApiClient | null {
+export function testBuildApi(auth: Auth): ApiClient | null {
   if (import.meta.env.MODE !== 'e2e') return null;
   let api = testBuildApis.get(auth);
   if (!api) {

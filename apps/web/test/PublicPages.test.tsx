@@ -20,6 +20,7 @@ import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { ChatContext } from '../src/lib/chat/service.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { fakeColourScheme } from './dark-browser.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
@@ -36,11 +37,15 @@ const VALUES: McpConnect = {
   claudeCodeClientId: 'code-456',
 };
 
-function renderHelp(values: McpConnect | null, read = async () => values) {
+function renderHelp(values: McpConnect | null, read = async () => values, chat = false) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
-      <HelpPage read={read} />
+      <ChatContext.Provider
+        value={async () => (chat ? { url: 'https://chat.example', fetch } : null)}
+      >
+        <HelpPage read={read} />
+      </ChatContext.Provider>
     </QueryClientProvider>,
   );
 }
@@ -295,6 +300,23 @@ describe('the privacy policy (#304)', () => {
     });
   });
 
+  // #857: what a policy says of the chat holds on every stage: it says so before it happens.
+  it('says what the chat sends, to whom, and what is kept', () => {
+    const { container } = render(<PrivacyPage />);
+    for (const words of [
+      'Effective December 23, 2026',
+      'when you agreed to use it, and to use it for the chat.',
+      'and an open chat conversation in the tab’s storage until you close the tab or sign out.',
+      'a task’s text goes to that provider instead, and so do your chat messages.',
+      'The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider.',
+      'JobDeputy passes your messages on and doesn’t keep them',
+      'JobDeputy doesn’t receive your conversations with an assistant you connect',
+      '(The chat inside JobDeputy is different: see “Which AI models see it?”.)',
+    ]) {
+      expect(container.textContent).toContain(words);
+    }
+  });
+
   it('links the support address and the maintainers', () => {
     render(<PrivacyPage />);
     const email = screen.getAllByRole('link', { name: copy.support.email });
@@ -328,6 +350,16 @@ describe('the help page (#304)', () => {
   it('says where to find the values where the site has none', async () => {
     renderHelp(null);
     expect(await screen.findByText(copy.helpPage.claude.signInForValues)).toBeTruthy();
+  });
+
+  it('answers “Can I chat with my deputy?” only where the site has the chat (#857)', async () => {
+    renderHelp(VALUES);
+    await screen.findByLabelText('Server address');
+    expect(screen.queryByRole('heading', { name: 'Can I chat with my deputy?' })).toBeNull();
+    cleanup();
+    renderHelp(VALUES, undefined, true);
+    const heading = await screen.findByRole('heading', { name: 'Can I chat with my deputy?' });
+    expect(heading.closest('li')?.textContent).toContain('You can send up to 50 messages a day.');
   });
 
   it('explains every permission an assistant can be given', async () => {

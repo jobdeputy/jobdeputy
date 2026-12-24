@@ -372,6 +372,21 @@ describe('amplifyAuth', () => {
     await expect(auth.tier()).resolves.toBe('free');
   });
 
+  it('reads the person’s ID from the access token (#857)', async () => {
+    const auth = await load();
+    await expect(auth.userId()).resolves.toBeNull();
+    localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'abc');
+    const claims = (payload: object) => ({ tokens: { accessToken: { payload } } });
+    amplify.fetchAuthSession.mockResolvedValue(claims({ sub: 'user-1' }));
+    await expect(auth.userId()).resolves.toBe('user-1');
+    amplify.fetchAuthSession.mockResolvedValue(claims({}));
+    await expect(auth.userId()).resolves.toBeNull();
+    amplify.fetchAuthSession.mockRejectedValue(
+      Object.assign(new Error('x'), { name: 'NetworkError' }),
+    );
+    await expect(auth.userId()).rejects.toMatchObject({ kind: 'offline' });
+  });
+
   it('reads admin from the access token’s groups (#324)', async () => {
     const auth = await load();
     await expect(auth.isAdmin()).resolves.toBe(false);

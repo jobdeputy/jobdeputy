@@ -12,3 +12,12 @@ export function HeaderAside({ children }: { children: ReactNode }) {
   const slot = useContext(HeaderAsideSlot);
   return slot ? createPortal(children, slot) : null;
 }
+
+/** Where a signed-in page's own item in the menu goes, after the places (set by SignedInLayout). */
+export const MenuEndSlot = createContext<HTMLElement | null>(null);
+
+/** #857: puts its child last among the menu's places, for as long as it is on screen (the chat). */
+export function MenuEnd({ children }: { children: ReactNode }) {
+  const slot = useContext(MenuEndSlot);
+  return slot ? createPortal(children, slot) : null;
+}

@@ -888,6 +888,65 @@ export const SCREENS: Screen[] = [
       await page.getByLabel('API key').waitFor();
     },
   },
+  // #857: where the site has the chat, the key's form with its wider agreement, and a key's card
+  // with the way to take the chat's part of it back.
+  chatScreen(
+    'ai-model-add-key-chat',
+    async (page) => {
+      await toAiModel(page);
+      await page.getByRole('button', { name: 'Add key for OpenAI' }).click();
+      await page.getByLabel('API key').waitFor();
+    },
+    false,
+  ),
+  chatScreen('ai-model-chat', toChatKey, false),
+  // #857: the chat's panel, in each of its states.
+  chatScreen('chat-no-key', async (page) => {
+    await toJobs(page);
+    await openChat(page);
+    await chatPanel(page).getByRole('link', { name: 'Add your key' }).waitFor();
+  }),
+  chatScreen('chat-checking', async (page) => {
+    await toChatKey(page, madeUpKey('still-checking'));
+    await openChat(page);
+    await chatPanel(page)
+      .getByText(/is being checked/)
+      .waitFor();
+  }),
+  chatScreen('chat-key-failed', async (page) => {
+    await toChatKey(page);
+    await replaceChatKey(page, madeUpKey('wrong'));
+    await openChat(page);
+    await chatPanel(page).getByRole('link', { name: 'Fix your key' }).waitFor();
+  }),
+  chatScreen('chat-agreement', toChatAgreement),
+  chatScreen('chat-ready', toChatReady),
+  chatScreen('chat-answer', async (page) => {
+    await toChatReady(page);
+    await askChat(page, 'What should I apply to today?');
+    await answered(page);
+  }),
+  chatScreen('chat-answering', async (page) => {
+    await toChatReady(page);
+    await answerWith(page, 'slow');
+    await askChat(page, 'What should I apply to today?');
+    await chatPanel(page).getByText('Senior Backend', { exact: false }).waitFor();
+  }),
+  chatScreen('chat-broken-off', async (page) => {
+    await toChatReady(page);
+    await answerWith(page, 'chat-unavailable');
+    await askChat(page, 'What should I apply to today?');
+    await chatPanel(page).getByRole('button', { name: 'Try again' }).waitFor();
+  }),
+  chatScreen('chat-daily-limit', async (page) => {
+    await toChatReady(page);
+    await answerWith(page, 'chat-daily-limit');
+    await askChat(page, 'What should I apply to today?');
+    await chatPanel(page)
+      .getByText(/You can send more from/)
+      .first()
+      .waitFor();
+  }),
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
   // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
@@ -1323,6 +1382,116 @@ async function toAiModel(page: Page) {
     page.locator('details').filter({ has: page.getByText('Use your own key', { exact: true }) }),
   );
   await page.getByRole('radio', { name: /JobDeputy’s free model/ }).waitFor();
+}
+
+/**
+ * #857: a screen of a site that has the in-app chat (the test build's has it only when asked, as
+ * prod has none). At the window's size where the panel is open: it is fixed to it.
+ */
+function chatScreen(name: string, steps: (page: Page) => Promise<void>, windowOnly = true): Screen {
+  return {
+    name,
+    path: '/',
+    before: turnChatOn,
+    open: 'Get started free',
+    still: true,
+    windowOnly,
+    steps,
+  };
+}
+
+export async function turnChatOn(page: Page) {
+  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-chat.on', '1'));
+}
+
+/** How the next answers go: src/lib/api/fake-chat.ts. Null: whole. */
+export async function answerWith(page: Page, how: string | null) {
+  await page.evaluate((value) => {
+    if (value === null) sessionStorage.removeItem('jobdeputy.fake-chat.answer');
+    else sessionStorage.setItem('jobdeputy.fake-chat.answer', value);
+  }, how);
+}
+
+/** The chat, beside the page or over it. */
+export function chatPanel(page: Page): Locator {
+  const name = 'Chat';
+  return page
+    .getByRole('dialog', { name, exact: true })
+    .or(page.getByRole('complementary', { name, exact: true }));
+}
+
+export const chatButton = (page: Page) =>
+  page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('button', { name: 'Chat', exact: true });
+
+export async function openChat(page: Page) {
+  await press(chatButton(page));
+  await chatPanel(page).waitFor();
+  await settled(page);
+}
+
+/** From repeated letters, so no secret scanner mistakes it for a real key. */
+const madeUpKey = (part = '') => `sk-test-${part}${'x'.repeat(24)}1234`;
+
+/** An OpenAI key saved and chosen, its agreement given with it. */
+export async function toChatKey(page: Page, apiKey = madeUpKey()) {
+  await toAiModel(page);
+  await press(page.getByRole('button', { name: 'Add key for OpenAI' }));
+  await saveChatKey(page, apiKey);
+  await press(page.getByRole('radio', { name: /OpenAI/ }));
+  // Said under the choice once it is saved: it moves the keys below it down.
+  await page
+    .locator('#ai-choice')
+    .getByText('Saved. Your deputy now uses your OpenAI key.')
+    .waitFor();
+  await settled(page);
+}
+
+async function saveChatKey(page: Page, apiKey: string) {
+  await page.getByLabel('API key').fill(apiKey);
+  await page.getByRole('checkbox', { name: /my chat messages and applications/ }).check();
+  await press(page.getByRole('button', { name: 'Save key' }));
+  // What the key's card says of it: src/lib/api/fake.ts goes by the key's own words.
+  const state = apiKey.includes('wrong')
+    ? /The provider rejected this key/
+    : apiKey.includes('still-checking')
+      ? /Being checked now/
+      : /^Ready/;
+  await serverWork(page, page.getByText(state).first());
+}
+
+async function replaceChatKey(page: Page, apiKey: string) {
+  await press(page.getByRole('button', { name: 'Replace key for OpenAI' }));
+  await saveChatKey(page, apiKey);
+}
+
+/** The panel asking for the agreement: taken back on the key's card. */
+export async function toChatAgreement(page: Page) {
+  await toChatKey(page);
+  await press(page.getByRole('button', { name: 'Stop using it for the chat for OpenAI' }));
+  await page.getByText('The chat may use this key.').waitFor({ state: 'detached' });
+  await openChat(page);
+  await chatPanel(page).getByRole('button', { name: 'Start chatting' }).waitFor();
+}
+
+/** A key that works, on Matches, the panel open and empty. */
+export async function toChatReady(page: Page) {
+  await toChatKey(page);
+  await openPlace(page, 'Jobs');
+  await openChat(page);
+  await chatPanel(page).getByRole('textbox', { name: 'Your message' }).waitFor();
+}
+
+export async function askChat(page: Page, message: string) {
+  await chatPanel(page).getByRole('textbox', { name: 'Your message' }).fill(message);
+  await press(chatPanel(page).getByRole('button', { name: 'Send' }));
+}
+
+/** The canned answer, whole. */
+export async function answered(page: Page) {
+  await chatPanel(page).getByRole('link', { name: 'Jobs for you' }).last().waitFor();
+  await chatPanel(page).getByRole('button', { name: 'Send' }).waitFor();
 }
 
 async function toResumes(page: Page) {

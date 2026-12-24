@@ -2,7 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { AppNav, SettingsButton } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
-import { HeaderAsideSlot } from '@/components/header-aside.tsx';
+import { HeaderAsideSlot, MenuEndSlot } from '@/components/header-aside.tsx';
 import { useDayNight } from '@/components/landing/day-night.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
@@ -51,12 +51,15 @@ export function SignedInLayout({
   const night = setUp && mode === 'night';
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
+  // And in the menu, after its places, with MenuEnd (#857: the chat).
+  const [menuEnd, setMenuEnd] = useState<HTMLElement | null>(null);
   return (
     <div
       data-mode={setUp ? mode : undefined}
       className={cn(
         // Under md the menu is a bar over the window's foot: the page ends above it (#853).
-        'grid min-h-dvh pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        // #857: and beside the open chat, on a wide screen (components/chat/chat.tsx).
+        'grid min-h-dvh pe-[var(--chat-width,0px)] pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
         setUp && 'text-ink',
         // #473: the set-up on the sign-in pages' background: their soft shapes on paper
         // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
@@ -111,9 +114,11 @@ export function SignedInLayout({
         }
       >
         {/* Beside `main`, not inside it: a landmark of its own. */}
-        {menu && <AppNav path={menuPath} />}
+        {menu && <AppNav path={menuPath} endRef={setMenuEnd} />}
         <main className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-          <HeaderAsideSlot.Provider value={aside}>{children}</HeaderAsideSlot.Provider>
+          <HeaderAsideSlot.Provider value={aside}>
+            <MenuEndSlot.Provider value={menuEnd}>{children}</MenuEndSlot.Provider>
+          </HeaderAsideSlot.Provider>
         </main>
       </div>
       {footer && <SlimFooter settingUp={!report} />}

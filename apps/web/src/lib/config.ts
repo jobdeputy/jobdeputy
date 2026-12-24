@@ -24,6 +24,11 @@ export interface Config {
   readonly extensionIds?: readonly string[];
   /** #122: the MCP server and its public OAuth client, for the Connect page (shared stacks). */
   readonly mcp?: McpConnect;
+  /**
+   * #857 (0036): where a message to the in-app chat is sent, on stages that have the chat (not
+   * prod). Absent: there is no chat, and nothing of it shows.
+   */
+  readonly chat?: { readonly url: string };
 }
 
 /** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
@@ -125,6 +130,7 @@ export async function readConfig(): Promise<Config | null> {
           }
         : {}),
       ...(mcpOf(config.mcp) ?? {}),
+      ...(chatOf(config.chat) ?? {}),
     };
   }
   // The deploy writes the config whole, so anything else is not ours: the app's own page means
@@ -162,6 +168,17 @@ function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
     return new URL(url).protocol === 'https:'
       ? { mcp: { url, clientId, ...local, ...generic, ...documents } }
       : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** #857: the chat's address, only an https one (the person's token goes there). */
+function chatOf(value: unknown): { chat: { url: string } } | undefined {
+  const { url } = (value ?? {}) as { url?: unknown };
+  if (typeof url !== 'string') return undefined;
+  try {
+    return new URL(url).protocol === 'https:' ? { chat: { url } } : undefined;
   } catch {
     return undefined;
   }

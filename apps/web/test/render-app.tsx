@@ -6,6 +6,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
+import { ChatContext, type ReadChat } from '../src/lib/chat/service.ts';
 import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
 // The signed-in pages, which the app imports when it first shows them: read here, before any test
 // begins. Read cold inside a file's first test, they used up its first wait on a busy machine (#856).
@@ -25,16 +26,24 @@ export async function renderApp(
   {
     waitForPage = true,
     extension = null,
-  }: { waitForPage?: boolean; extension?: ExtensionLink | null } = {},
+    chat = async () => null,
+  }: {
+    waitForPage?: boolean;
+    extension?: ExtensionLink | null;
+    /** #857: the in-app chat; none unless a test gives one, as in prod. */
+    chat?: ReadChat;
+  } = {},
 ) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={queries}>
       <AuthContext.Provider value={auth}>
         <ApiContext.Provider value={api}>
-          <ExtensionContext.Provider value={extension}>
-            <App />
-          </ExtensionContext.Provider>
+          <ChatContext.Provider value={chat}>
+            <ExtensionContext.Provider value={extension}>
+              <App />
+            </ExtensionContext.Provider>
+          </ChatContext.Provider>
         </ApiContext.Provider>
       </AuthContext.Provider>
     </QueryClientProvider>,
