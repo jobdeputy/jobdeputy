@@ -13,6 +13,8 @@ const RESOURCE_BUDGET = 450;
 interface Resource {
   Type: string;
   Properties: Record<string, unknown>;
+  DeletionPolicy?: string;
+  UpdateReplacePolicy?: string;
 }
 
 /** Every stack of an app, by name, as synthesized. */
@@ -106,5 +108,31 @@ describe('API Gateway may call each Lambda behind an API through one permission 
     }
     // And no permission for a function no route calls.
     expect(permissions).toHaveLength(called.size);
+  });
+});
+
+describe('each queue policy is kept when it leaves the template (#1009, step 1 of 2)', () => {
+  // Deleting an AWS::SQS::QueuePolicy clears its queue's policy, and CloudFormation deletes the old
+  // policies after it has written the shared one that replaces them. Kept, they go without a request.
+  const withQueues = stacks.filter(([, r]) => ofType(r, 'AWS::SQS::QueuePolicy').length > 0);
+
+  it('covers the dev, prod, PR, and personal cells', () => {
+    expect(withQueues.map(([name]) => name).sort()).toEqual(
+      expect.arrayContaining([
+        'jobdeputy-dev-iad',
+        'jobdeputy-dev-nava-iad',
+        'jobdeputy-dev-pr12-iad',
+        'jobdeputy-prod-iad',
+      ]),
+    );
+  });
+
+  it.each(withQueues)('%s keeps every queue policy', (_name, resources) => {
+    const policies = ofType(resources, 'AWS::SQS::QueuePolicy');
+    expect(policies.length).toBeGreaterThan(0);
+    for (const policy of policies) {
+      expect(policy.DeletionPolicy).toBe('Retain');
+      expect(policy.UpdateReplacePolicy).toBe('Retain');
+    }
   });
 });
