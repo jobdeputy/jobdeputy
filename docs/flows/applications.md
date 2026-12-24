@@ -71,6 +71,43 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 - Below 80% applying is still allowed (0015): Apply on the employer’s site stays beside the main button, as it does at every stage before (Apply without tailoring when there is no résumé).
 - The person's AI setting (`GET /me/ai-keys` and `GET /me/ai-settings`) is read only when the free runs are used up and there is no résumé or draft.
 
+## Putting a job aside (#1037)
+
+**Not for me**, a quiet action on each job in Jobs for you (its row, and its pane under the next step), puts the job aside at one press. A line takes the job's place, with **Undo** and six reasons, none of which has to be pressed: *Wrong level*, *Wrong place*, *Pay too low*, *Wrong kind of work*, *Not this company*, *Something else*. A reason is stored and does nothing more; there is no free text. **Jobs you put aside**, on the same page, lists them, the last one first, each with **Bring back** while its posting is open.
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Web as Web app
+  participant API as Jobs API
+  participant DB as jobs + audit
+  participant U as usage COMPANY#
+  participant C as Later crawls
+  User->>Web: Not for me
+  Web->>API: PUT /me/jobs/{jobId}/follow-up {putAside: {}}
+  API->>DB: TransactWrite: SET putAside, REMOVE ttl; job.put_aside
+  API->>U: the job's place freed
+  API-->>Web: the job, hidden
+  Web->>User: Put aside: … Undo, and why?
+  opt a reason
+    Web->>API: the same, {putAside: {reason}}
+  end
+  opt Undo or Bring back
+    Web->>API: {putAside: null}
+    API->>DB: TransactWrite: REMOVE putAside; job.brought_back
+    API->>U: the place given back
+  end
+  C->>DB: the posting still listed: the job is updated, putAside untouched, no ttl
+```
+
+- **It never comes back by itself.** The mark is on the person's own job (`jobs` `putAside`), which no crawl, scoring run or daily pick writes. While its posting is open the job has no expiry, so a later crawl finds it and never saves it as new. Once the posting closes, it goes after 7 days, as any closed job. A job added without a page to read again (pasted, or one of the daily picks) is never seen to close, so it stays until the account is deleted.
+- **Where it is left out:** Jobs for you, Today and its counts, the companies and jobs lists, the daily picks and their email, a tailoring's and a letter's choice of jobs, and the open jobs Today and an empty Jobs for you offer. Find jobs still lists the posting: there, *Keep this job* brings the job back.
+- **Its company's place** is freed at once; the next job at that company comes in with the next crawl. A job brought back takes its place again. If a crawl filled it meanwhile, or a filter now leaves the job out, the app says it isn't in Jobs for you.
+- **Not a stage.** `status` stays `new`. An application can't be put aside (409 `already-applied`), and applying removes the mark.
+- **The web app only.** The change goes on the follow-up's route, which only a web sign-in may use: what a person says of a job of theirs. It has a body of its own, so neither changes the other. Assistants, the extension and the in-app chat can't put a job aside, bring it back or read why: the job is not in what they list. The audit says a job was put aside or brought back, never the reason.
+- **The switch:** `putAside` in `STAGES` (`infra/config/stages.ts`): `true` for dev, `false` for prod until the maintainer has approved the privacy policy's lines. On, the jobs API has `PUT_ASIDE` `on`, and the web app's `/config.json` has `putAside: true`. Off, both are absent: the web app shows no *Not for me* and no list, and the API refuses the change and the list (400), so a page open since before never says it saved. A job already put aside stays out of every list.
+- **Failures:** one that didn't save says so by the button and changes nothing. If the place could not be freed after the job was saved, the job is still put aside, and the next crawl frees it.
+
 ## Today, the home screen (#855)
 
 The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read, and the list of what waits for a review (`components/today/`): no AI call, nothing stored, and nothing here applies for the person or starts a tailoring run.

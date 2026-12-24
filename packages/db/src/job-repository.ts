@@ -10,6 +10,8 @@ import {
   type FollowUpBody,
   JOB_SUMMARY_FIELDS,
   type JobStage,
+  type PutAside,
+  type PutAsideReason,
 } from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
@@ -141,9 +143,18 @@ export interface RelevanceDecision {
   limitState?: LimitState;
 }
 
-/** Hidden jobs expire (T08c): the filter dropped them, or the company limit did. */
-export const isHidden = (fit: { filter?: { state: string }; limitState?: LimitState }) =>
-  fit.filter?.state === 'not_relevant' || fit.limitState === 'over_limit';
+/**
+ * Not listed: the filter dropped it, or the company limit did (T08c: these expire), or (#1037) the
+ * person put it aside, which keeps it while its posting is open.
+ */
+export const isHidden = (job: {
+  filter?: { state: string };
+  limitState?: LimitState;
+  putAside?: PutAside;
+}) =>
+  job.putAside !== undefined ||
+  job.filter?.state === 'not_relevant' ||
+  job.limitState === 'over_limit';
 
 /**
  * #52, #125: the tailored résumé and cover letter applying to the job records: its newest of
@@ -259,6 +270,11 @@ export interface Job extends JobPosting {
   /** #1021: the person's own note on the application (removed on undo). Only the web app reads it. */
   note?: ApplicationNote;
   /**
+   * #1037: the person put it aside ("Not for me"), and why if they said. Their own field: only they
+   * write it, and only a `new` job has one (applying removes it).
+   */
+  putAside?: PutAside;
+  /**
    * #273: the application packet an assistant applied with (record_application), copied from
    * `usage` `PACKET#` when the apply is recorded: the evidence #248's streak compares, kept as
    * long as the job (the packet's record expires after 30 days). Removed on undo.
@@ -360,6 +376,15 @@ export type FollowUpResult =
   | { kind: 'not-applied'; job: Job }
   | { kind: 'conflict'; job: Job };
 
+/** #1037: what `putAside` did; `applied`: the job has its own stages, so it can't be put aside. */
+export type PutAsideResult =
+  | { kind: 'ok'; job: Job }
+  | { kind: 'not-found' }
+  | { kind: 'applied'; job: Job };
+
+/** #1037: pages of a person's jobs (1 MB each) read for one page of those they put aside. */
+export const PUT_ASIDE_READS = 5;
+
 /** #49: the fields a list of jobs shows (`JOB_SUMMARY_FIELDS` in packages/shared). */
 export const SUMMARY_FIELDS = JOB_SUMMARY_FIELDS satisfies readonly (keyof Job)[];
 
@@ -404,7 +429,7 @@ export class JobRepository {
   /**
    * Creates or updates each job, one idempotent update per job (a retried crawl writes
    * the same values again). Never overwrites the user's own fields (`status`,
-   * `starred`, `note`), and never removes a field this crawl did not read.
+   * `starred`, `note`, `putAside`), and never removes a field this crawl did not read.
    */
   async save(userId: string, jobs: JobPosting[], context: SaveContext): Promise<SaveStats> {
     const stats: SaveStats = { found: jobs.length, created: 0, updated: 0 };
@@ -525,7 +550,9 @@ export class JobRepository {
             : {}),
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
-          ReturnValues: 'UPDATED_OLD',
+          // #1037: a job hidden now needs to know whether the person put it aside (the whole item
+          // before the write: this one never touches that field).
+          ReturnValues: hides ? 'ALL_OLD' : 'UPDATED_OLD',
         }),
       );
     } catch (error) {
@@ -547,14 +574,20 @@ export class JobRepository {
     // #385: brought again with no match now: the old match, and the apply page it gave, go.
     else if (brought && job.matchUnchecked === undefined) await this.dropMatch(userId, job.jobId);
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
-    if (hides && old?.status !== undefined && old.status !== 'new') {
+    // #1037: nor one they put aside while its posting is open, or a later crawl would offer it anew.
+    if (
+      hides &&
+      old?.status !== undefined &&
+      (old.status !== 'new' || old.putAside !== undefined)
+    ) {
       await this.client
         .send(
           new UpdateCommand({
             TableName: this.table,
             Key: { userId, jobId: job.jobId },
             UpdateExpression: 'REMOVE #ttl',
-            ConditionExpression: 'attribute_exists(userId) AND #status <> :new',
+            ConditionExpression:
+              'attribute_exists(userId) AND (#status <> :new OR (attribute_exists(putAside) AND attribute_not_exists(closedAt)))',
             ExpressionAttributeNames: { '#ttl': 'ttl', '#status': 'status' },
             ExpressionAttributeValues: { ':new': 'new' },
           }),
@@ -895,7 +928,8 @@ export class JobRepository {
             Key: { userId, jobId },
             UpdateExpression: `SET ${[...sets, ...(expires ? [`${path('ttl')} = if_not_exists(#ttl, :ttl)`] : [])].join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
             ConditionExpression: expires
-              ? `attribute_exists(userId) AND ${path('status')} = :new`
+              ? // #1037: nor one the person put aside: it stays while its posting is open.
+                `attribute_exists(userId) AND ${path('status')} = :new AND attribute_not_exists(putAside)`
               : 'attribute_exists(userId)',
             ExpressionAttributeNames: names,
             ExpressionAttributeValues: {
@@ -906,7 +940,7 @@ export class JobRepository {
         );
         return;
       } catch (error) {
-        // Not `new` (the user acted on it): change it without an expiry. Gone: skip.
+        // Not `new`, or put aside (the user acted on it): change it without an expiry. Gone: skip.
         if (!isConditionFailure(error)) throw error;
       }
     }
@@ -949,6 +983,18 @@ export class JobRepository {
         },
       ]),
     );
+  }
+
+  /**
+   * #1037: which of these jobs the person put aside: a ranking gives them no place at their company.
+   * Read consistently: one put aside just before must not take its place back.
+   */
+  async putAsideAmong(userId: string, jobIds: string[]): Promise<Set<string>> {
+    const found = await this.batchGet(userId, jobIds, {
+      ProjectionExpression: 'jobId, putAside',
+      ConsistentRead: true,
+    });
+    return new Set(found.filter((j) => j.putAside !== undefined).map((j) => String(j.jobId)));
   }
 
   /** T08d3: which of these jobs already have a description (missing jobs have none). */
@@ -998,7 +1044,8 @@ export class JobRepository {
 
   /**
    * One page of the user's jobs, in key order (stable, not by time: `jobId` is a hash).
-   * `shown` (T08c) leaves out jobs the filter or the company limit hid; then a page can
+   * `shown` (T08c) leaves out jobs the filter or the company limit hid, or (#1037) the person put
+   * aside; then a page can
    * hold fewer than `limit` jobs (even none) and still have a next one. Sorting comes
    * with the interface (T09).
    */
@@ -1016,7 +1063,7 @@ export class JobRepository {
         ...(shown
           ? {
               FilterExpression:
-                '(attribute_not_exists(#filter.#state) OR #filter.#state <> :dropped) AND (attribute_not_exists(#limitState) OR #limitState <> :over)',
+                '(attribute_not_exists(#filter.#state) OR #filter.#state <> :dropped) AND (attribute_not_exists(#limitState) OR #limitState <> :over) AND attribute_not_exists(putAside)',
               ExpressionAttributeNames: {
                 '#filter': 'filter',
                 '#state': 'state',
@@ -1227,6 +1274,9 @@ export class JobRepository {
       if (change.from === 'new') {
         set.push('appliedAt = :now');
         saved.appliedAt = now;
+        // #1037: put aside, and applied to after all: an application like any other.
+        remove.push('putAside');
+        delete saved.putAside;
         // #273: only an apply records a packet; a later stage never carries one.
         if (appliedPacket && change.stage === 'applied') {
           set.push('appliedPacket = :packet');
@@ -1530,6 +1580,176 @@ export class JobRepository {
     }
     const job = await this.getConsistent(userId, jobId);
     return job ? { kind: 'ok', job } : { kind: 'not-found' };
+  }
+
+  /**
+   * #1037: the person puts a job aside, or says why (another reason, or none), with its audit entry
+   * in the same transaction the first time; a reason alone changes no history. Only a `new` job: an
+   * applied one has its stages. While its posting is open it never expires (`ttl` goes), so a crawl
+   * that lists it again finds it put aside; the close sets the expiry, as for any job never acted on.
+   */
+  async setPutAside(
+    userId: string,
+    jobId: string,
+    { reason }: { reason?: PutAsideReason | undefined },
+    audit: AuditWrite,
+  ): Promise<PutAsideResult> {
+    return this.changeAside(userId, jobId, audit, async (job, now) => {
+      const putAside: PutAside = { ...(reason ? { reason } : {}), at: job.putAside?.at ?? now };
+      const saved: Job = { ...job, putAside, updatedAt: now };
+      const open = job.closedAt === undefined;
+      if (open) delete saved.ttl;
+      return {
+        saved,
+        set: ['putAside = :aside'],
+        remove: open ? ['#ttl'] : [],
+        names: open ? { '#ttl': 'ttl' } : {},
+        values: { ':aside': putAside },
+        audited: job.putAside === undefined,
+      };
+    });
+  }
+
+  /**
+   * #1037: the person brings back a job they put aside. A closed one, or one the filter or the
+   * company limit hides by now, expires at `expiresAt` again (T08c). Not put aside: nothing to do.
+   */
+  async bringBack(
+    userId: string,
+    jobId: string,
+    audit: AuditWrite,
+    /** Read only when needed: a closed or hidden job. */
+    expiresAt: () => Promise<number>,
+  ): Promise<PutAsideResult> {
+    return this.changeAside(userId, jobId, audit, async (job, now) => {
+      if (job.putAside === undefined) return undefined;
+      const { putAside: _gone, ...rest } = job;
+      const saved: Job = { ...rest, updatedAt: now };
+      const expires = job.closedAt !== undefined || isHidden(rest) ? await expiresAt() : undefined;
+      if (expires !== undefined) saved.ttl = job.ttl ?? expires;
+      return {
+        saved,
+        set: expires === undefined ? [] : ['#ttl = if_not_exists(#ttl, :expires)'],
+        remove: ['putAside'],
+        names: expires === undefined ? {} : { '#ttl': 'ttl' },
+        values: expires === undefined ? {} : { ':expires': expires },
+        audited: true,
+      };
+    });
+  }
+
+  /**
+   * One change to a `new` job's `putAside`, from the job as read. What decides its expiry (closed,
+   * hidden) and the mark itself are held as read: changed meanwhile, it is read and tried again.
+   */
+  private async changeAside(
+    userId: string,
+    jobId: string,
+    audit: AuditWrite,
+    change: (
+      job: Job,
+      now: string,
+    ) => Promise<
+      | {
+          saved: Job;
+          set: string[];
+          remove: string[];
+          names: Record<string, string>;
+          values: Record<string, unknown>;
+          audited: boolean;
+        }
+      | undefined
+    >,
+  ): Promise<PutAsideResult> {
+    for (let tries = 1; ; tries++) {
+      const job = await this.getConsistent(userId, jobId);
+      if (!job) return { kind: 'not-found' };
+      if (job.status !== 'new') return { kind: 'applied', job };
+      const at = this.now();
+      const now = at.toISOString();
+      const made = await change(job, now);
+      if (!made) return { kind: 'ok', job };
+      const { saved, set, remove, names, values, audited } = made;
+      const conditions = ['#status = :new'];
+      const asRead = (path: string, key: string, was: unknown) => {
+        if (was === undefined) conditions.push(`attribute_not_exists(${path})`);
+        else {
+          conditions.push(`${path} = ${key}`);
+          values[key] = was;
+        }
+      };
+      asRead('putAside.at', ':wasAside', job.putAside?.at);
+      asRead('closedAt', ':wasClosed', job.closedAt);
+      asRead('#filter.#state', ':wasState', job.filter?.state);
+      asRead('limitState', ':wasLimit', job.limitState);
+      try {
+        await transactWrite(this.client, {
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.table,
+                Key: { userId, jobId },
+                UpdateExpression: `SET ${[...set, 'updatedAt = :now'].join(', ')}${
+                  remove.length > 0 ? ` REMOVE ${remove.join(', ')}` : ''
+                }`,
+                ConditionExpression: conditions.join(' AND '),
+                ExpressionAttributeNames: {
+                  ...names,
+                  '#status': 'status',
+                  '#filter': 'filter',
+                  '#state': 'state',
+                },
+                ExpressionAttributeValues: { ...values, ':new': 'new', ':now': now },
+              },
+            },
+            ...(audited ? [auditPut(audit, userId, at)] : []),
+          ],
+        });
+      } catch (error) {
+        if (cancellationCodes(error)?.[0] !== 'ConditionalCheckFailed') throw error;
+        if (tries >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('put aside');
+        continue;
+      }
+      return { kind: 'ok', job: saved };
+    }
+  }
+
+  /**
+   * #1037: the jobs the person put aside, in key order, at most `limit`; their items are found among
+   * all of the person's (no index), at most `PUT_ASIDE_READS` pages of them, so a page can be short
+   * and still have a next one. Read consistently: a job put aside a moment ago is there.
+   */
+  async listPutAside(
+    userId: string,
+    limit: number,
+    after?: string,
+  ): Promise<{ items: JobSummaryItem[]; next?: string }> {
+    const names = Object.fromEntries(SUMMARY_FIELDS.map((field, i) => [`#s${i}`, field]));
+    const items: JobSummaryItem[] = [];
+    let start = after;
+    for (let read = 0; read < PUT_ASIDE_READS; read++) {
+      const res = await this.client.send(
+        new QueryCommand({
+          TableName: this.table,
+          KeyConditionExpression: 'userId = :u',
+          FilterExpression: 'attribute_exists(putAside)',
+          ProjectionExpression: Object.keys(names).join(', '),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: { ':u': userId },
+          ConsistentRead: true,
+          ...(start !== undefined ? { ExclusiveStartKey: { userId, jobId: start } } : {}),
+        }),
+      );
+      items.push(...((res.Items ?? []) as unknown as JobSummaryItem[]));
+      const last = res.LastEvaluatedKey?.jobId;
+      if (items.length > limit || (items.length === limit && typeof last === 'string')) {
+        const page = items.slice(0, limit);
+        return { items: page, next: (page.at(-1) as JobSummaryItem).jobId };
+      }
+      if (typeof last !== 'string') return { items };
+      start = last;
+    }
+    return { items, ...(start !== undefined ? { next: start } : {}) };
   }
 
   /**

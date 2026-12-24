@@ -2133,6 +2133,49 @@ export const en = {
       /** A job opened here left Jobs for you without this page's doing (another tab, or a crawl). */
       left: '{title} at {company} is no longer in Jobs for you: it was marked as applied elsewhere, or its posting closed.',
     },
+    /** #1037: a job put aside, with an optional reason, its undo, and the list of them. */
+    aside: {
+      action: 'Not for me',
+      /** Read out on the button: which job. */
+      actionLabel: 'Not for me: {title} at {company}',
+      saving: 'Putting it aside…',
+      /** In the job's place, once it is put aside. */
+      done: 'Put aside: {title} at {company}.',
+      /** Names the choices under it; none has to be pressed. */
+      why: 'Want to say why?',
+      reasons: {
+        level: 'Wrong level',
+        place: 'Wrong place',
+        pay: 'Pay too low',
+        kind: 'Wrong kind of work',
+        company: 'Not this company',
+        other: 'Something else',
+      },
+      reasonFailed: 'That reason didn’t save. Try again.',
+      /** The list: how to open it, and back. */
+      open: 'Jobs you put aside',
+      close: 'Back to your jobs',
+      title: 'Jobs you put aside',
+      line: 'You won’t be shown these again unless you bring them back.',
+      loading: 'Loading the jobs you put aside',
+      loadFailed: 'The jobs you put aside didn’t load.',
+      emptyTitle: 'Nothing put aside',
+      emptyLine: 'Press Not for me on a job, and you find it here.',
+      on: 'Put aside {date}',
+      closed: 'Its posting has closed',
+      newTab: '(opens in a new tab)',
+      bringBack: 'Bring back',
+      bringBackLabel: 'Bring back: {title} at {company}',
+      bringing: 'Bringing it back…',
+      /** Brought back, but the person’s filters or the company’s other jobs leave it out now. */
+      notListed:
+        '{title} at {company} is no longer put aside, but it isn’t in Jobs for you right now: your filters or the company’s other jobs leave it out.',
+      /** #1037: the list’s own `left`, where jobs can be put aside too. */
+      leftOrAside:
+        '{title} at {company} is no longer in Jobs for you: it was put aside or marked as applied elsewhere, or its posting closed.',
+      /** In the list, a job that can’t be brought back any more. */
+      gone: '{title} at {company} is no longer here: it was marked as applied elsewhere, or removed.',
+    },
     /**
      * #51 PR C (decision 0015): in the job pane, the company's tailored résumé: one for its top
      * jobs, with this job's ATS match score (80% is ready), and the keywords it still misses.

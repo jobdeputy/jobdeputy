@@ -5,6 +5,7 @@ import { FactLine, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
 import { linkError, refusal } from '@/components/jobs/find-errors.ts';
 import { postedDay } from '@/components/jobs/job-text.ts';
 import { Section } from '@/components/section.tsx';
+import { notKept } from '@/components/today/today-items.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import {
@@ -16,7 +17,8 @@ import {
 } from '@/lib/api/crawls.ts';
 import { type FirstJob, useFirstJobs } from '@/lib/api/first-jobs.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import { useApplications } from '@/lib/api/jobs.ts';
+import { bringBackAndLook, readAsideJobs, useApplications, useAsideJobs } from '@/lib/api/jobs.ts';
+import { usePutAside } from '@/lib/put-aside.ts';
 
 const text = copy.matchesPage.firstJobs;
 
@@ -37,6 +39,7 @@ export function useKeepJob(latest: Crawl | null, upToDate: boolean) {
   /** The link of the job kept last: what came of it is said in its row (`KeepNote`). */
   const [pressed, setPressed] = useState<string | null>(null);
   const working = latest !== null && isCrawling(latest);
+  const canPutAside = usePutAside();
 
   async function keep(job: FirstJob) {
     if (sending !== null || working) return;
@@ -46,6 +49,22 @@ export function useKeepJob(latest: Crawl | null, upToDate: boolean) {
     setProblem(null);
     setAsked(null);
     try {
+      // #1037: one the person put aside: Keep brings it back. A search would leave it aside.
+      if (canPutAside) {
+        const aside = await readAsideJobs(api).catch(() => []);
+        const held = aside.find((each) => each.jobUrl === job.jobUrl && !each.closedAt);
+        if (held) {
+          if (await bringBackAndLook(api, queries, held.jobId)) {
+            setProblem(
+              fill(copy.matchesPage.aside.notListed, {
+                title: job.title,
+                company: job.companyName,
+              }),
+            );
+          }
+          return;
+        }
+      }
       const crawl = await startCrawl(api, job.jobUrl).catch((failure: unknown) => {
         // The free AI runs are used up: the job is added all the same, without a fit score.
         if (failure instanceof ApiError && failure.code === 'platform-ai-limit-reached') {
@@ -134,8 +153,12 @@ export function FirstJobs({ latest, upToDate }: { latest: Crawl | null; upToDate
   const applications = useApplications();
   const none = applications.isFetchedAfterMount && applications.data?.length === 0;
   const first = useFirstJobs(none);
+  // #1037: nor one the person put aside, once it is known which those are.
+  const canPutAside = usePutAside();
+  const aside = useAsideJobs(canPutAside && none);
+  const known = canPutAside ? aside.data : [];
   // A query turned off still gives what it last read.
-  const jobs = none ? (first.data?.jobs ?? []) : [];
+  const jobs = none && known ? notKept(first.data?.jobs ?? [], known) : [];
   const keeping = useKeepJob(latest, upToDate);
   const { sending, working, keep } = keeping;
   const list = useRef<HTMLUListElement>(null);

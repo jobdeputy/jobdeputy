@@ -104,3 +104,14 @@ describe('the site’s config: a note on each application (#1021)', () => {
     }
   });
 });
+
+describe('the site’s config: putting a job aside (#1037)', () => {
+  it('is on only where the config says exactly so', async () => {
+    serving({ ...BASE, putAside: true });
+    expect(await readConfig()).toEqual({ ...BASE, putAside: true });
+    for (const putAside of [undefined, null, false, 'true', 1, {}]) {
+      serving({ ...BASE, putAside });
+      expect(await readConfig()).toEqual(BASE);
+    }
+  });
+});

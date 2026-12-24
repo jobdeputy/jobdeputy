@@ -9,6 +9,7 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
 import { ChatContext, type ReadChat } from '../src/lib/chat/service.ts';
 import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
+import { PutAsideContext } from '../src/lib/put-aside.ts';
 // The signed-in pages, which the app imports when it first shows them: read here, before any test
 // begins. Read cold inside a file's first test, they used up its first wait on a busy machine (#856).
 import '../src/components/signed-in-pages.tsx';
@@ -29,6 +30,7 @@ export async function renderApp(
     extension = null,
     chat = async () => null,
     notes = false,
+    putAside = false,
   }: {
     waitForPage?: boolean;
     extension?: ExtensionLink | null;
@@ -36,6 +38,8 @@ export async function renderApp(
     chat?: ReadChat;
     /** #1021: a note on each application; none unless a test says so, as in prod. */
     notes?: boolean;
+    /** #1037: a job can be put aside; not unless a test says so, as in prod. */
+    putAside?: boolean;
   } = {},
 ) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -45,9 +49,11 @@ export async function renderApp(
         <ApiContext.Provider value={api}>
           <ChatContext.Provider value={chat}>
             <ApplicationNotesContext.Provider value={notes}>
-              <ExtensionContext.Provider value={extension}>
-                <App />
-              </ExtensionContext.Provider>
+              <PutAsideContext.Provider value={putAside}>
+                <ExtensionContext.Provider value={extension}>
+                  <App />
+                </ExtensionContext.Provider>
+              </PutAsideContext.Provider>
             </ApplicationNotesContext.Provider>
           </ChatContext.Provider>
         </ApiContext.Provider>

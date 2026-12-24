@@ -115,6 +115,8 @@ export interface CrawlWorkerDeps {
   saveJobs: (userId: string, jobs: JobPosting[], context: SaveContext) => Promise<SaveStats>;
   /** #374: the person's own jobs among these: when each was read and closed. */
   sightings: (userId: string, jobIds: string[]) => Promise<Map<string, JobSighting>>;
+  /** #1037: which of these jobs the person put aside: the ranking leaves them out. */
+  putAsideAmong: (userId: string, jobIds: string[]) => Promise<Set<string>>;
   /** T07c: the jobs the source listed as of its earlier crawls. */
   listedJobIds: (userId: string, sourceId: string) => Promise<string[]>;
   /**
@@ -611,7 +613,7 @@ export async function processRecord(
         // #50: a list's company crawl keeps only its share of the list's one AI run.
         const share = crawl.listShare ?? inputs.relevanceMaxJobs;
         const expiresAt = Math.floor(deps.now().getTime() / 1000) + inputs.expiryDays * 86_400;
-        const fit = await fitJobs(userId, jobs, inputs, deps.shown);
+        const fit = await fitJobs(userId, jobs, inputs, deps.shown, deps.putAsideAmong);
         // T08d3: the top candidates' descriptions, where the board's list has none (never for
         // a catalog answer, which makes no request to the site).
         const described =
@@ -945,6 +947,7 @@ function defaultDeps(): CrawlWorkerDeps {
     ...withCatalog(catalog),
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),
     sightings: (userId, jobIds) => jobs.sightings(userId, jobIds),
+    putAsideAmong: (userId, jobIds) => jobs.putAsideAmong(userId, jobIds),
     listedJobIds: async (userId, sourceId) => {
       const source = await crawls.getSource(userId, sourceId);
       return [...(source?.listedJobIds ?? [])];

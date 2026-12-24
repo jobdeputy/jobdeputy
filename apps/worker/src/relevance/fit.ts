@@ -123,15 +123,25 @@ function verdict(job: JobPosting, profile: FilterProfile): JobFilter {
 
 /**
  * T08c: filters each job, then ranks each company's candidates against what is already
- * shown for it. Returns the jobs with their `fit`, ready to save.
+ * shown for it. Returns the jobs with their `fit`, ready to save. #1037: a job the person put aside
+ * takes no place at its company, isn't scored, and counts neither as relevant nor as over the limit.
  */
 export async function fitJobs(
   userId: string,
   jobs: JobPosting[],
   inputs: FitInputs,
   store: ShownStore,
+  putAsideAmong: (userId: string, jobIds: string[]) => Promise<Set<string>>,
 ): Promise<FitResult> {
   const filters = new Map(jobs.map((j) => [j.jobId, verdict(j, inputs.profile)]));
+  const kept = jobs.filter((j) => filters.get(j.jobId)?.state === 'candidate');
+  const aside =
+    kept.length > 0
+      ? await putAsideAmong(
+          userId,
+          kept.map((j) => j.jobId),
+        )
+      : new Set<string>();
   const byCompany = new Map<string, JobPosting[]>();
   for (const job of jobs) {
     const list = byCompany.get(job.companyKey) ?? [];
@@ -149,7 +159,7 @@ export async function fitJobs(
       const read = new Set(companyJobs.map((j) => j.jobId));
       const candidates: RankedJob[] = companyJobs.flatMap((j) => {
         const f = filters.get(j.jobId);
-        if (f?.state !== 'candidate') return [];
+        if (f?.state !== 'candidate' || aside.has(j.jobId)) return [];
         return [
           {
             jobId: j.jobId,
@@ -180,7 +190,7 @@ export async function fitJobs(
   const fitted = jobs.map((job) => {
     const filter = filters.get(job.jobId) as NonNullable<ReturnType<typeof filters.get>>;
     const state = limitState.get(job.jobId);
-    if (filter.state === 'candidate') {
+    if (filter.state === 'candidate' && !aside.has(job.jobId)) {
       relevant += 1;
       ranked.push({
         jobId: job.jobId,
