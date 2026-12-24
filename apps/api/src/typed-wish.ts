@@ -17,12 +17,24 @@ import type { SearchCall } from './saved-search.js';
  * filter of the search are read out of it here. Plain rules: no request, and no model is called.
  */
 
+/** The levels a person types, the lowest first, as the catalog calls them. */
+const LEVELS = [
+  ['intern', 'intern(?:ship)?'],
+  ['junior', '(?:junior|jr\\.?|entry)'],
+  ['mid', 'mid(?:dle)?'],
+  ['senior', '(?:senior|sr\\.?)'],
+  ['lead', '(?:staff|lead)'],
+  ['principal', '(?:principal|(?:senior|sr\\.?)[ -]staff)'],
+] as const;
+type TypedLevel = (typeof LEVELS)[number][0];
+
 /** What was read out of the words, as the answer names it. */
 export interface Understood {
   remote?: true;
   workplace?: 'hybrid' | 'onsite' | 'remote_or_hybrid';
   employmentType?: 'full_time' | 'part_time' | 'contract';
-  level?: 'junior' | 'mid' | 'senior';
+  /** #1035: a list where more than one was named: "senior or staff". */
+  level?: TypedLevel | TypedLevel[];
   sponsor?: 'sponsors';
   place?: string;
   /** #921: the lowest pay wanted. */
@@ -61,7 +73,10 @@ const FULL_TIME = hours('full');
 const PART_TIME = hours('part');
 /** The rest of a list of choices: "onsite, hybrid or remote". */
 const LISTED =
-  /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term|junior|mid(?:dle)?[ -]?level|entry[ -]level))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
+  /^(?:, ?(?:remote|hybrid|on[ -]?site|in[ -]office|in[ -]person|(?:full|part)[ -]?time|contract|fixed[ -]term))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
+/** The same of levels: "junior, mid or senior". */
+const LISTED_LEVELS =
+  /^(?:, ?(?:junior|mid(?:dle)?(?:[ -]?level)?|entry[ -]level|senior|staff|lead|principal))*(?:(?<=[a-z])|,) ?(?:or|and)\b/i;
 /** #902: these name no work. Where to look is saved, so "near me" says nothing new. */
 const NEAR_ME = /,? ?\b(?:near|around|close to) (?:me|us)\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
@@ -83,6 +98,10 @@ const ONE_JOB = new RegExp(
 const FULL_JOB = new RegExp(`^(?:${LEVEL} )*(?:(?:${FIELD}) )+(?:${WHO})s?$`, 'i');
 export const isFullJob = (work: string): boolean =>
   FULL_JOB.test(work.replace(/ (?:jobs?|roles?|positions?)$/i, ''));
+/** A senior manager of people is a manager to the catalog, not a senior. */
+const isOfPeople = (title: string): boolean =>
+  /(?<!\b(?:product|project|program) )\bmanagers?\b/i.test(title);
+
 /**
  * The jobs of "software engineer or data engineer"; undefined unless each part names one, by words
  * known here: another may be an employer's ("Google software engineer"), which no title has.
@@ -108,11 +127,61 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   // later, it is one job's, which the search can't ask for.
   const senior = parts.map((part) => part?.[1] !== undefined);
   if (senior.includes(true) && !senior[0]) return undefined;
-  // A senior manager of people is a manager to the catalog, not a senior.
-  const isOfPeople = (title: string) =>
-    /\bmanager$/i.test(title) && !/\b(?:product|project|program) manager$/i.test(title);
   if (senior[0] && titles.some(isOfPeople)) return undefined;
   return { titles, isSenior: senior[0] === true };
+}
+
+// The last first: "senior staff" before "senior".
+const LEVEL_SAID = `(?:${LEVELS.map(([, words]) => words)
+  .reverse()
+  .join('|')})(?:[ -]level)?`;
+const LEVELS_SAID = `${LEVEL_SAID}(?:(?:(?:, ?| (?:or|and) | ?/ ?)${LEVEL_SAID}){0,3},? (?:or|and|to) | ?/ ?(?:${LEVEL_SAID} ?/ ?){0,2}| ?- ?)${LEVEL_SAID}`;
+/** Not a school, nor work of its own: "senior or junior high", "lead or staff nurse". */
+const LEVELS_FIRST = new RegExp(
+  `^(${LEVELS_SAID}) (?!(?:or|and|to|senior|staff|lead|principal|high|college|school|nurses?|rn|accountants?|attorneys?)\\b)(?=\\S)`,
+  'i',
+);
+const LEVELS_LAST = new RegExp(`(?:,| [-–])? (${LEVELS_SAID})$`, 'i');
+
+const levelCalled = (said: string): number =>
+  LEVELS.findIndex(([, words]) => new RegExp(`^${words}(?:[ -]level)?$`, 'i').test(said));
+
+/**
+ * #1035: the levels a job is typed with, and the job: "senior or staff software engineer", "engineer,
+ * mid or senior", "senior data engineer or staff data engineer". "Junior to senior" is what lies
+ * between as well. "Senior staff" is one level, and no list.
+ */
+function eitherLevel(line: string): { rest: string; levels: TypedLevel[] } | undefined {
+  // The job said twice is said once.
+  const [first = '', right = '', ...more] = line.split(/ or /i);
+  const jobOf = (part: string) =>
+    new RegExp(`^${LEVEL_SAID} (.+)$`, 'i').exec(part)?.[1]?.toLowerCase();
+  const job = more.length === 0 ? jobOf(right) : undefined;
+  const text =
+    job !== undefined && job === jobOf(first) ? `${first.slice(0, -job.length)}or ${right}` : line;
+  const found = LEVELS_FIRST.exec(text) ?? LEVELS_LAST.exec(text);
+  if (!found?.[1]) return undefined;
+  const said = found[1];
+  const left = text.replace(found[0], '').replace(/^[ ,]+|[ ,]{1,9}$/g, '');
+  if (isOfPeople(left)) return undefined;
+  // "Engineer, not senior or staff".
+  if (/\b(?:not|no|non|without)$/i.test(left)) return undefined;
+  // "Tech lead or principal", "QA lead or senior": the lead is the job's own word.
+  const isParted = found.index === 0 || /^ ?[,–-]/.test(found[0]);
+  if (!isParted && (/^lead\b/i.test(said) || !ONE_JOB.test(left))) return undefined;
+  const at = [...said.matchAll(new RegExp(LEVEL_SAID, 'gi'))].map(([one]) => levelCalled(one));
+  const [low, high] = [Math.min(...at), Math.max(...at)];
+  if (low < 0) return undefined;
+  const isDash = !/\/|,| (?:or|and|to) /i.test(said);
+  // "Senior-staff" is one level; "mid-senior" is two.
+  if (isDash && at[0] !== undefined && at[0] > levelCalled('mid')) return undefined;
+  const isRange = isDash || / to /i.test(said);
+  return {
+    rest: left,
+    levels: LEVELS.flatMap(([level], i) =>
+      (isRange ? i >= low && i <= high : at.includes(i)) ? [level] : [],
+    ),
+  };
 }
 
 /** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
@@ -521,7 +590,8 @@ function leadingPlace(
     const typed = spaced(words.slice(0, n).join(' '));
     const codes = inCodes(typed, home);
     const rest = `${levels}${words.slice(n).join(' ')}`;
-    const isJob = ONE_JOB.test(rest.replace(AROUND_JOB, '')) || eitherJob(rest) !== undefined;
+    const job = eitherLevel(rest)?.rest ?? rest;
+    const isJob = ONE_JOB.test(job.replace(AROUND_JOB, '')) || eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
     if (IS_FIELD.test(typed)) continue;
     const place = endingPlaces(codes ? `x in ${codes}` : `x ${typed}`, home);
@@ -660,7 +730,7 @@ export function readWish(
     .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
   const pay = readsPay ? askedPay(rest, home[0]) : undefined;
   if (pay) rest = spaced(pay.rest);
-  const take = (words: RegExp): boolean => {
+  const take = (words: RegExp, listed = LISTED): boolean => {
     const found = words.exec(rest);
     if (!found) return false;
     const before = rest.slice(0, found.index).trim();
@@ -672,12 +742,12 @@ export function readWish(
     if (
       (!isOregon && /(?:\b(?:or|and|to)|[&/])$/i.test(before)) ||
       /^(?:(?:or|and|to)\b|[&/])/i.test(after) ||
-      LISTED.test(after)
+      listed.test(after)
     )
       return false;
     rest = spaced(`${before} ${after}`);
     // Said twice: "remote, work from home".
-    take(words);
+    take(words, listed);
     return true;
   };
   // Before "H1B" alone is taken: "that sponsor H1B".
@@ -692,8 +762,18 @@ export function readWish(
   if (take(HYBRID)) understood.workplace = 'hybrid';
   if (isEither) understood.workplace = 'remote_or_hybrid';
   if (take(REMOTE) && !understood.workplace) understood.remote = true;
-  if (take(MID)) understood.level = 'mid';
-  if (take(JUNIOR)) understood.level = 'junior';
+  const takeLevels = () => {
+    const found = understood.level ? undefined : eitherLevel(rest);
+    if (!found) return;
+    rest = found.rest;
+    understood.level = found.levels;
+  };
+  // Before one of them is taken alone: "junior, mid or senior".
+  takeLevels();
+  if (!understood.level) {
+    if (take(MID, LISTED_LEVELS)) understood.level = 'mid';
+    if (take(JUNIOR, LISTED_LEVELS)) understood.level = 'junior';
+  }
   // "Full time contract" is a contract: of several, the rarest says the most.
   // An internship is rarely typed full time: there the words say only its hours.
   if (take(FULL_TIME) && !/\bintern(?:ship)?s?\b/i.test(rest))
@@ -718,6 +798,8 @@ export function readWish(
     // "Engineer that sponsor Austin, TX".
     if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   }
+  // "Senior or staff engineer in Seattle", "engineer, mid or senior, Seattle": once the place is out.
+  takeLevels();
   if (pay) {
     const minPay = pay.minPay(at?.place.country ?? home[0]);
     // An amount in no currency we know stays among the words.
@@ -734,7 +816,7 @@ export function readWish(
   const either = eitherJob(rest);
   const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };
   // A title is matched without its level.
-  if (either?.isSenior) understood.level = 'senior';
+  if (either?.isSenior && !understood.level) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
     if (either) return { call: work };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));

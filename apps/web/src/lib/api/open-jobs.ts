@@ -41,7 +41,8 @@ export interface Understood {
   employmentType?: string;
   /** #921: jobs that state no pay are still listed, after those that state enough. */
   minPay?: MinPay;
-  level?: string;
+  /** #1035: more than one: "senior or staff". */
+  level?: string | string[];
   sponsor?: string;
   /** Ready to show: "Seattle", "Bay Area", "WA". Searched in place of the saved places. */
   place?: string;
