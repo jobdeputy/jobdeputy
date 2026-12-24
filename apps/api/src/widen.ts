@@ -678,6 +678,8 @@ const SUPPORT_JOB = new Set(
  * is not, the tier may be its own: "level 3 clearance", "L2 switching", "tier 1 bank", "not L1".
  */
 function isAllSupport(work: string): boolean {
+  // A clearance has levels of its own, and `askedSkills` would hide it here.
+  if (/\b(?:clear(?:ances?|ed|able)|vetted|vetting|nppv)\b/i.test(work)) return false;
   const said = work
     .replace(/ at [^,]+$/i, '')
     // "3 pm to 11 pm", "4:30", "2-3 days", "4/10".
@@ -767,6 +769,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     )
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
     .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
+  // "At a tier 1 bank": the employer's.
+  if (/ at [^,]*\n/i.test(marked)) return undefined;
   const isGrade = typed
     // "Software engineer L2 - customer support", "software engineer (L2) customer support".
     .replace(/[)\]]| [-–|] (?![$£€₹\d])/g, ',')
