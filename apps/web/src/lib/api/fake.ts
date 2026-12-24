@@ -1,3 +1,12 @@
+import {
+  type LeaveOutJob,
+  type LeaveOutReason,
+  type LeaveOutSettings,
+  leaveOut,
+  type OwnJob,
+  onlyFilter,
+  unlisted,
+} from '@jobdeputy/catalog/leave-out';
 import { wordListSkills } from '@jobdeputy/catalog/skill-keywords';
 import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
 import {
@@ -60,8 +69,6 @@ import {
   createRoleInput,
   MAX_ROLES,
   MAX_SKILLS,
-  POSTED_WITHIN_DAYS,
-  type PostedWithin,
   profileInput,
   searchInput,
 } from '@jobdeputy/shared/profile';
@@ -1261,6 +1268,26 @@ export function createFakeApi({
         }
         return undefined;
       };
+      /** #188: the job's newest letter once it ended ready. */
+      const readyLetter = (jobId: string) =>
+        (letters.get(me) ?? []).find(
+          (l) => l.jobId === jobId && letterView(l).status === 'ready' && !unusedDraft(l),
+        );
+      /** #1036: why each of the person's jobs is not listed now, by the API's own rule. */
+      const leftOutNow = () => {
+        const why = unlisted(
+          leaveOutOf(answers.get(`${me} /me/preferences/search`)),
+          MY_JOBS_TODAY,
+        );
+        return (job: Record<string, unknown>) =>
+          why({
+            ...(job as unknown as OwnJob),
+            materials: {
+              resumeDocumentId: matchOf(String(job.jobId))?.resumeDocumentId,
+              coverLetterDocumentId: readyLetter(String(job.jobId))?.documentId,
+            },
+          });
+      };
       /**
        * #52 PR E: the applications that count against a job, as the API counts them: the other
        * jobs applied to at its company (`until` keeps the last 30 days, 3 at most). A company
@@ -1316,6 +1343,7 @@ export function createFakeApi({
         const { companyKey } = checked.data;
         const jobs = myJobs()
           .filter((job) => job.companyKey === companyKey && job.status === 'new')
+          .filter((job) => leftOutNow()(job).length === 0)
           .sort((a, b) => scoreOf(b) - scoreOf(a))
           .slice(0, 3);
         if (jobs.length === 0) {
@@ -1705,20 +1733,19 @@ export function createFakeApi({
         } as T;
       }
       if (path === '/me/matches' && method === 'GET') {
-        // Not applied to, best first (a job not scored yet after the scored ones).
-        const jobs = myJobs()
-          .filter((job) => job.status === 'new')
+        // Not applied to, best first (a job not scored yet after the scored ones); #1036: without
+        // those the person's settings leave out now, as the API.
+        const { jobs: listed, leftOut } = keptBy(
+          myJobs().filter((job) => job.status === 'new'),
+          leftOutNow(),
+        );
+        const jobs = listed
           .map((job, at) => ({ job, at, score: (job.relevance as { score?: number })?.score }))
           .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.at - b.at)
           .map(({ job }) => {
             const cools = coolingInMatches(job);
-            // #188 (Matches only, as the API): the job's newest letter once it ended ready.
-            const ready = (letters.get(me) ?? []).find(
-              (l) =>
-                l.jobId === String(job.jobId) &&
-                letterView(l).status === 'ready' &&
-                !unusedDraft(l),
-            );
+            // #188: Matches only, as the API.
+            const ready = readyLetter(String(job.jobId));
             return {
               ...job,
               ...(cools ? { coolingDownUntil: cools.until, coolingDownReason: cools.reason } : {}),
@@ -1729,6 +1756,7 @@ export function createFakeApi({
           jobs,
           truncated: false,
           cooldown: { limit: DEFAULT_APPLY_COMPANY_LIMIT, days: DEFAULT_APPLY_COOLDOWN_DAYS },
+          ...(leftOut ? { leftOut } : {}),
         } as T;
       }
       if (path === '/me/first-jobs' && method === 'GET') {
@@ -1790,9 +1818,9 @@ export function createFakeApi({
         const titles = namesNoWork
           ? mine.filter((role) => role.active).map((role) => role.title)
           : [];
-        const { jobs: all, leftOut } = openJobsLeft(
+        const { jobs: all, leftOut } = keptBy<LeaveOutJob>(
           /nurse/i.test(words) ? [] : openJobsFor(titles[0] ?? (namesNoWork ? 'Engineer' : rest)),
-          settings,
+          leaveOut(leaveOutOf(settings), OPEN_JOBS_TODAY),
         );
         const next = offset + OPEN_JOBS_PAGE;
         return {
@@ -2405,27 +2433,23 @@ function openJobsFor(words: string) {
 const OPEN_JOBS_TODAY = Date.parse('2026-12-18T00:00:00.000Z');
 
 /**
- * #1036: the jobs the three leave-out settings keep, and what each alone left out: the API's rules
- * (`packages/catalog/src/job-filter.ts`), with names compared by case only. The API's other counts
- * (`minPay`, `excludeWords`) are not made: the fake doesn't filter by those.
+ * #1036: the same for the person's own jobs, whose dates are fixed (`FAKE_JOBS`): "the last 3 days"
+ * keeps the first and the undated one, and leaves out the second.
  */
-function openJobsLeft(all: ReturnType<typeof openJobsFor>, saved: Record<string, unknown>) {
-  const companies = ((saved.excludeCompanies ?? []) as string[]).map((name) => name.toLowerCase());
-  const within = saved.postedWithin as PostedWithin | undefined;
-  const days = within && POSTED_WITHIN_DAYS[within];
+const MY_JOBS_TODAY = Date.parse('2026-11-22T00:00:00.000Z');
+
+/** #1036: the three leave-out settings as a saved search holds them. */
+const leaveOutOf = (saved: Record<string, unknown> | undefined) =>
+  (saved ?? {}) as LeaveOutSettings;
+
+/** #1036: the jobs `reasonsOf` gives no reason to leave out, and what each filter alone left out. */
+function keptBy<J>(all: J[], reasonsOf: (job: J) => LeaveOutReason[]) {
   const leftOut: LeftOut = {};
   const jobs = all.filter((job) => {
-    const { postedAt } = job as { postedAt?: string };
-    const by: (keyof LeftOut)[] = [
-      ...(companies.includes(job.companyName.toLowerCase()) ? ['excludeCompanies' as const] : []),
-      ...(days && postedAt && Date.parse(postedAt) < OPEN_JOBS_TODAY - days * 86_400_000
-        ? ['postedWithin' as const]
-        : []),
-      ...(saved.payStatedOnly && !('salary' in job) ? ['payStatedOnly' as const] : []),
-    ];
-    const [only] = by;
-    if (only && by.length === 1) leftOut[only] = (leftOut[only] ?? 0) + 1;
-    return !only;
+    const reasons = reasonsOf(job);
+    const only = onlyFilter(reasons);
+    if (only) leftOut[only] = (leftOut[only] ?? 0) + 1;
+    return reasons.length === 0;
   });
   return { jobs, leftOut: Object.keys(leftOut).length > 0 ? leftOut : undefined };
 }

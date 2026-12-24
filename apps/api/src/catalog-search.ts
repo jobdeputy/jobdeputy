@@ -13,7 +13,6 @@ import {
   askedPlaces,
   type FilterJob,
   type FilterProfile,
-  type FilterReason,
   type FilterSearch,
   hasOtherNames,
   isInPlace,
@@ -25,6 +24,7 @@ import {
   typesInTitle,
   WRITTEN_PAIRS,
 } from '@jobdeputy/catalog/filter';
+import { type LeftOut, onlyFilter } from '@jobdeputy/catalog/leave-out';
 import type { CatalogSnapshotStore } from '@jobdeputy/db';
 import {
   adaptersOn,
@@ -213,28 +213,6 @@ export interface CatalogSearchAnswer {
   counts?: SearchCounts;
   /** Some files could not be read: there may be more jobs than these. */
   partial?: true;
-}
-
-/** By the names of `SAVED_FILTERS`; whether saved or given in the call. */
-type LeftOut = Partial<
-  Record<'excludeCompanies' | 'postedWithin' | 'payStatedOnly' | 'minPay' | 'excludeWords', number>
->;
-
-/** #1036: the one counted filter that left a job out; undefined when several did, or another. */
-function onlyFilter(reasons: readonly FilterReason[]): keyof LeftOut | undefined {
-  if (reasons.length !== 1) return undefined;
-  switch (reasons[0]) {
-    case 'company_left_out':
-      return 'excludeCompanies';
-    case 'posted_too_early':
-      return 'postedWithin';
-    case 'no_stated_pay':
-      return 'payStatedOnly';
-    case 'salary_below':
-      return 'minPay';
-    default:
-      return reasons[0]?.startsWith('excluded_word:') ? 'excludeWords' : undefined;
-  }
 }
 
 /** A job as the container keeps it: the answer's fields, and what the filters read. */

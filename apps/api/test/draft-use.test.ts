@@ -121,6 +121,7 @@ function setup(stored: GeneratedDocument | null = draft(), over: Partial<Tailori
     shown: { get: vi.fn() },
     limits: vi.fn(async () => DEFAULT_CRAWL_LIMITS),
     companyJobsLimit: vi.fn(async () => 10),
+    unlisted: vi.fn(async () => () => []),
     jobs: {
       getSummaries: vi.fn(async (_: string, ids: string[]) =>
         ids.map((id) =>

@@ -362,6 +362,14 @@ export const SCREENS: Screen[] = [
   // #374: a board the catalog cannot read now: its jobs as last read, with the date.
   { name: 'jobs-held', path: '/', open: 'Get started free', still: true, steps: toJobsHeld },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
+  // #1036: with two of the person's own filters on: how many jobs each leaves out, and Change them.
+  {
+    name: 'matches-left-out',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesLeftOut,
+  },
   // #576: a Workday board's jobs, which come with no company name: named by the board's tenant.
   {
     name: 'matches-workday-tenant',
@@ -2131,6 +2139,27 @@ async function toMatches(page: Page) {
     .getByText('Strong fit')
     .filter({ visible: true })
     .waitFor();
+}
+
+/** #1036: Matches from two companies, then one of them left out and only the last 3 days kept. */
+async function toMatchesLeftOut(page: Page) {
+  await toMatches(page);
+  await openTab(page, 'Find jobs');
+  await findBox(page).fill('jobs.lever.co/globex');
+  await page.getByRole('button', { name: 'Find jobs' }).click();
+  await serverWork(page, page.getByText(/^Done with jobs\.lever\.co/));
+  await openProfile(page);
+  await openProfileSection(page, 'search', { all: true });
+  await press(page.getByRole('button', { name: 'Edit More filters' }));
+  await page.getByRole('textbox', { name: 'Leave out companies' }).fill('Globex');
+  await press(page.getByRole('button', { name: 'Add company' }));
+  await page.getByLabel('Posted', { exact: true }).selectOption('three_days');
+  await press(
+    page.getByRole('form', { name: 'More filters' }).getByRole('button', { name: 'Save' }),
+  );
+  await page.getByText('More filters saved.').waitFor({ state: 'attached' });
+  await openTab(page, 'Jobs for you');
+  await page.getByText(/^Left out by your filters: 2 from companies/).waitFor();
 }
 
 /** #576: Matches after a careers page that leads to a Workday board: its tenant as the company. */

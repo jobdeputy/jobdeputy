@@ -33,6 +33,14 @@ describe('how many jobs each filter left out, in words (#1036)', () => {
   ])('%s', (_, leftOut, words) => {
     expect(leftOutText(leftOut)).toBe(words);
   });
+
+  it('in another sentence, and still nothing for none', () => {
+    const line = 'By your filters: {list}.';
+    expect(leftOutText({ excludeCompanies: 1 }, line)).toBe(
+      'By your filters: 1 from a company you leave out.',
+    );
+    expect(leftOutText({}, line)).toBeUndefined();
+  });
 });
 
 describe('the saved filters a search used, in words (#875)', () => {

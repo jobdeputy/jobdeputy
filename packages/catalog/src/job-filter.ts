@@ -11,12 +11,7 @@
  * (the API), so both read the person's settings by the same rules. Pure: no AWS, no network.
  */
 
-import {
-  type EmployerSponsor,
-  jobSponsorship,
-  POSTED_WITHIN_DAYS,
-  type PostedWithin,
-} from '@jobdeputy/shared';
+import { type EmployerSponsor, jobSponsorship, type PostedWithin } from '@jobdeputy/shared';
 import {
   CONTRACT_ROLES,
   INTERNS_OF_THE_ROLE,
@@ -27,7 +22,9 @@ import {
 import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
-import { employerKey, jobEmployerKey } from './employer-name.js';
+import { isPostedWithin, type LeaveOutReason, leaveOut, statesPay } from './leave-out.js';
+
+export { isPostedWithin, statesPay } from './leave-out.js';
 
 /**
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
@@ -170,14 +167,10 @@ export type FilterReason =
   | 'sponsor_record'
   /** #615: a minimum pay is wanted and the job states none: kept, and said. */
   | 'pay_not_stated'
-  /** #1036: its company is one the person leaves out. */
-  | 'company_left_out'
-  /** #1036: posted before the time wanted. */
-  | 'posted_too_early'
+  /** #1036: a company left out, posted too early, or no stated pay where only stated pay is wanted. */
+  | LeaveOutReason
   /** #1036: a posting time is wanted and the job states no date: kept, and said. */
   | 'posted_not_stated'
-  /** #1036: only jobs that state pay are wanted, and it states none. */
-  | 'no_stated_pay'
   /** #385: a job the person brought: always kept (relevance/fit.ts). */
   | 'brought'
   | `excluded_word:${string}`;
@@ -1430,28 +1423,6 @@ export function payMeets(
   return top * jobRate >= min.amount * minRate;
 }
 
-/** #615: no pay at all, or none that says an amount. */
-export function statesPay(job: Pick<FilterJob, 'salary'>): boolean {
-  return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
-}
-
-const DAY_MS = 86_400_000;
-
-/**
- * #1036: whether a job was posted within the time wanted; `undefined` when it states no date.
- * Counted in whole UTC days, as many boards give only the day: "the last day" is today or
- * yesterday.
- */
-export function isPostedWithin(
-  { postedAt }: Pick<FilterJob, 'postedAt'>,
-  within: PostedWithin,
-  now: number,
-): boolean | undefined {
-  const posted = Date.parse(postedAt ?? '');
-  if (Number.isNaN(posted)) return undefined;
-  return Math.floor(posted / DAY_MS) >= Math.floor(now / DAY_MS) - POSTED_WITHIN_DAYS[within];
-}
-
 // --- Workplace ---
 
 /** A place that is home. Not "Anywhere, USA": real jobs that say it are a driver's or a mechanic's. */
@@ -1936,7 +1907,7 @@ export function jobFilter(
     candidates: candidatesFrom(profile),
     excluded: phrases(profile.search?.excludeKeywords ?? []),
     skills: phrases(profile.skills),
-    companies: new Set((profile.search?.excludeCompanies ?? []).map(employerKey).filter(Boolean)),
+    leftOutBy: leaveOut(profile.search, now),
   };
   return (job) => judge(job, profile, words, now);
 }
@@ -1945,14 +1916,14 @@ interface ProfileWords {
   candidates: Candidate[];
   excluded: Phrase[];
   skills: Phrase[];
-  /** The companies left out, by `employerKey`. */
-  companies: ReadonlySet<string>;
+  /** #1036: which of the settings that leave a job out do. */
+  leftOutBy: ReturnType<typeof leaveOut>;
 }
 
 function judge(
   job: FilterJob,
   profile: FilterProfile,
-  { candidates, excluded, skills, companies }: ProfileWords,
+  { candidates, excluded, skills, leftOutBy }: ProfileWords,
   now: number,
 ): JobFilter {
   const search = profile.search;
@@ -1999,16 +1970,10 @@ function judge(
   }
   if (search?.minSalary && !statesPay(job)) notes.push('pay_not_stated');
   // #1036
-  if (companies.size > 0) {
-    const company = jobEmployerKey(job);
-    if (company !== undefined && companies.has(company)) global.push('company_left_out');
+  global.push(...leftOutBy(job));
+  if (search?.postedWithin && isPostedWithin(job, search.postedWithin, now) === undefined) {
+    notes.push('posted_not_stated');
   }
-  if (search?.postedWithin) {
-    const recent = isPostedWithin(job, search.postedWithin, now);
-    if (recent === false) global.push('posted_too_early');
-    else if (recent === undefined) notes.push('posted_not_stated');
-  }
-  if (search?.payStatedOnly && !statesPay(job)) global.push('no_stated_pay');
 
   if (candidates.length === 0) {
     // No roles and no headline: skills in the title add a reason; nothing is dropped for

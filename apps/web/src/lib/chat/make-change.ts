@@ -105,6 +105,9 @@ function refresh(queries: QueryClient, change: ChatChange): void {
   const keys =
     change.kind === 'stage'
       ? [applicationsKey, matchesKey, ['jobs', change.jobId]]
-      : [change.kind === 'roles' ? ['roles'] : SEARCH_KEY];
+      : change.kind === 'roles'
+        ? [['roles']]
+        : // #1036: the saved filters leave jobs out of Jobs for you too.
+          [SEARCH_KEY, matchesKey];
   for (const queryKey of keys) void queries.invalidateQueries({ queryKey });
 }

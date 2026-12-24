@@ -2,6 +2,7 @@ import {
   type Document,
   type GeneratedDocument,
   type JobSummaryItem,
+  type Search,
   TailoringAllowanceError,
   TailoringBusyError,
 } from '@jobdeputy/db';
@@ -19,6 +20,7 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { coverLetterView } from '../src/cover-letters.js';
+import { unlistedNow } from '../src/listed-jobs.js';
 import {
   route,
   TAILORING_JOBS,
@@ -96,6 +98,7 @@ const summary = (id: string, over: Partial<JobSummaryItem> = {}) =>
     title: 'Engineer',
     companyName: 'Acme',
     companyKey: 'greenhouse:acme',
+    status: 'new',
     ...over,
   }) as JobSummaryItem;
 
@@ -132,6 +135,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
     },
     limits: vi.fn(async () => DEFAULT_CRAWL_LIMITS),
     companyJobsLimit: vi.fn(async () => 10),
+    unlisted: vi.fn(async () => () => []),
     jobs: {
       getSummaries: vi.fn(async (_: string, ids: string[]) => ids.map((id) => summary(id))),
     },
@@ -214,6 +218,31 @@ describe('POST /me/tailorings', () => {
     });
     await route(post({ companyKey: 'greenhouse:acme' }), deps);
     expect(runs.request.mock.calls[0]?.[0].jobIds).toEqual([job(4), job(5), job(6)]);
+  });
+
+  it('takes only the jobs Matches lists: none the settings leave out now (#1036)', async () => {
+    const getSearch = vi.fn(async () => ({ payStatedOnly: true }) as Search);
+    const pay = { salary: { min: 90_000, currency: 'USD', period: 'year' as const } };
+    const { deps, runs } = setup({
+      companyJobsLimit: async () => 1,
+      unlisted: unlistedNow({ preferences: { getSearch }, now: () => NOW }),
+      jobs: {
+        getSummaries: async (_, ids) => ids.map((id) => summary(id, id === job(1) ? {} : pay)),
+      },
+    });
+    await route(post({ companyKey: 'greenhouse:acme' }), deps);
+    expect(getSearch).toHaveBeenCalledWith('user-a');
+    // The best (job 1) states no pay: the next one has its place.
+    expect(runs.request.mock.calls[0]?.[0].jobIds).toEqual([job(2)]);
+
+    const none = setup({
+      unlisted: unlistedNow({
+        preferences: { getSearch: async () => ({ excludeCompanies: ['ACME Inc'] }) as Search },
+        now: () => NOW,
+      }),
+    });
+    const res = await route(post({ companyKey: 'greenhouse:acme' }), none.deps);
+    expect([res.statusCode, body(res).code]).toEqual([422, 'no_jobs']);
   });
 
   it('never takes more jobs than the user sees per company', async () => {

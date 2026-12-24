@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { type ApiClient, ApiError, useApi } from './index.ts';
+import type { LeftOut } from './open-jobs.ts';
 
 /** #52: a job's stage, as the API has them (packages/shared `JOB_STAGES`). */
 export type { JobStage };
@@ -192,6 +193,11 @@ export interface Matches {
    * employer links) shows while it is off. Absent (an older API): none on.
    */
   adaptersOn?: string[];
+  /**
+   * #1036: how many of the person's jobs only one of their filters leaves out of `jobs` now; absent
+   * when none.
+   */
+  leftOut?: LeftOut;
   /** #52 PR E: the cooldown rule, `limit` applications to one company in `days` rolling days. */
   cooldown?: Cooldown;
 }

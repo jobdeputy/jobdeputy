@@ -82,7 +82,17 @@ flowchart TD
 - **`postedWithin`** (`posted_too_early`): the employer's own `postedAt`, never when we first saw the job. Counted in whole UTC days, as many boards give only the day: `day` is today or yesterday, `month` 30 days. A job that states no date is kept, with the reason `posted_not_stated`, as one that states no pay is for a minimum pay. A GitHub list's dates are its own, so picking its companies ignores this setting and the next.
 - **`payStatedOnly`** (`no_stated_pay`): only a job that states an amount.
 
-A job the person brought is always kept. A changed setting doesn't judge again the jobs already in Matches, and the form says so.
+A job the person brought is always kept.
+
+**These three are also judged each time the list is read.** `GET /me/matches` reads `SEARCH` with its other reads and leaves out what the settings leave out now, so a change shows at once and "the last week" is right every day. Nothing is stored: a setting taken off brings those jobs back at the next read.
+
+- **One rule** (`unlisted` in `packages/catalog/src/leave-out.ts`, on the same `leaveOut` the filter uses) for Matches, `GET /me/companies` and the jobs a résumé is tailored for (`tailoringJobs`), so Tailor never picks a job the person can't see.
+- **Always listed:** a job applied to, one the person brought, and one with a tailored résumé or a cover letter (`materials`). An assistant's draft the person hasn't chosen yet is in no job's `materials`, so it doesn't keep its job listed. Applications is another read, and is never filtered.
+- **Before the cut** to the jobs per company and to 500, so neither comes back short for it.
+- **What it says:** `leftOut`, as Find jobs has it, counts the jobs that would be listed and only one filter left out; Jobs for you shows it with a link to the settings. It tells of the person's settings, so only the web app gets it, never an assistant.
+- **If the settings can't be read,** every job is listed, and a warning is logged.
+- **Not judged at the read:** the words to leave out, level, places, lowest pay and the rest. For those the verdict of the last search stays, and the form says so. A job a search hid by one of the three comes back only when a search reads it again.
+- **Known limit:** a job left out at the read keeps its place in the company's ranking until a search or a scoring run ranks that company again, so a company may show fewer than 3 jobs until then. The daily top 3 of a day (`picks=latest`) stays whole.
 
 **A person who needs sponsorship sees known sponsors first (#554).** `GET /me/matches` puts a job known to sponsor before one that says nothing when both have the same AI score (or none), the same role priority and titles that name the role alike (#760); then the date decides. It never passes a better score, and nothing is hidden for lacking a record. What counts is the sponsorship line the page shows that person (`sponsorshipFor` in packages/shared): the posting's own offer, or its employer's record from a country they need it in; an offer in its text doesn't when every place of the job states its country and the person needs sponsorship in none of them. Only the web app's Matches is ordered so: an assistant's grant may not cover the person's right-to-work answers, and the order would tell. It is worked out at each read from what is stored, never saved in the company's `shown`, so a changed answer or a new record counts at once. A company's places are still given by the crawl's own order.
 

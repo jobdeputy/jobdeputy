@@ -170,10 +170,13 @@ export const SEARCH_SETTINGS_READ =
 
 const APPLIES =
   'It applies to searches from now on, search_jobs included; a job already in their matches stays as it was judged until a search reads it again.';
+/** #1036: three settings are also used each time the matches are read. */
+const SETTINGS_APPLY =
+  'They apply to searches from now on, search_jobs included. Companies left out, how recently a job was posted and only stated pay also apply to list_matches at once, except to a job the person brought or has a tailored résumé or cover letter for; for the other settings, a job already in their matches stays as it was judged until a search reads it again.';
 
 export const SAVE_SEARCH_SETTINGS =
   'Saves what the person told you they are looking for: places, workplace, job types, minimum pay, levels, excluded words, companies to leave out, how recently a job was posted, and whether to see only employers known to sponsor a work visa or only jobs that state their pay. First say back each setting you will save, in plain words, and save only once they confirm. Send only the settings that change: one left out stays as it is, and one sent replaces what was saved (so send the whole list). Job titles are saved with save_target_roles. ' +
-  APPLIES;
+  SETTINGS_APPLY;
 
 export const SAVE_TARGET_ROLES = `Adds, changes or removes the job titles JobDeputy looks for (at most ${MAX_ROLES}). First say back what you will add, change or remove, and save only once the person confirms; never remove a role they did not name. Add the plain title ("Software Engineer", with "SDE" in altTitles) and put the level in seniority. A title already saved is left as it is (\`alreadyThere\`): use update for it. The answer lists what was saved and, in \`notSaved\`, what was not and why. ${APPLIES}`;
 

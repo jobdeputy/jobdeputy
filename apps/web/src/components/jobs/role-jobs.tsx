@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useRef } from 'react';
+import { ChangeThem, SEARCH_SETTINGS } from '@/components/jobs/change-them.tsx';
 import { searchRefusal } from '@/components/jobs/find-errors.ts';
 import { JobItem, KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
 import {
@@ -14,12 +15,10 @@ import type { FirstJob } from '@/lib/api/first-jobs.ts';
 import { ApiError } from '@/lib/api/index.ts';
 import { type JobSummary, useApplications, useMatches } from '@/lib/api/jobs.ts';
 import type { useOpenJobs } from '@/lib/api/open-jobs.ts';
-import { followLink } from '@/lib/router.ts';
 
 const text = copy.searchPage.role;
-/** Where what was saved is changed on the Profile page: the target roles, and the filters. */
+/** Where the target roles are changed on the Profile page. */
 const PREFERENCES = '/profile#preferences';
-const SEARCH = '/profile#search';
 const TITLE_ID = 'role-jobs-title';
 
 type Search = ReturnType<typeof useOpenJobs>;
@@ -89,7 +88,7 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
         <p className="m-0 text-sm text-muted-foreground">
           {fill(text.filters.line, { list: filters })}
           {/* With roles above, their section, just before the filters' own. */}
-          <ChangeThem at={roles ? PREFERENCES : SEARCH} />
+          <ChangeThem at={roles ? PREFERENCES : SEARCH_SETTINGS} />
         </p>
       )}
       {leftOut && <p className="m-0 text-sm text-muted-foreground">{leftOut}</p>}
@@ -97,22 +96,6 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
         <p className="m-0 text-sm text-muted-foreground">{text.partial}</p>
       )}
     </div>
-  );
-}
-
-/** After what the person saved: where it is changed. */
-function ChangeThem({ at }: { at: string }) {
-  return (
-    <>
-      {' '}
-      <a
-        href={at}
-        onClick={(event) => followLink(event, at)}
-        className="inline-block font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
-      >
-        {text.filters.change}
-      </a>
-    </>
   );
 }
 

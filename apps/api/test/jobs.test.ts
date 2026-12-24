@@ -23,6 +23,7 @@ import {
   DEFAULT_CRAWL_LIMITS,
   fitLinesSchema,
   MATCH_SCORE_VERSION,
+  MATCHES_MAX,
   picksDay,
 } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
@@ -666,8 +667,12 @@ describe('a brought job’s catalog match (#385)', () => {
       expect(calls(plain)).toEqual([]);
       const list = setUp(FOUND, catalogOn);
       await route(event('GET /me/jobs'), list);
-      await route(event('GET /me/matches'), list);
       expect(calls(list)).toEqual([]);
+      // #1036: Matches reads the search settings, once for the whole list, and no more.
+      await route(event('GET /me/matches'), list);
+      expect(calls(list)).toEqual([['user-a']]);
+      expect(list.fitReads.preferences.getSearch).toHaveBeenCalledOnce();
+      expect(list.fitReads.preferences.getRole).not.toHaveBeenCalled();
       const extension = setUp({ ...FOUND, description: TEXT }, catalogOn);
       const res = await route(
         event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }, 'user-a', EXTENSION_SCOPE),
@@ -2288,6 +2293,177 @@ describe('jobSummary: an assistant’s rating (#273)', () => {
     } as never);
     expect(rated.agentRating).toEqual(rating);
     expect('agentRating' in jobSummary(base)).toBe(false);
+  });
+});
+
+describe('the leave-out settings on jobs already found (#1036)', () => {
+  const id = (c: string) => c.repeat(32);
+  const PAY = { salary: { min: 90_000, currency: 'USD', period: 'year' as const } };
+  const recent = { lastSeenAt: NOW.toISOString(), postedAt: NOW.toISOString() };
+  const old = { postedAt: new Date(NOW.getTime() - 40 * 86_400_000).toISOString() };
+  const acme = { companyName: 'Acme', companyKey: 'greenhouse:acme' };
+  const globex = { companyName: 'Globex, Inc.', companyKey: 'lever:globex' };
+  const HELD = [
+    job({ jobId: id('a'), title: 'A', ...acme, ...recent, ...PAY }),
+    job({ jobId: id('b'), title: 'B', ...acme, ...recent }),
+    job({ jobId: id('c'), title: 'C', ...globex, ...recent, ...PAY }),
+    job({ jobId: id('d'), title: 'D', ...globex, ...recent, ...PAY, ...old }),
+  ];
+  const SHOWN: CompanyShown[] = [
+    {
+      companyKey: 'greenhouse:acme',
+      shown: { [id('a')]: { p: 50, s: 80 }, [id('b')]: { p: 50, s: 90 } },
+    },
+    {
+      companyKey: 'lever:globex',
+      shown: { [id('c')]: { p: 50, s: 70 }, [id('d')]: { p: 50, s: 60 } },
+    },
+  ];
+  const setup = (search?: Partial<Search>, held = HELD, perCompany?: number) => {
+    const d = deps(
+      { getSummaries: vi.fn(async (_u, ids) => held.filter((j) => ids.includes(j.jobId))) },
+      SHOWN,
+      perCompany,
+    );
+    d.fitReads.preferences.getSearch.mockResolvedValue(search as Search | undefined);
+    return d;
+  };
+  const matches = async (d: JobsDeps, scope?: string) => {
+    const res = await route(
+      scope ? event('GET /me/matches', {}, 'user-a', scope) : event('GET /me/matches'),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    const { jobs, leftOut } = JSON.parse(res.body as string);
+    return { titles: jobs.map((j: { title: string }) => j.title).join(''), leftOut };
+  };
+
+  it.each<[string, Partial<Search> | undefined, string, object | undefined]>([
+    ['nothing saved', undefined, 'BACD', undefined],
+    ['none set', { excludeCompanies: [] }, 'BACD', undefined],
+    ['a company', { excludeCompanies: ['globex'] }, 'BA', { excludeCompanies: 2 }],
+    ['the posting time', { postedWithin: 'month' }, 'BAC', { postedWithin: 1 }],
+    ['only stated pay', { payStatedOnly: true }, 'ACD', { payStatedOnly: 1 }],
+    [
+      'two, a job both leave out in neither count',
+      { excludeCompanies: ['Globex'], postedWithin: 'month' },
+      'BA',
+      { excludeCompanies: 1 },
+    ],
+  ])('Matches with %s', async (_, search, titles, leftOut) => {
+    const d = setup(search);
+    expect(await matches(d)).toEqual({ titles, leftOut });
+    expect(d.fitReads.preferences.getSearch).toHaveBeenCalledExactlyOnceWith('user-a');
+  });
+
+  it('leaves title words, level, places and lowest pay to the next search', async () => {
+    const search = {
+      excludeKeywords: ['A'],
+      seniority: ['intern'],
+      locations: [{ country: 'IN' }],
+      minSalary: { amount: 900_000, currency: 'USD', period: 'year' },
+    } as Partial<Search>;
+    expect(await matches(setup(search))).toEqual({ titles: 'BACD', leftOut: undefined });
+  });
+
+  it('always lists a job brought, or with a tailored résumé or a letter', async () => {
+    const kept: Partial<Job>[] = [
+      { origin: 'pasted' },
+      { origin: 'agent' },
+      { materials: { resumeDocumentId: 'R1' } },
+      { materials: { coverLetterDocumentId: 'L1' } },
+    ];
+    for (const over of kept) {
+      const held = HELD.map((j) => (j.title === 'D' ? { ...j, ...over } : j));
+      const d = setup({ excludeCompanies: ['Globex'] }, held);
+      expect(await matches(d), JSON.stringify(over)).toEqual({
+        titles: 'BAD',
+        leftOut: { excludeCompanies: 1 },
+      });
+    }
+  });
+
+  it('gives the place to the next job the company has, and counts only jobs that would be listed', async () => {
+    // One a company: B is left out, so A has its place; D was past the limit anyway.
+    expect(await matches(setup({ payStatedOnly: true }, HELD, 1))).toEqual({
+      titles: 'AC',
+      leftOut: { payStatedOnly: 1 },
+    });
+    expect(await matches(setup({ excludeCompanies: ['Globex'] }, HELD, 1))).toEqual({
+      titles: 'B',
+      leftOut: { excludeCompanies: 1 },
+    });
+    // Not seen in 30 days, or applied to: not listed here whatever the settings.
+    const gone = HELD.map((j) => {
+      if (j.title === 'C') return { ...j, status: 'applied' as const };
+      return j.title === 'D' ? { ...j, lastSeenAt: '2020-01-01T00:00:00.000Z' } : j;
+    });
+    expect(await matches(setup({ excludeCompanies: ['Globex'] }, gone))).toEqual({
+      titles: 'BA',
+      leftOut: undefined,
+    });
+  });
+
+  it('filters the whole list before its cut', async () => {
+    const many = Array.from({ length: MATCHES_MAX + 2 }, (_, i) => {
+      const jobId = i.toString(16).padStart(32, '0');
+      // The best two are at the company left out.
+      return job({ jobId, title: `${i}`, ...(i < 2 ? globex : acme), ...recent });
+    });
+    const companies = many.map((j, i) => ({
+      companyKey: `greenhouse:c${i}`,
+      shown: { [j.jobId]: { p: 50, s: 1000 - i } },
+    }));
+    const d = deps(
+      { getSummaries: vi.fn(async (_u, ids) => many.filter((j) => ids.includes(j.jobId))) },
+      companies,
+    );
+    d.fitReads.preferences.getSearch.mockResolvedValue({ excludeCompanies: ['Globex'] } as Search);
+    const { jobs, truncated } = JSON.parse(
+      (await route(event('GET /me/matches'), d)).body as string,
+    );
+    expect([jobs.length, truncated, jobs[0].title]).toEqual([MATCHES_MAX, false, '2']);
+  });
+
+  it('lists everything when the settings can’t be read', async () => {
+    const d = setup();
+    d.fitReads.preferences.getSearch.mockRejectedValue(new Error('throttled'));
+    expect(await matches(d)).toEqual({ titles: 'BACD', leftOut: undefined });
+  });
+
+  it('an assistant’s list_matches has the same jobs, without the count', async () => {
+    expect(await matches(setup({ excludeCompanies: ['Globex'] }), 'mcp/jobs')).toEqual({
+      titles: 'BA',
+      leftOut: undefined,
+    });
+  });
+
+  it('the latest picks stay whole', async () => {
+    const d = setup({ excludeCompanies: ['Globex'] });
+    d.dailyPicks.latest.mockResolvedValue({
+      day: picksDay(NOW),
+      jobs: [{ jobId: id('c') }, { jobId: id('b') }],
+      createdAt: NOW.toISOString(),
+    });
+    const res = await route(
+      event(
+        'GET /me/matches',
+        { queryStringParameters: { picks: 'latest' } },
+        'user-a',
+        'mcp/jobs',
+      ),
+      d,
+    );
+    const { jobs } = JSON.parse(res.body as string);
+    expect(jobs.map((j: { title: string }) => j.title)).toEqual(['C', 'B']);
+  });
+
+  it('GET /me/companies leaves out the same jobs', async () => {
+    const res = await route(event('GET /me/companies'), setup({ postedWithin: 'month' }));
+    const { companies } = JSON.parse(res.body as string);
+    expect(
+      companies.map((c: { jobs: { title: string }[] }) => c.jobs.map((j) => j.title).join('')),
+    ).toEqual(['BA', 'C']);
   });
 });
 
