@@ -1,6 +1,7 @@
 // #172: a posting cut to a budget with what it asks for first. Most postings open with the
 // company's story, so their requirements start past the first 1,500 characters (446 of 448 in
 // the dev catalog, 2026-11-29; median ~2,900). The fit was scored without them.
+import { BULLET, headingText, isHeading } from '@jobdeputy/shared/posting-parts';
 
 /** One part of a posting: a heading line and the lines under it (the start has no heading). */
 interface Section {
@@ -36,33 +37,6 @@ function rank(heading: string | undefined): number {
   return NICE.test(heading) ? 1 : 2;
 }
 
-const BULLET = /^(?:[-•*–·▪◦]\s|\d+[.)]\s)/;
-
-/** A heading without Markdown marks, symbols, or a closing colon ("### **Requirements:**"). */
-function plain(line: string): string {
-  return line
-    .trim()
-    .replace(/^#+\s*/, '')
-    .replace(/^\*+|\*+$/g, '')
-    .replace(/[:：]\s*$/, '')
-    .replace(/\*+$/, '')
-    .replace(/^[^\p{L}\p{N}]+/u, '')
-    .trim();
-}
-
-/** A line that reads as a heading: short, a few words, not a bullet or a sentence. */
-function isHeading(line: string): boolean {
-  const text = plain(line);
-  return (
-    text.length >= 3 &&
-    text.length <= 60 &&
-    text.split(/\s+/).length <= 8 &&
-    !BULLET.test(line.trim()) &&
-    /^\p{L}/u.test(text) &&
-    !/[.,;!]$/.test(text)
-  );
-}
-
 /**
  * "Requirements: 5+ years of Go." → a heading and its body, when the heading says what the job
  * asks for or would like. Never a bullet ("- Bonus: 10% annual target" is pay, not a wish).
@@ -71,7 +45,7 @@ function inlineHeading(line: string): { heading: string; body: string } | undefi
   if (BULLET.test(line.trim())) return undefined;
   const found = /^([^:：]{3,40})[:：]\s+(\S.*)$/.exec(line.trim());
   if (!found) return undefined;
-  const heading = plain(found[1] as string);
+  const heading = headingText(found[1] as string);
   const at = rank(heading);
   const wanted = at === 0 || (at === 1 && !/bonus/i.test(heading));
   return wanted ? { heading, body: found[2] as string } : undefined;
@@ -107,10 +81,10 @@ function sections(text: string): Section[] {
       previous.trim() === '' ||
       (/[.!?]$/.test(previous.trim()) && previous.trim().length > 80) ||
       /^\s*(?:#+\s|\*\*)/.test(line) ||
-      (BULLET.test(previous.trim()) && isHeading(line) && asks(plain(line)));
+      (BULLET.test(previous.trim()) && isHeading(line) && asks(headingText(line)));
     const inline = opens ? inlineHeading(line) : undefined;
     if (inline) out.push({ heading: inline.heading, lines: [inline.body], inline: true });
-    else if (opens && isHeading(line)) out.push({ heading: plain(line), lines: [] });
+    else if (opens && isHeading(line)) out.push({ heading: headingText(line), lines: [] });
     else out.at(-1)?.lines.push(line);
     previous = line;
   }
