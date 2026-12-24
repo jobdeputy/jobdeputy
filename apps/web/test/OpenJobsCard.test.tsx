@@ -45,12 +45,21 @@ describe('What’s out there, on Today (#1025)', () => {
       '1,240 open jobs match your search in the US.',
       '86 added this week.',
       'Counted in the 900 jobs that name any skill.',
-      'You can keep 300 with one click.',
       'Counted Dec 24, 2026.',
     ]);
     expect(card.getByRole('heading', { level: 3 }).textContent).toBe('Skills they name most');
     expect(card.getByRole('list', { name: 'Skills they name most' })).toBeTruthy();
     expect(card.getByRole('link', { name: 'Find jobs' }).getAttribute('href')).toBe('/search');
+  });
+
+  it('promises no jobs to keep: no page lists them, and Find jobs is the one way on', () => {
+    const container = show(counts());
+    const withThem = container.innerHTML;
+    cleanup();
+    expect(show(counts({ addable: NONE })).innerHTML).toBe(withThem);
+    expect(withThem).not.toMatch(/300|keep/i);
+    expect(screen.getAllByRole('link').map((each) => each.textContent)).toEqual(['Find jobs']);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('marks in words only a skill known not to be in the profile', () => {
@@ -83,7 +92,6 @@ describe('What’s out there, on Today (#1025)', () => {
       '1 open job matches your search in the US.',
       '1 added this week.',
       'Counted in the 1 job that names any skill.',
-      'You can keep 1 with one click.',
       'Counted Dec 24, 2026.',
     ]);
     expect(skills()).toEqual(['Go · 1 job']);
@@ -97,7 +105,7 @@ describe('What’s out there, on Today (#1025)', () => {
     );
   });
 
-  it('leaves out what is none: added this week, skills, jobs to keep', () => {
+  it('leaves out what is none: added this week, skills', () => {
     const container = show(counts({ matching: { ...NONE, total: 7 }, addable: NONE }));
     expect(lines(container)).toEqual([
       '7 open jobs match your search in the US.',

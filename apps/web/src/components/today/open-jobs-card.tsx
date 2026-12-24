@@ -20,7 +20,8 @@ const counted = (forms: { one: string; other: string }, jobs: number): string =>
 /**
  * #1025: on Today, how many open jobs the saved search finds, and the skills most of them name.
  * An extra: with no counts, or no job counted, nothing shows. It says "match" and "name", never
- * "fit" or "require": no fit score is read here, and a posting may only mention a skill.
+ * "fit" or "require": no fit score is read here, and a posting may only mention a skill. Nor does
+ * it say how many can be kept with one click (`addable`): no page lists those.
  */
 export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
   if (!counts || counts[HEADLINE].total === 0) return null;
@@ -29,7 +30,6 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
     counts.countries.map((country) => placeOf({ country })),
     'conjunction',
   );
-  const addable = counts.addable.total;
   return (
     <Section id="today-open-jobs" icon={<SearchIcon className="size-[22px]" />} title={text.title}>
       <div className="mt-5 grid gap-1 [overflow-wrap:anywhere]">
@@ -64,7 +64,6 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
         </div>
       )}
       <div className="mt-4 grid gap-1 border-t border-line pt-3 text-sm">
-        {addable > 0 && <p className="m-0 text-ink-soft">{counted(text.addable, addable)}</p>}
         <p className="m-0 text-muted-foreground">
           {fill(text.countedOn, { date: dayWords(counts.countedOn) })}
           {counts.partial && ` ${copy.searchPage.role.partial}`}

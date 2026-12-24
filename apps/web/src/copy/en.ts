@@ -2003,10 +2003,6 @@ export const en = {
       },
       jobs: { one: '1 job', other: '{jobs} jobs' },
       notYet: 'not in your profile yet',
-      addable: {
-        one: 'You can keep 1 with one click.',
-        other: 'You can keep {jobs} with one click.',
-      },
       countedOn: 'Counted {date}.',
     },
     /** Under a list cut at its most: how much of it shows. */
