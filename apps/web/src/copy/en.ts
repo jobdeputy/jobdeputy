@@ -3604,7 +3604,8 @@ export const en = {
       /** Why a key doesn't work (AiKeyError), in the site's voice. */
       reasons: {
         rejected: 'The provider rejected this key. Check it, or create a new one.',
-        'model-not-found': 'This key can’t use that model, or the model’s name is wrong.',
+        'model-not-found':
+          'This key can’t use that model: the key has no access to it, its name is wrong, or the provider has retired it.',
         'no-credit': 'This key has no credit or quota left with the provider.',
         'model-refused': 'The provider refused a test request with this model.',
         'check-failed':
