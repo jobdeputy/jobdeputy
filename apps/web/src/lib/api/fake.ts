@@ -1397,6 +1397,7 @@ export function createFakeApi({
         // Tailoring reads (and makes the sections of) the default only, once it has run.
         const made =
           readOnUpload.has(structuredOf) ||
+          sampleOf(found.view.fileName) !== undefined ||
           ((tailorings.get(me) ?? []).length > 0 && found.view.isDefault === true);
         if (!made) {
           throw new ApiError('conflict', { status: 409, code: 'not_structured' });
@@ -1404,7 +1405,7 @@ export function createFakeApi({
         const copyOf = () =>
           structuredCopies.get(structuredOf) ?? {
             // The base résumé: no company of its own to name.
-            resume: {
+            resume: sampleOf(found.view.fileName) ?? {
               ...fakeResume('', []),
               summary: 'Backend engineer with 7 years building TypeScript services on AWS.',
             },
@@ -2743,6 +2744,101 @@ function fakeResume(company: string, added: string[]): StructuredResume {
     ],
     certifications: [{ id: 'c1', name: 'AWS Certified Developer', issuer: 'Amazon', date: '2022' }],
     projects: [],
+  };
+}
+
+/** #1022: an uploaded file named so has sections at once: nothing for the check to find, or a lot. */
+const sampleOf = (fileName: string): StructuredResume | undefined =>
+  /tidy/i.test(fileName)
+    ? tidyResume()
+    : /first.draft/i.test(fileName)
+      ? firstDraftResume()
+      : undefined;
+
+/** #1022: a made-up person's first draft: findings of all three kinds, more than a group's first few. */
+function firstDraftResume(): StructuredResume {
+  return {
+    contact: { name: 'Robin Example', email: 'robin@example', links: ['my portfolio'] },
+    summary: 'I am a team player who builds the web pages that people use to book their trips.',
+    skills: [{ group: 'Web', items: ['React', 'GraphQL'] }],
+    experience: [
+      {
+        id: 'e1',
+        employer: 'Example Maps',
+        title: 'Web Developer',
+        start: 'Mar 2022',
+        bullets: [
+          'Worked on the search page for the maps and the pages that open from it.',
+          'Built the React pages for saved places with TypeScript.',
+          'Built the page for shared lists.',
+          'Built the page for reviews.',
+        ],
+      },
+      {
+        id: 'e2',
+        employer: 'Sample Travel',
+        title: 'Junior Developer',
+        start: 'Jan 2019',
+        end: 'Feb 2021',
+        bullets: [],
+      },
+      {
+        id: 'e3',
+        employer: 'Sample Books',
+        title: 'Shop Assistant',
+        start: 'Jun 2016',
+        end: 'Mar 2018',
+        bullets: ['Helped with the weekly stock count and my own section of the shop.'],
+      },
+    ],
+    education: [{ id: 'd1', school: 'State University', degree: 'BSc', details: [] }],
+    certifications: [],
+    projects: [],
+  };
+}
+
+/** #1022: a made-up person's résumé the check finds nothing in (a test runs it through the rules). */
+export function tidyResume(): StructuredResume {
+  const base = fakeResume('', []);
+  return {
+    ...base,
+    contact: { ...base.contact, phone: '+1 206 555 0100' },
+    summary:
+      'Backend engineer with 7 years building TypeScript services on AWS for shipping and banking teams, from the first design to the on-call rota.',
+    skills: [
+      { group: 'Languages', items: ['TypeScript', 'Go', 'SQL'] },
+      { group: 'Cloud', items: ['AWS Lambda', 'DynamoDB', 'PostgreSQL'] },
+    ],
+    experience: [
+      {
+        id: 'e1',
+        employer: 'Example Logistics',
+        title: 'Senior Software Engineer',
+        location: 'New York, NY',
+        start: 'Mar 2021',
+        end: 'Present',
+        bullets: [
+          'Led the move of 12 services to AWS Lambda over nine months, cutting hosting costs by 40% while every team kept shipping each week.',
+          'Designed the shipment events API used by 3 partner teams, with a clear contract for each event and a sandbox where partners try their changes.',
+          'Moved 200 million tracking records into DynamoDB with no downtime, checking each batch against the old store before the switch.',
+          'Wrote the Go service that plans delivery routes for 60 warehouses, and halved the time a planner waits for a new route.',
+          'Mentored 4 engineers through their first year on the team, with weekly pairing and a shared guide to reviewing code.',
+        ],
+      },
+      {
+        id: 'e2',
+        employer: 'Sample Bank',
+        title: 'Software Engineer',
+        start: 'Jul 2018',
+        end: 'Feb 2021',
+        bullets: [
+          'Built the card payments ledger in TypeScript and PostgreSQL, which settles 30,000 payments a day.',
+          'Rewrote the slowest 15 SQL reports, taking the month-end close from two days to four hours.',
+          'Set up alerts for failed payments, so the team finds a problem within 5 minutes and customers rarely have to call.',
+          'Ran 20 interviews and shaped the coding exercise the bank still gives to people who apply for its engineering roles.',
+        ],
+      },
+    ],
   };
 }
 

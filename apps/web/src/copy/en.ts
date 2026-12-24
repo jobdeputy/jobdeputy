@@ -3932,6 +3932,137 @@ export const en = {
       /** Read out once saved. */
       saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
     },
+    /**
+     * #1022: the check of the default résumé, by rules on its sections. Suggestions about a
+     * person's own résumé: plain and specific, never a judgement of the person, and no score.
+     */
+    check: {
+      title: 'Check',
+      line: 'What to look at in {title}, your default résumé. This reads its words and dates, not how the file looks.',
+      loading: 'Checking your résumé',
+      loadFailed: 'Your résumé didn’t load, so it isn’t checked yet.',
+      retry: 'Try again',
+      /** 409 not_structured: no sections to check yet. */
+      notYet:
+        'The check needs this résumé read into sections first. Your deputy does that soon after you add a résumé, or else when it first tailors one for a job.',
+      toJobs: 'Go to Jobs for you',
+      /** The one line of counts, joined with commas: "2 things to fix, 5 to improve, 1 to note." */
+      counts: {
+        fix: { one: '{count} thing to fix', other: '{count} things to fix' },
+        noFix: 'Nothing to fix',
+        improve: { one: '{count} to improve', other: '{count} to improve' },
+        note: { one: '{count} to note', other: '{count} to note' },
+        line: '{parts}.',
+      },
+      clear: 'Nothing to fix. The check found nothing to change in this résumé.',
+      groups: { fix: 'To fix', improve: 'Could be better', note: 'Worth a look' },
+      showMore: { one: 'Show {count} more', other: 'Show {count} more' },
+      showLess: 'Show fewer',
+      /** More were found than the list holds. */
+      beyond: {
+        one: '{count} more isn’t listed. It shows here once some of these are cleared.',
+        other: '{count} more aren’t listed. They show here once some of these are cleared.',
+      },
+      /** What the editor has no field for, and what the person can do instead. */
+      inFileNote:
+        'Edit changes your summary, skills and points. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
+      inFile: 'Change this in your own file.',
+      /** The same for what is often fine as it is (Worth a look). */
+      inFileMaybe: 'If you want to change this, do it in your own file.',
+      /** What opens the editor at the place; `{of}` is read out after it, not shown. */
+      open: {
+        summary: 'Edit summary',
+        skills: 'Edit skills',
+        points: 'Edit points',
+        point: 'Edit point {n}',
+        resume: 'Edit résumé',
+        of: 'under {place}',
+      },
+      /** A finding's place, in the résumé's own words. */
+      place: {
+        job: '{title} at {employer}',
+        school: '{degree} at {school}',
+        contact: 'your contact details',
+        summary: 'Your summary',
+        point: 'Point {n} under {place}',
+        more: '{count} more',
+      },
+      dates: { start: 'start', end: 'end' },
+      /** An entry with an end date and no start date (`experience-dates-partial` is the other). */
+      noStart: '{place} has an end date but no start date.',
+      /** `bullets-without-number` when it is every one of several. */
+      noNumbers:
+        'None of the {of} points under {place} has a number in it. Where you know one, it shows the size of the work.',
+      /** One sentence or two for every finding (`RESUME_FINDINGS`): what, and where. */
+      findings: {
+        'resume-empty': 'No words were found in this résumé.',
+        'contact-name-missing': 'Your name isn’t in your contact details.',
+        'contact-email-missing': 'Your contact details have no email address.',
+        'contact-email-invalid':
+          '“{value}” in your contact details doesn’t look like one full email address.',
+        'contact-phone-missing': 'Your contact details have no phone number.',
+        'link-invalid': 'The link “{value}” in {place} doesn’t look like a web address.',
+        'skills-empty': 'There is no skills section. Many employers search for skills by name.',
+        'experience-dates-missing': '{place} has no dates.',
+        'dates-reversed': '{place} ends before it starts. Check both dates.',
+        'contact-phone-unclear':
+          'The phone number “{value}” looks too short. Part of it may be missing.',
+        'contact-location-missing':
+          'Your contact details don’t say where you are. A city is enough.',
+        'summary-missing':
+          'There is no summary. Two or three lines at the top say what you do at a glance.',
+        'summary-long':
+          'Your summary is {words} words long. Up to {limit} is easier to read at a glance.',
+        'skills-not-listed': {
+          one: 'Your points mention {names}, but your skills section doesn’t list it.',
+          other: 'Your points mention {names}, but your skills section doesn’t list them.',
+        },
+        'experience-empty':
+          'There are no jobs listed. Internships, freelance and volunteer work count too.',
+        'experience-dates-partial':
+          '{place} has a start date but no end date. If you still work there, write “Present”.',
+        'date-unclear':
+          'The {which} date of {place}, “{value}”, can be read in more than one way. A month and a full year, such as Mar 2021, is clearer.',
+        'date-in-future':
+          'The {which} date of {place}, “{value}”, is in the future. Check the year.',
+        'bullets-missing': '{place} has no points yet. Add one or two about what you did.',
+        'bullets-many': '{place} has {count} points. Up to {limit} lets your best ones stand out.',
+        'bullets-without-number': {
+          one: 'The only point under {place} has no number in it. If you know one, it shows the size of the work.',
+          other:
+            '{count} of the {of} points under {place} have no number in them. Where you know one, it shows the size of the work.',
+        },
+        'bullets-repeated-opening':
+          '{count} points under {place} start with “{phrase}”. Different first words read better.',
+        'bullet-long': '{where} is {words} words long. Up to {limit} is easier to read.',
+        'bullet-weak-opening':
+          '{where} starts with “{phrase}”. Starting with what you did is clearer, such as “Built” or “Led”.',
+        'first-person':
+          '{where} uses a word such as “I” or “my”. A résumé is already about you, so you can leave it out.',
+        cliche:
+          '{where} says “{phrase}”. Many résumés do, so an example of it tells a reader more.',
+        'length-short': {
+          one: 'This résumé has {words} word in all. Most have at least {limit}: say more about what you did.',
+          other:
+            'This résumé has {words} words in all. Most have at least {limit}: say more about what you did.',
+        },
+        'length-long':
+          'This résumé has {words} words in all. Up to {limit} is easier to read: keep what matters most for the jobs you want.',
+        'contact-links-missing':
+          'Your contact details have no links. A profile or portfolio lets a reader see more, if you have one.',
+        'skills-not-shown': {
+          one: 'Your skills section lists {names}, but no job or project mentions it.',
+          other: 'Your skills section lists {names}, but no job or project mentions them.',
+        },
+        'employment-gap':
+          'There are {count} months between {other} and {place}. Many people add a line about them.',
+        'employment-overlap':
+          '{other} and {place} overlap by {count} months. That’s fine if you held both; if not, check the dates.',
+        'education-empty': 'No education is listed. That’s fine if you left it out on purpose.',
+        'education-dates-missing':
+          '{place} has no date. Many people leave it out, and that’s fine.',
+      },
+    },
     eyebrow: 'Résumés',
     title: 'The résumés your deputy tailors from.',
     intro: 'Your deputy tailors each role from your default. Your originals never change.',

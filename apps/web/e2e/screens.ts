@@ -1092,6 +1092,42 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Save name' }).waitFor();
     },
   },
+  // #1022: the check of the default résumé: all three groups, every finding shown; one with nothing
+  // to change; one not read into sections yet.
+  {
+    name: 'resumes-check',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toOtherDefault(page, 'First_Draft');
+      const more = resumeCheck(page).getByRole('button', { name: /^Show \d+ more$/ });
+      await more.first().waitFor();
+      while ((await more.count()) > 0) await press(more.first());
+      // The presses scrolled down: the side menu keeps its place in the window.
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  {
+    name: 'resumes-check-clear',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toOtherDefault(page, 'Tidy_Resume');
+      await resumeCheck(page).getByText('The check found nothing to change').waitFor();
+    },
+  },
+  {
+    name: 'resumes-check-not-read',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toOtherDefault(page, 'Second_Resume');
+      await resumeCheck(page).getByRole('link', { name: 'Go to Jobs for you' }).waitFor();
+    },
+  },
   // Adding on the Résumés page: one in, being checked; one not added (not a PDF or DOCX).
   {
     name: 'resumes-adding',
@@ -1631,11 +1667,28 @@ export async function answered(page: Page) {
   await chatPanel(page).getByRole('button', { name: 'Send' }).waitFor();
 }
 
-async function toResumes(page: Page) {
+export async function toResumes(page: Page) {
   // #473: the set-up's résumé is the one the Résumés page lists.
   await toJobs(page);
   await openResumes(page);
   await page.getByRole('list', { name: 'Your résumés' }).getByText('Default').waitFor();
+}
+
+/** #1022: the check, under the Library. */
+export const resumeCheck = (page: Page) => page.getByRole('region', { name: 'Check', exact: true });
+
+/** #1022: a second résumé added on Résumés and made the default. */
+async function toOtherDefault(page: Page, name: string) {
+  await toResumes(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: `${name}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: Buffer.alloc(184_320, 'a'),
+  });
+  const make = page.getByRole('button', { name: `Make default ${name}` });
+  await serverWork(page, make);
+  await press(make);
+  await make.waitFor({ state: 'detached' });
 }
 
 async function toProfileRoles(page: Page) {

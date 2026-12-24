@@ -61,11 +61,41 @@ interface Point {
   text: string;
 }
 
+/** #1022: a place in the form to open it at, by the résumé's own indexes (from 0). */
+export interface EditorPlace {
+  part: 'summary' | 'skills' | 'experience' | 'projects';
+  /** The skills group, job or project. */
+  entry?: number | undefined;
+  point?: number | undefined;
+}
+
+/**
+ * The control at a place: its field, or the button that adds one where there is none yet. A point
+ * is found by its words first: in a draft kept from before, it may have moved.
+ */
+function controlAt(
+  form: HTMLElement,
+  { part, entry = 0, point = 0 }: EditorPlace,
+  draft: Draft,
+  original: StructuredResume,
+): HTMLElement | null {
+  const at = (name: string) => form.querySelector<HTMLElement>(`[data-at="${name}"]`);
+  if (part === 'summary') return at('summary');
+  if (part === 'skills') return at(`skills-${entry}`) ?? at('skills-0') ?? at('skills-add');
+  const words = original[part][entry]?.bullets[point];
+  const moved = draft[part][entry]?.bullets.findIndex((b) => b.text === words) ?? -1;
+  return (
+    at(`${part}-${entry}-${moved < 0 ? point : moved}`) ??
+    at(`${part}-${entry}-0`) ??
+    at(`${part}-${entry}-add`)
+  );
+}
+
 let lastKey = 0;
 const nextKey = () => ++lastKey;
 
 /** Entries named alike (a role held twice) get their place in the name, so each control's name is its own. */
-function distinct<T extends { label: string }>(entries: T[]): T[] {
+export function distinct<T extends { label: string }>(entries: T[]): T[] {
   const count = new Map<string, number>();
   for (const e of entries) count.set(e.label, (count.get(e.label) ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -410,6 +440,7 @@ export function ResumeForm({
   submit,
   saveLabel = text.save,
   onDone,
+  startAt,
 }: {
   original: StructuredResume;
   pending: boolean;
@@ -421,8 +452,20 @@ export function ResumeForm({
   saveLabel?: string;
   /** Saved: the dialog closes. */
   onDone: () => void;
+  /** #1022: where the form opens: that field is brought into view, with the focus. */
+  startAt?: EditorPlace | undefined;
 }) {
   const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
+  const form = useRef<HTMLFormElement>(null);
+  // As the form opened: what changes later never moves the person from where they are typing.
+  const opened = useRef({ startAt, draft, original });
+  useEffect(() => {
+    const { startAt, draft, original } = opened.current;
+    const control = startAt && form.current && controlAt(form.current, startAt, draft, original);
+    if (!control) return;
+    control.focus({ preventScroll: true });
+    control.scrollIntoView({ block: 'center' });
+  }, []);
   // Every change also kept above the dialog, so closing it unsaved loses nothing.
   const keep = useRef(onDraft);
   keep.current = onDraft;
@@ -469,6 +512,7 @@ export function ResumeForm({
 
   return (
     <form
+      ref={form}
       noValidate
       onSubmit={save}
       // Enter in a one-line field never saves the whole résumé (only the Save button does).
@@ -480,6 +524,7 @@ export function ResumeForm({
       className="grid gap-7"
     >
       <TextAreaField
+        data-at="summary"
         label={text.summary}
         value={draft.summary}
         maxLength={MAX.summary}
@@ -515,6 +560,7 @@ export function ResumeForm({
               // By the group's place, not its typed name: the name read out doesn't change per key.
               label={fill(text.itemsUnnamed, { n: String(n + 1) })}
               value={g.items}
+              data-at={`skills-${n}`}
               onChange={(event) => {
                 const items = event.target.value;
                 setDraft((was) => ({
@@ -542,6 +588,7 @@ export function ResumeForm({
             <Button
               type="button"
               variant="outline"
+              data-at="skills-add"
               onClick={() => {
                 setDraft((was) => ({
                   ...was,
@@ -585,6 +632,7 @@ export function ResumeForm({
                 {entry.bullets.map((bullet, n) => (
                   <div key={bullet.key} className="grid grid-cols-[1fr_auto] items-end gap-2">
                     <TextAreaField
+                      data-at={`${part}-${index}-${n}`}
                       label={fill(text.bullet, { n: String(n + 1), entry: entry.label })}
                       value={bullet.text}
                       maxLength={MAX.bullet}
@@ -614,6 +662,7 @@ export function ResumeForm({
                     <Button
                       type="button"
                       variant="outline"
+                      data-at={`${part}-${index}-add`}
                       aria-label={fill(text.addBulletTo, { entry: entry.label })}
                       onClick={() =>
                         setBullets(part, index, (list) => [...list, { key: nextKey(), text: '' }])
