@@ -656,30 +656,28 @@ const NO_SUPPORT_FIELD = new Set(
     'day days night nights evening evenings morning weekend weekends weekday weekdays overnight',
     'graveyard swing rotating rotational shift shifts first second third 1st 2nd 3rd 24 7 24x7 365',
     'job jobs role roles position positions work opening openings vacancy vacancies career careers',
-    'on site office person home based local nearby new best top paid paying high well',
+    'on site office person home based local nearby new best top paid paying high well experience now asap please',
   ].flatMap((words) => words.split(' ')),
 );
-/** Support with no field said before it, nor a job's noun after it. */
+/** Support with nothing that says of what: "support executive" and "support for SAP" say it. */
 function isAnySupport(work: string): boolean {
-  const [before, after] = work.toLowerCase().split(/\bsupport\b(.*)/s, 2);
-  return (
-    after !== undefined &&
-    !/^ (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b/.test(
-      after,
-    ) &&
-    (before ?? '')
-      .split(/[^a-z0-9]+/)
-      .every(
-        (word) =>
-          !word || NO_SUPPORT_FIELD.has(word) || LINKS.has(word) || CATALOG_NO_FIELD.has(word),
-      )
-  );
+  const [before = '', after] = work.toLowerCase().split(/\bsupport\b(.*)/s, 2);
+  // "Office support" is a kind of work; "in office support" says where.
+  if (after === undefined || /(?<!\b(?:in|from)[ -])\b(?:office|home|career)s? $/.test(before))
+    return false;
+  if (/^ (?:associate|lead|staff)s?\b/.test(after)) return false;
+  return `${before} ${after.replace(/ at .*$/, '')}`
+    .split(/[^a-z0-9]+/)
+    .every(
+      (word) =>
+        !word || NO_SUPPORT_FIELD.has(word) || LINKS.has(word) || CATALOG_NO_FIELD.has(word),
+    );
 }
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
 /** A visa named by its tier or grade ("tier 4 visa", "visa L1"): without it, "visa" finds the company. */
-const SOME_VISA = /(?<!\b(?:h-?1-?b|sponsor(?:s|ing)?) )\bvisas?\b(?! sponsor)/i;
+const SOME_VISA = /(?<!\b(?:h-?1-?b|sponsor(?:s|ing)?|at) )\bvisas?\b(?! sponsor)/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
   /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
@@ -755,7 +753,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
     .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
-  const named = /^soc(?: (?:night|day|evening|weekend) shift)?$/i.test(work)
+  const named = /^soc(?: (?:night|day|evening|weekend) shifts?)?(?: at .+)?$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
     : isAnySupport(work) && !TWO_JOBS.test(work)
       ? job.replace(/\bsupport\b/i, 'IT support').replace(/\ba (?=IT support)/i, 'an ')
