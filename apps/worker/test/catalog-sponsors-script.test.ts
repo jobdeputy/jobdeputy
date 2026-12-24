@@ -9,6 +9,7 @@ import {
   parseSponsorsArgs,
   SponsorsRefused,
   sponsorCoverage,
+  tooFewPetitions,
 } from '../src/catalog-sponsors-script.js';
 
 const TODAY = new Date('2026-12-13T10:00:00Z');
@@ -77,11 +78,24 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
 
   it('describes each map by its count and fiscal year', () => {
     expect(describeMap(maps.us as never)).toBe(
-      'uscis_h1b (US): 3 employers, fiscal year 2025, as of 2026-12-13',
+      'uscis_h1b (US): 3 employers, about 8 approved petitions, fiscal year 2025, as of 2026-12-13',
     );
     expect(describeMap(maps.gb as never)).toBe(
       'uk_sponsor_register (GB): 2 employers, as of 2026-12-13',
     );
+  });
+
+  it('tells an incomplete US file by its petitions (#1062)', () => {
+    expect(tooFewPetitions(maps.us as never)).toContain('holds about 8 approved petitions');
+    // The UK register counts none.
+    expect(tooFewPetitions(maps.gb as never)).toBeUndefined();
+    const whole = US_CSV.replace('"STRIPE INC",2,', '"STRIPE INC","386,318",');
+    expect(tooFewPetitions(buildSponsorMaps({ uscis: whole }, '2026-12-13').us as never)).toBe(
+      undefined,
+    );
+    const base = ['--stack', 'jobdeputy-dev-iad', '--uscis', 'us.csv', '--uk', 'uk.csv', '--write'];
+    expect(parseSponsorsArgs(base, TODAY)).not.toHaveProperty('partial');
+    expect(parseSponsorsArgs([...base, '--partial'], TODAY).partial).toBe(true);
   });
 
   it('names a board as a visit does: its feed’s name, else its whole key', () => {

@@ -119,7 +119,7 @@ function namesOf(raw: string): string[] {
   // Spaces made single first, so the split's pattern has no run of spaces to try many ways.
   return raw
     .replace(/\s+/g, ' ')
-    .split(/ (?:d\/?b\/?a|doing business as|t\/a|trading as) /i)
+    .split(/ (?:d[/ ]?b[/ ]?a|doing business as|t\/a|trading as) /i)
     .map((name) => name.trim())
     .filter(Boolean);
 }
@@ -132,10 +132,13 @@ interface Tally {
 }
 
 function tally(into: Map<string, Tally>, raw: string, approvals: number, state = '') {
+  const counted = new Set<string>();
   for (const name of namesOf(raw)) {
     // "The Ramp" and "Ramp Inc" are two employers: a source's keys keep a leading "the".
     const key = normalizeEmployer(name, true);
-    if (!key) continue;
+    // #1062: "Backbase USA Inc DBA Backbase" is one name.
+    if (!key || counted.has(key)) continue;
+    counted.add(key);
     const entry = into.get(key) ?? { approvals: 0, spellings: new Map(), states: new Set() };
     entry.approvals += approvals;
     entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
