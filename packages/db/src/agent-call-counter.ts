@@ -30,6 +30,42 @@ export function agentDaySk(grantId: string, at: Date): string {
   return `GRANT#${grantId}#DAY#${at.toISOString().slice(0, 10)}`;
 }
 
+type Call = { userId: string; grantId: string; at: Date };
+
+/** Counts one call in the grant's minute, unless it is at its limit. */
+export async function countMinuteCall(
+  client: DynamoDBDocumentClient,
+  table: string,
+  { userId, grantId, at }: Call,
+  perMinute: number,
+): Promise<{ ok: true } | Extract<CallCount, { limit: 'calls_per_minute' }>> {
+  const ttl = Math.floor(at.getTime() / 1000) + DAY_S;
+  if (await countUp(client, table, userId, agentMinuteSk(grantId, at), perMinute, ttl)) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    limit: 'calls_per_minute',
+    retryAfter: Math.max(1, 60 - at.getUTCSeconds()),
+  };
+}
+
+/** Counts one call in the grant's UTC day, unless it is at its limit. */
+export async function countDayCall(
+  client: DynamoDBDocumentClient,
+  table: string,
+  { userId, grantId, at }: Call,
+  perDay: number,
+): Promise<{ ok: true } | Extract<CallCount, { limit: 'calls_per_day' }>> {
+  const ttl = Math.floor(at.getTime() / 1000) + 7 * DAY_S;
+  if (await countUp(client, table, userId, agentDaySk(grantId, at), perDay, ttl)) {
+    return { ok: true };
+  }
+  const reset = new Date(at);
+  reset.setUTCHours(24, 0, 0, 0);
+  return { ok: false, limit: 'calls_per_day', resetAt: reset.toISOString() };
+}
+
 /**
  * Counts one call for the grant: the minute first, then the day (so a call refused for the
  * minute never uses up the day). Refused when either is at its limit; nothing else is written.
@@ -37,41 +73,10 @@ export function agentDaySk(grantId: string, at: Date): string {
 export async function countAgentCall(
   client: DynamoDBDocumentClient,
   table: string,
-  call: { userId: string; grantId: string; at: Date; limits: AgentCallLimits },
+  { limits, ...call }: Call & { limits: AgentCallLimits },
 ): Promise<CallCount> {
-  const { userId, grantId, at, limits } = call;
-  const nowS = Math.floor(at.getTime() / 1000);
-  if (
-    !(await countUp(
-      client,
-      table,
-      userId,
-      agentMinuteSk(grantId, at),
-      limits.perMinute,
-      nowS + DAY_S,
-    ))
-  ) {
-    return {
-      ok: false,
-      limit: 'calls_per_minute',
-      retryAfter: Math.max(1, 60 - at.getUTCSeconds()),
-    };
-  }
-  if (
-    !(await countUp(
-      client,
-      table,
-      userId,
-      agentDaySk(grantId, at),
-      limits.perDay,
-      nowS + 7 * DAY_S,
-    ))
-  ) {
-    const reset = new Date(at);
-    reset.setUTCHours(24, 0, 0, 0);
-    return { ok: false, limit: 'calls_per_day', resetAt: reset.toISOString() };
-  }
-  return { ok: true };
+  const minute = await countMinuteCall(client, table, call, limits.perMinute);
+  return minute.ok ? countDayCall(client, table, call, limits.perDay) : minute;
 }
 
 /** One more on the item, while below `max`; false when it is at its limit. */

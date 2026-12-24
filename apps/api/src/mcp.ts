@@ -1,4 +1,3 @@
-import { S3Client } from '@aws-sdk/client-s3';
 import { draftKeywords } from '@jobdeputy/catalog/skill-keywords';
 import {
   AgentDayLimitError,
@@ -9,7 +8,6 @@ import {
   AutoApplyRepository,
   appliedPacketEvidence,
   type CallCount,
-  CatalogSnapshotStore,
   CompanyApplicationsRepository,
   countAgentCall,
   documentClient,
@@ -20,7 +18,6 @@ import {
   issueAgentPacket,
   noteAgentRead,
   saveAgentRatings,
-  ssmCatalogSwitchesOrThrow,
 } from '@jobdeputy/db';
 import {
   ANSWER_MAX,
@@ -112,13 +109,16 @@ import {
   JwtWithoutValidKidError,
   KidNotFoundInJwksError,
 } from 'aws-jwt-verify/error';
-import type {
-  APIGatewayProxyEventV2,
-  APIGatewayProxyEventV2WithJWTAuthorizer,
-  Context,
-} from 'aws-lambda';
+import type { APIGatewayProxyEventV2, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { z } from 'zod';
+import {
+  type ApiRoute,
+  apiEvent,
+  catalogSearchFromEnv,
+  readAs,
+  skillContextFrom,
+} from './app-reads.js';
 import { type AutoMode, applicationPacket } from './application-packet.js';
 import {
   type AgentWrite,
@@ -131,7 +131,7 @@ import {
 } from './authorize.js';
 import { autoApplyPauseAudit } from './auto-apply.js';
 import { bringJob } from './brought-jobs.js';
-import { type CatalogSearch, type CatalogSearchAnswer, catalogSearcher } from './catalog-search.js';
+import type { CatalogSearch, CatalogSearchAnswer } from './catalog-search.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import type { EmployerLinksPage } from './employer-links.js';
@@ -151,7 +151,6 @@ import {
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
 import {
-  READ_ROUTES,
   READ_TOOLS,
   type ReadAnswer,
   type ReadTool,
@@ -165,9 +164,6 @@ import { type ResumeDraftInput, saveResumeDraft } from './tailoring-drafts.js';
 import { tailoringPacket } from './tailoring-packet.js';
 
 const logger = createLogger('api-mcp');
-
-/** An API route of the app's own, called in-process with the MCP caller's verified claims. */
-type ApiRoute = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => Promise<HttpResponse>;
 
 /**
  * #274: the day's `agent.read` entry: which assistant read what kind (never what it read). The
@@ -1176,8 +1172,7 @@ function toolsFor(
     logger,
     may: (scope) => !granted || granted.has(scope),
     noteProfileRead: () => alsoRead.push('profile'),
-    read: (routeKey, query, path) =>
-      deps[READ_ROUTES[routeKey]](apiEvent(routeKey, asMcp, requestId, query, path)),
+    read: readAs(deps, asMcp, requestId),
     ...(searchCatalog ? { searchCatalog } : {}),
     ...(skillContext ? { skillContext: () => skillContext(userId) } : {}),
   };
@@ -2321,23 +2316,6 @@ export function refusal(refused: GrantRefusal): CallToolResult {
   };
 }
 
-/** An API Gateway event for one of the app's routes, carrying the MCP caller's claims. */
-function apiEvent(
-  routeKey: string,
-  claims: Record<string, unknown>,
-  requestId: string,
-  query?: Record<string, string>,
-  path?: Record<string, string>,
-): APIGatewayProxyEventV2WithJWTAuthorizer {
-  return {
-    routeKey,
-    ...(query ? { queryStringParameters: query } : {}),
-    ...(path ? { pathParameters: path } : {}),
-    headers: {},
-    requestContext: { requestId, authorizer: { jwt: { claims, scopes: [] } } },
-  } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
-}
-
 /** What the verifier says of the token itself (malformed, forged, expired, another client's). */
 const TOKEN_FAULTS = [
   JwtParseError,
@@ -2376,8 +2354,6 @@ function defaultDeps(): McpDeps {
     AGENT_CLIENTS,
     AGENT_GRANTS,
     AUDIT_TABLE_NAME,
-    CATALOG_SWITCHES_PARAMETER,
-    DOCUMENTS_BUCKET_NAME,
     JOBS_TABLE_NAME,
     SITE_URL,
     USAGE_TABLE_NAME,
@@ -2470,26 +2446,12 @@ function defaultDeps(): McpDeps {
     // #498 part 2: the adapters on, as Matches gives them (switches unread: none on).
     adaptersOn: () => jobs.stageAdaptersOn(jobsDeps),
     employerLinks: (offset, country) => jobs.stageEmployerLinks(offset, jobsDeps, country),
-    ...(CATALOG_SWITCHES_PARAMETER && DOCUMENTS_BUCKET_NAME
-      ? {
-          searchCatalog: catalogSearcher({
-            switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
-            store: new CatalogSnapshotStore(new S3Client({}), DOCUMENTS_BUCKET_NAME),
-            now: () => Date.now(),
-          }),
-        }
-      : {}),
+    ...catalogSearchFromEnv(),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
     saveSkillAnswers: (userId, answers, requestId, agent) =>
       addSkillAnswers(userId, { answers }, profileDeps, requestId, agent),
-    skillContext: async (userId) => {
-      const [kept, p] = await Promise.all([
-        profileDeps.skillAnswers.get(userId),
-        profileDeps.profiles.get(userId),
-      ]);
-      return { answers: kept?.entries ?? [], held: p?.skills ?? [] };
-    },
+    skillContext: skillContextFrom(profileDeps),
     jobSkills: async (userId, jobId) => {
       const job = await jobsDeps.repo.get(userId, jobId);
       return job ? (draftKeywords(job)?.terms ?? []).map((k) => k.term) : [];

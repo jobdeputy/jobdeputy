@@ -1,5 +1,6 @@
 import { makeDocx } from '@jobdeputy/test-fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { chatAddress, chatText, readChat, sendChat } from './chat-client.js';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
 import { oneAtATime } from './one-at-a-time.js';
@@ -473,6 +474,16 @@ describe('tailored résumés (deployed)', () => {
     expect(seen).toMatchObject({ status: 'ready', resume: { contact: { name: 'Sam Example' } } });
     const download = await fetch(seen.downloads.pdf);
     expect(download.status, await download.clone().text()).toBe(200);
+    // #857: the in-app chat reads the same version, its text from S3 too, but gives no link to a
+    // file: the page instead.
+    const chat = await sendChat(chatAddress(await stackOutputs()), token, {
+      message: `look up get_tailoring {"documentId":"${viaApp.documentId}"}`,
+    });
+    expect(chat.status).toBe(200);
+    const said = chatText(await readChat(chat));
+    expect(said).toMatch(/Open in JobDeputy: https?:\S+\/matches/);
+    expect(said).toContain('"name":"Sam Example"');
+    expect(said).not.toMatch(/"downloads"|X-Amz-/);
     const fromLink = new Uint8Array(await download.arrayBuffer());
     expect(new TextDecoder().decode(fromLink.slice(0, 5))).toBe('%PDF-');
     const versions = await tool('list_tailorings', { companyKey: company.companyKey });

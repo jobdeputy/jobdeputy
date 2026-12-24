@@ -1,10 +1,10 @@
 /**
- * #857 (decision 0036): the read tools both the MCP server and, later, the in-app chat offer: their
+ * #857 (decision 0036): the read tools both the MCP server and the in-app chat offer: their
  * names, words, inputs and answers, in one place. Each reads only the caller's own data, through the
  * app's own GET routes (`ReadToolContext.read`), and can change nothing: there is no write here.
  *
  * Nothing in this file checks who may call a tool. The MCP server registers each behind its grant
- * check (`toolsFor` in mcp.ts); the chat offers only `CHAT_READ_TOOLS`.
+ * check (`toolsFor` in mcp.ts); the chat offers only `CHAT_READ_TOOLS` (chat-tools.ts).
  */
 import {
   type createLogger,
@@ -97,7 +97,7 @@ export interface ReadTool<Input extends z.ZodRawShape = z.ZodRawShape> {
   route?: ReadRoute;
   /** The app page that shows the same. */
   page?: Page;
-  /** `input` must have passed `inputSchema` (the MCP server's SDK checks it). */
+  /** `input` must have passed `inputSchema` (the MCP server's SDK, or `runChat`, checks it). */
   run(input: z.infer<z.ZodObject<Input>>, ctx: ReadToolContext): Promise<ReadAnswer>;
 }
 
@@ -110,11 +110,11 @@ const tool = <Input extends z.ZodRawShape>(t: ReadTool<Input>): ReadTool<Input> 
  */
 const SPONSOR_FILTER_WORDS =
   "Optional visa-sponsorship filter. 'sponsors' keeps only jobs whose listing offers sponsorship, or, for jobs JobDeputy's shared catalog holds, whose employer is on a government record of visa sponsors (US: USCIS H-1B approvals; UK: the Home Office register of licensed sponsors). 'not_wont' hides only jobs whose listing says it won't sponsor. Leave it out to see every job.";
-const SPONSORSHIP_FIELD =
+export const SPONSORSHIP_FIELD =
   "A job's `sponsorship`, where something is known: `from: 'job_text'` is what its listing says (`value` `sponsors` or `wont_sponsor`); otherwise its employer's government record (`uscis_h1b`: approved H-1B petitions, `approvals`, in `fiscalYear`; `uk_sponsor_register`: a licensed UK visa sponsor, as of `asOf`), naming the employer as the record spells it (`matchedName`). An employer's record shows it has sponsored before; it doesn't promise sponsorship for this role.";
 
 /** #551: the daily top 3, as list_matches gives it. */
-const PICKS_FIELD =
+export const PICKS_FIELD =
   'JobDeputy may also pick up to 3 jobs a day for the person, each from another employer, from the open jobs it holds, without AI; such a match has `pickedOn`, its day. `picks: "latest"` gives only the newest day’s, best first: `picks.day`, `picks.isToday` (false: say which day they are from), `picks.picked` (how many were made; fewer than 3 means no more fitted, 0 that none did; `stoppedEarly`: more may have fitted), and on each job `pick.role` (the target role it matches) and `pick.pay` (`meets`: its stated pay meets their minimum; `not_stated`: it states none; `not_compared`: it could not be compared, such as another currency). `picks: null` means none was ever made: the person may not get daily picks, so don’t promise any. A pick has no description here (`hasDescription: false`): its employer’s page has it (`jobUrl`).';
 
 /** What the skill answers change in an answer's body (undefined: as it was). */

@@ -1648,9 +1648,24 @@ export class CellStack extends Stack {
             clients: [auth.webClient, ...(auth.testsClient ? [auth.testsClient] : [])],
             ...(auth.monitor ? { monitorClient: auth.monitor.client } : {}),
             origin: chatOrigin,
-            usageTable,
-            usersTable,
+            stage: props.stage,
+            cell: props.cell,
+            tables: {
+              usage: usageTable,
+              users: usersTable,
+              preferences: preferencesTable,
+              jobs: jobsTable,
+              documents: documentsTable,
+              crawls: crawlsTable,
+              sources: sourcesTable,
+              audit: auditTable,
+            },
+            aiKeys,
+            voluntaryKeyArn: cellKeyArn,
+            documentsBucket: documents.bucket,
+            versionText: tailoring.versionText,
             limits: crawlLimits,
+            catalogSwitches,
           })
         : undefined;
     let chatUrl = chat?.url;

@@ -1,4 +1,4 @@
-import { MONITOR_CLIENT_ID_ENV } from '@jobdeputy/shared';
+import { APPLIED_INDEX, MONITOR_CLIENT_ID_ENV } from '@jobdeputy/shared';
 import { CHAT_BASE_PATH, CHAT_EXPOSED_HEADERS, CHAT_MESSAGES_PATH } from '@jobdeputy/shared/chat';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import { Duration, NestedStack, type RemovalPolicy } from 'aws-cdk-lib';
@@ -15,8 +15,13 @@ import {
 import type { IUserPool, IUserPoolClient } from 'aws-cdk-lib/aws-cognito';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { IStringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
+import type { CellId } from '../../config/cells.js';
+import type { StageName } from '../../config/stages.js';
+import type { AiKeys } from './ai-keys.js';
+import { llmMetricsEnvironment } from './llm-monitoring.js';
 import { AppFunction } from './node-function.js';
 
 /**
@@ -26,8 +31,31 @@ import { AppFunction } from './node-function.js';
  */
 export const CHAT_THROTTLE = { rate: 2, burst: 4 } as const;
 
+/** The `AI#` token item's attributes (`aiUsageUpdate`), its totals and those of the task `chat`. */
+export const CHAT_USAGE_ATTRIBUTES = [
+  'userId',
+  'sk',
+  'type',
+  'keySource',
+  'provider',
+  'modelId',
+  'month',
+  'calls',
+  'inputTokens',
+  'outputTokens',
+  'runs',
+  'task_chat_calls',
+  'task_chat_inputTokens',
+  'task_chat_outputTokens',
+  'createdAt',
+  'updatedAt',
+  'schemaVersion',
+] as const;
+
 export interface ChatProps {
   readonly namePrefix: string;
+  readonly stage: StageName;
+  readonly cell: CellId;
   readonly removalPolicy: RemovalPolicy;
   readonly userPool: IUserPool;
   /** The app clients whose tokens may chat: the web app's, and the tests' on dev. */
@@ -36,10 +64,27 @@ export interface ChatProps {
   readonly monitorClient?: IUserPoolClient;
   /** The one origin that may read an answer in a browser. */
   readonly origin: string;
-  readonly usageTable: Table;
-  readonly usersTable: Table;
+  /** The person's own data, which the read tools' GET routes read. */
+  readonly tables: {
+    readonly usage: Table;
+    readonly users: Table;
+    readonly preferences: Table;
+    readonly jobs: Table;
+    readonly documents: Table;
+    readonly crawls: Table;
+    /** Named to the routes' code, which asks for them; no right is given to either. */
+    readonly sources: Table;
+    readonly audit: Table;
+  };
+  readonly aiKeys: AiKeys;
+  /** The cell's KMS key, only named: the profile API's code asks for it (no right is given). */
+  readonly voluntaryKeyArn: string;
+  readonly documentsBucket: Bucket;
+  /** A tailored version's résumé JSON (`Tailoring.versionText`). */
+  readonly versionText: string;
   /** The admin's limits: the messages a day, and the cost mode. */
   readonly limits: IStringParameter;
+  readonly catalogSwitches: IStringParameter;
 }
 
 /**
@@ -58,6 +103,7 @@ export class Chat extends NestedStack {
   constructor(scope: Construct, id: string, props: ChatProps) {
     super(scope, id);
 
+    const { tables } = props;
     const { fn } = new AppFunction(this, 'Api', {
       entry: 'apps/api/src/chat.ts',
       // The code ends every message by 55 seconds (CHAT_TIME_LIMIT_MS).
@@ -65,9 +111,22 @@ export class Chat extends NestedStack {
       memorySize: 1024,
       removalPolicy: props.removalPolicy,
       environment: {
-        USAGE_TABLE_NAME: props.usageTable.tableName,
-        USERS_TABLE_NAME: props.usersTable.tableName,
+        ...props.aiKeys.env,
+        ...llmMetricsEnvironment(props.stage),
+        USAGE_TABLE_NAME: tables.usage.tableName,
+        USERS_TABLE_NAME: tables.users.tableName,
+        PREFERENCES_TABLE_NAME: tables.preferences.tableName,
+        JOBS_TABLE_NAME: tables.jobs.tableName,
+        DOCUMENTS_TABLE_NAME: tables.documents.tableName,
+        DOCUMENTS_BUCKET_NAME: props.documentsBucket.bucketName,
+        CRAWLS_TABLE_NAME: tables.crawls.tableName,
+        SOURCES_TABLE_NAME: tables.sources.tableName,
+        AUDIT_TABLE_NAME: tables.audit.tableName,
+        USER_POOL_ID: props.userPool.userPoolId,
+        CELL: props.cell,
+        VOLUNTARY_KMS_KEY_ARN: props.voluntaryKeyArn,
         CRAWL_LIMITS_PARAMETER: props.limits.parameterName,
+        CATALOG_SWITCHES_PARAMETER: props.catalogSwitches.parameterName,
         CHAT_CLIENT_IDS: props.clients.map((client) => client.userPoolClientId).join(','),
         CHAT_ORIGIN: props.origin,
         ...(props.monitorClient
@@ -75,27 +134,54 @@ export class Chat extends NestedStack {
           : {}),
       },
     });
-    // Its only write: the message counters (`countAgentCall`), and no other attribute of `usage`.
-    fn.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['dynamodb:UpdateItem'],
-        resources: [props.usageTable.tableArn],
-        conditions: {
-          'ForAllValues:StringEquals': {
-            'dynamodb:Attributes': ['userId', 'sk', 'type', 'calls', 'ttl'],
+    // Its only writes, both in `usage`, each with its item's own attributes and no others: the
+    // message counters (`countMinuteCall`, `countDayCall`), and the month's tokens on the person's
+    // key (`recordAiUsage`).
+    for (const attributes of [['userId', 'sk', 'type', 'calls', 'ttl'], CHAT_USAGE_ATTRIBUTES]) {
+      fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:UpdateItem'],
+          resources: [tables.usage.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...attributes] },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
           },
-          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
-        },
-      }),
-    );
-    // Whether the account is being deleted.
-    props.usersTable.grant(fn, 'dynamodb:GetItem');
+        }),
+      );
+    }
+    // The rest only reads: what the nine tools' GET routes read (READ_ROUTES in read-tools.ts).
+    const read = (actions: string[], ...resources: string[]) =>
+      fn.addToRolePolicy(new PolicyStatement({ actions, resources }));
+    // The profile and the skill answers; whether the account is being deleted.
+    read(['dynamodb:GetItem'], tables.users.tableArn);
+    // The search settings, the jobs per company, the AI model chosen; and the target roles.
+    read(['dynamodb:GetItem', 'dynamodb:Query'], tables.preferences.tableArn);
+    // Matches: each company's jobs shown and applied to, and the daily picks. The free runs used.
+    read(['dynamodb:GetItem', 'dynamodb:Query'], tables.usage.tableArn);
+    // Matches and applications: the jobs by ID, the latter from their index.
+    read(['dynamodb:BatchGetItem'], tables.jobs.tableArn);
+    read(['dynamodb:Query'], `${tables.jobs.tableArn}/index/${APPLIED_INDEX}`);
+    // The résumés, a company's tailored ones, and one of those with its text: no other file.
+    read(['dynamodb:GetItem', 'dynamodb:Query'], tables.documents.tableArn);
+    read(['s3:GetObject'], props.versionText);
+    // The person's searches (get_overview).
+    read(['dynamodb:Query'], tables.crawls.tableArn);
+    read(['ssm:GetParameter'], props.limits.parameterArn, props.catalogSwitches.parameterArn);
+    // search_jobs: the catalog's published files, as the MCP server reads them. Listing that prefix
+    // alone tells a file that is not there yet from a refusal (`CatalogSnapshotStore`).
+    read(['s3:GetObject'], props.documentsBucket.arnForObjects('catalog/snapshots/v1/*'));
     fn.addToRolePolicy(
       new PolicyStatement({
-        actions: ['ssm:GetParameter'],
-        resources: [props.limits.parameterArn],
+        actions: ['s3:ListBucket'],
+        resources: [props.documentsBucket.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['catalog/snapshots/v1/*'] } },
       }),
     );
+    // A profile not saved yet shows the sign-in email (as GET /me/profile does).
+    read(['cognito-idp:AdminGetUser'], props.userPool.userPoolArn);
+    // The person's own key (0036): read, and decrypted only as this user's and provider's.
+    read(['dynamodb:GetItem'], props.aiKeys.table.tableArn);
+    props.aiKeys.grantDecrypt(fn);
 
     this.api = new RestApi(this, 'RestApi', {
       restApiName: `${props.namePrefix}-chat`,

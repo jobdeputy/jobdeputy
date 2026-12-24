@@ -233,6 +233,9 @@ importers:
       '@jobdeputy/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@jobdeputy/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@jobdeputy/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -519,6 +522,9 @@ importers:
   packages/db:
     dependencies:
       '@aws-sdk/client-dynamodb':
+        specifier: 3.1141.0
+        version: 3.1141.0
+      '@aws-sdk/client-kms':
         specifier: 3.1141.0
         version: 3.1141.0
       '@aws-sdk/client-s3':

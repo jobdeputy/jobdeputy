@@ -12,6 +12,7 @@ import {
   listAiUsage,
   PlatformAllowanceError,
   platformRunsUsed,
+  recordAiUsage,
   USAGE_WEEK_TTL_SECONDS,
 } from '../src/index.js';
 
@@ -216,6 +217,14 @@ describe('AI token usage', () => {
     expect(() => aiUsageUpdate('Usage', USER, NOW, { ...record, task: 'Bad Task' })).toThrow(
       'invalid task',
     );
+  });
+
+  it('#857: adds the same by itself, returning nothing of the item', async () => {
+    const send = vi.fn(async (_: { input: unknown }) => ({}));
+    await recordAiUsage({ send } as never, 'Usage', USER, NOW, record);
+    expect(send.mock.calls.map(([cmd]) => cmd.input)).toEqual([
+      { ...aiUsageUpdate('Usage', USER, NOW, record).Update, ReturnValues: 'NONE' },
+    ]);
   });
 
   it('lists a month per model, with each task separately', async () => {

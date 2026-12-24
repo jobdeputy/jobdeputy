@@ -2,7 +2,7 @@
 
 A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
 
-**Built so far (slice 2a):** the endpoint, its limits and its stream. No model is called yet: the reply is one fixed sentence. On in dev and on personal and PR stacks, off in prod. No screen uses it yet.
+**Built so far (slice 2):** the endpoint, its limits, and the reply by the model on the person's own key, which can look things up in JobDeputy. On in dev and on personal and PR stacks, off in prod. No screen uses it yet, and it has never run against a real provider: every test uses the pretend `stub` one.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -12,7 +12,9 @@ sequenceDiagram
   participant W as Web app (slice 3)
   participant G as Chat's REST API
   participant C as Chat function
-  participant DB as DynamoDB
+  participant DB as DynamoDB, S3
+  participant K as KMS
+  participant M as The person's provider
   P->>W: writes a message
   W->>G: POST /chat/messages {message, conversation}
   G->>G: checks the sign-in (Cognito, web scope) and its own rate limit
@@ -20,11 +22,18 @@ sequenceDiagram
   C->>C: checks the token's app client and the body (chatRequest)
   C->>DB: users: is the account being deleted? (410)
   C->>C: the admin's limits (SSM, kept 5 minutes): paused? (429)
-  C->>DB: usage: one more this minute, one more today (or 429, when to try again)
+  C->>DB: usage: one more this minute (or 429, when to try again)
+  C->>DB: preferences, ai-keys: the key chosen for AI work (or 422, why there is none that works)
+  C->>DB: usage: one more today (or 429)
   C-->>W: 200, text/event-stream
-  loop until the reply ends, 55 seconds at most
+  C->>K: decrypt the key, for this user and provider
+  loop 3 model calls at most, 55 seconds in all
+    C->>M: the instructions, the conversation, the nine read tools
+    M-->>C: text, or lookups to make (4 at most)
     C-->>W: text, notice
+    C->>DB: a lookup: the app's own GET route, run in the function as this person
   end
+  C->>DB: usage: the month's tokens on this key
   C-->>W: done, or error
 ```
 
@@ -83,17 +92,71 @@ A stream that ends with neither `done` nor `error` was cut off. The browser's `E
 | Time per message | 55 seconds (the function: 60) | The answer ends with `partial` |
 
 - Every 429 from our code has `Retry-After`.
-- A message is counted before the reply starts and never given back, so a failure can't be repeated for free. One refused for its body, or while paused, isn't counted.
+- A message is counted before the reply starts and never given back, so a failure can't be repeated for free. One refused for its body, or while paused, isn't counted. One refused for its key counts in the minute only: nothing ran, and the minute still bounds repeats.
+- The model is told to stop at 54 seconds. The last second is for its counts and its `partial` notice; at 55 the answer ends whether they came or not. The same happens at once when the reader leaves.
 - AWS keeps a streaming function running after the browser leaves, so the 55 seconds are what bounds the cost of a message. They cover everything the function does.
+
+## The key and the model
+
+- The key is the one the person chose in Settings, under AI model (`defaultSource` in `preferences` `AI_SETTINGS`): the same choice searches and tailoring use. The chat never uses JobDeputy's own model instead.
+- It is decrypted in the chat function, with the user and the provider as the encryption context (`decryptAiKey`), once the message is accepted. It is never logged, returned or put in an error.
+
+| When | Answer | `code` |
+|---|---|---|
+| No key chosen: the free model, no AI, nothing yet, or the key is gone | 422 | `chat-needs-own-key` |
+| The key is still being checked | 422 | `chat-key-checking` |
+| Its last check failed | 422, says why | `chat-key-invalid` |
+
+A failure once the answer has started comes in the stream's `error`, with the app's own words, never the provider's:
+
+| `code` | The provider |
+|---|---|
+| `chat-key-rejected` | rejected the key |
+| `chat-model-not-found` | doesn't know the model, or the key can't use it |
+| `chat-no-credit` | says there is no credit or quota left |
+| `chat-model-refused` | refused the request for this model |
+| `chat-no-tool-use` | says the model can't use tools |
+| `chat-too-long` | says the conversation is too long for the model |
+| `chat-busy` | is busy or limits the rate |
+| `chat-unavailable` | can't be reached, or failed |
+| `chat-failed` | (a fault of ours) |
+
+## What it can look up
+
+The nine tools of `CHAT_READ_TOOLS`, from the MCP server's own code ([mcp.md](mcp.md)). Each reads through the app's GET routes (`READ_ROUTES`), run inside the function as the person. The chat is not an assistant with a grant, so nothing here counts as an agent's call or lands in their list of what assistants did.
+
+It differs from the MCP server in five ways:
+
+- **Words.** Where a tool's description names a tool the chat doesn't have, the chat has its own. A test keeps any such name out.
+- **Links.** `get_tailoring` gives no download links. An answer starts with the address of the app's page instead.
+- **No web-only details.** The routes answer as they do to the MCP server: nothing that only the web app may see, such as an order of matches that hints at work-permit answers, or an application's follow-up date.
+- **No last-visit mark.** `GET /me/profile` notes the day of the visit in `usage`; from the chat it doesn't, so the function needs no right for it.
+- **Failures.** The app's words for a problem of the person's (nothing with that ID) go to the model. A fault of ours is only "Could not read that."
 
 ## Its rights
 
-The function may write only its counters in `usage` (those attributes and no others), and read whether the account is being deleted (`users`) and the admin's limits (SSM). It may not decrypt a key or call a model. Slice 2b adds what the reply needs.
+It reads what those tools read, and nothing else. An infra test pins the whole list.
+
+| On | May |
+|---|---|
+| `users` | `GetItem` |
+| `preferences`, `documents` | `GetItem`, `Query` |
+| `usage` | `GetItem`, `Query`; `UpdateItem` on two sets of attributes: a counter's, and the month's token item's (`CHAT_USAGE_ATTRIBUTES`) |
+| `jobs` | `BatchGetItem`; `Query` on the index `applied` |
+| `crawls` | `Query` |
+| `ai-keys` | `GetItem` |
+| The cell's KMS key | `Decrypt`, only with a user and a provider as the context |
+| S3 | `GetObject` on a tailored version's `resume.json` and the catalog's published files; `ListBucket` under those files' prefix |
+| SSM | `GetParameter` on the admin's limits and the catalog's switches |
+| Cognito | `AdminGetUser` on this pool, for the email of a profile not saved yet |
+
+No other write, and no right to Bedrock. The routes' code also asks for the names of the `audit` and `sources` tables, and of the KMS key for the voluntary answers; the function gets the names and no right to them.
 
 ## Stored and logged
 
-- **Stored:** the counters `GRANT#chat#MIN#…` (a day) and `GRANT#chat#DAY#…` (7 days) in `usage` ([data model](../data-model.md)).
-- **Logged:** the outcome, the time taken and the token counts. Never the message, the conversation or the reply, also not inside an error: a unit test checks every path.
+- **Stored:** the counters `GRANT#chat#MIN#…` (a day) and `GRANT#chat#DAY#…` (7 days), and the tokens of the month on the key (`AI#<month>#own#…`, task `chat`), all in `usage` ([data model](../data-model.md)). `GET /me/ai-usage` shows those tokens. If counting them fails, the answer stands and an error is logged.
+- **Logged:** the outcome, the reason of a failure, the time taken and the token counts; and for each lookup, the tool, how it went and how long it took. Never who asked, the message, the conversation, the reply, the key or what a lookup found, also not inside an error: a unit test checks every path.
+- **Metrics:** one line per message, as every AI task has (`recordTaskMetrics`), with no user ID. A message stopped by the time limit counts there as cancelled, not as a timeout.
 
 ## Where the code is
 
@@ -101,5 +164,8 @@ The function may write only its counters in `usage` (those attributes and no oth
 |---|---|
 | The contract | `packages/shared/src/chat.ts` |
 | The function | `apps/api/src/chat.ts` |
-| The reply (a `ReplyRunner`; slice 2b replaces the placeholder) | `apps/api/src/chat-reply.ts` |
+| The key, the model and the reply | `apps/api/src/chat-reply.ts`, on `runChat` in `packages/llm/src/chat.ts` |
+| The tools, as the chat gives them | `apps/api/src/chat-tools.ts` |
+| What it says when a key or a provider fails | `apps/api/src/chat-problems.ts` |
+| Running the app's GET routes in the function | `apps/api/src/app-reads.ts`, shared with the MCP server |
 | The API and the function's rights | `infra/lib/constructs/chat.ts`, a nested stack of the cell's |
