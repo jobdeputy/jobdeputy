@@ -537,6 +537,9 @@ describe('GET /me/open-jobs (#875)', () => {
       'l2 support engineer',
       'second line support engineer no degree',
       'second line support engineer',
+      // #1091: its tier left out.
+      'IT support engineer no degree',
+      'IT support engineer',
     ]);
   });
 
