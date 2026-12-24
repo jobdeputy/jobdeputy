@@ -177,7 +177,10 @@ function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string
     // As employers call them: every "technical support" title in the US files is an engineer's, and
     // no help desk has engineers or architects.
     if (/^tech/i.test(field)) return who && !/^technician$/i.test(who) ? who : 'engineer';
-    return /^(?:technician|analyst|specialist|manager)$/i.test(who ?? '') ? who : 'technician';
+    const has = /help/i.test(field)
+      ? /^(?:technician|analyst|specialist|manager)$/i
+      : /^(?:technician|analyst|specialist|manager|engineer)$/i;
+    return has.test(who ?? '') ? who : 'technician';
   }
   // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
   const isTechnicians = last?.isSupport && /^technician$/i.test(last.who ?? '');
