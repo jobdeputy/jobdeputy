@@ -111,6 +111,26 @@ describe('QueryRegion', () => {
     expect(content().hasAttribute('aria-busy')).toBe(false);
   });
 
+  it('drops a skeleton nobody saw, under the boot loader, as the data comes (#980)', () => {
+    const loader = document.createElement('div');
+    loader.id = 'boot-loader';
+    document.body.append(loader);
+    try {
+      const { rerender } = render(<Region query={loading} />);
+      act(() => vi.advanceTimersByTime(300));
+      expect(region().dataset.state).toBe('loading');
+      rerender(<Region query={loaded} />);
+      expect(skeleton()).toBeNull();
+      expect(screen.getByText('Staff engineer')).toBeTruthy();
+      // The loader hands over: the skeleton does not come back.
+      loader.dataset.state = 'done';
+      act(() => window.dispatchEvent(new Event('jobdeputy:revealed')));
+      expect(skeleton()).toBeNull();
+    } finally {
+      loader.remove();
+    }
+  });
+
   it('keeps data on screen while it refreshes, adding a quiet note after 300 ms', () => {
     render(<Region query={{ ...loaded, isFetching: true }} />);
     expect(screen.getByText('Staff engineer')).toBeTruthy();

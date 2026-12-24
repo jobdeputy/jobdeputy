@@ -5,7 +5,8 @@ import { SCREENS, type Screen, showScreen } from './screens.ts';
 /**
  * The boot loader (index.html, lib/boot-loader.ts). A real boot is too quick to catch reliably, so
  * these tests hold the app's script back: the loader is then the slow boot every visitor on a weak
- * connection sees. The 300 ms delay and 500 ms hold are unit-tested (test/boot-loader.test.tsx).
+ * connection sees. The 300 ms delay, the 380 ms fade-in and the 500 ms minimum are unit-tested
+ * (test/boot-loader.test.tsx).
  */
 const APP_SCRIPT = '**/assets/*.js';
 const loader = (page: Page) => page.locator('#boot-loader');
@@ -41,8 +42,11 @@ function riseAtDone(page: Page) {
   });
 }
 
-/** Opens the page with the app's script held back until the returned `release` is called. */
-async function openWithScriptHeld(page: Page) {
+/**
+ * Opens the page with the app's script held back until the returned `release` is called. The
+ * loader is revealed by then, unless `revealed` waits for something else.
+ */
+async function openWithScriptHeld(page: Page, revealed = waitForReveal) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -52,7 +56,7 @@ async function openWithScriptHeld(page: Page) {
     await route.continue();
   });
   await page.goto('/', { waitUntil: 'commit' });
-  await waitForReveal(page);
+  await revealed(page);
   return release;
 }
 
@@ -105,6 +109,74 @@ test('a slow boot shows the loader, then hands over to the app', async ({ page }
   expect(await page.evaluate(() => document.getElementById('root')?.inert)).toBe(false);
   // The hand-over never moves focus.
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+/** One painted frame of a boot, as `recordFrames` saw it. */
+type Frame = { drawn: boolean; logo: boolean; revealed: number; shown: number };
+
+/**
+ * Records every frame until the loader has gone: whether the page is drawn, whether the logo shows,
+ * how far the loader has faded in, and how clearly it shows (its fade-in and fade-out together).
+ */
+async function recordFrames(page: Page) {
+  await page.evaluate(() => {
+    const frames: Frame[] = [];
+    Object.assign(window, { bootFrames: frames });
+    const opacity = (element: Element) => Number(getComputedStyle(element).opacity);
+    const look = () => {
+      const loader = document.getElementById('boot-loader');
+      const reveal = loader?.firstElementChild;
+      const logo = loader?.querySelector('img');
+      if (!loader || !reveal || !logo) return;
+      frames.push({
+        drawn: document.querySelector('#root h1') !== null,
+        logo: getComputedStyle(logo).visibility === 'visible',
+        revealed: opacity(reveal),
+        shown: opacity(reveal) * opacity(loader),
+      });
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  return () => page.evaluate(() => (window as unknown as { bootFrames: Frame[] }).bootFrames);
+}
+
+// #980: ready during its fade-in, the loader was held for its minimum: it finished fading in over
+// the drawn page, a piece of the logo showed, and it faded out again.
+test('a page ready while the loader fades in is never covered by it (#980)', async ({ page }) => {
+  // The 380 ms fade-in is drawn out to a minute and put half-way through, where the loader shows
+  // and grows clearer by the frame, so the app is ready within it on any machine.
+  const release = await openWithScriptHeld(page, async () => {
+    await page.waitForFunction(() => {
+      const reveal = document
+        .getElementById('boot-loader')
+        ?.getAnimations({ subtree: true })
+        .find((animation) => (animation as CSSAnimation).animationName === 'boot-reveal');
+      if (typeof reveal?.currentTime !== 'number') return false;
+      reveal.effect?.updateTiming({ duration: 60_000 });
+      reveal.currentTime = 30_000;
+      return true;
+    });
+  });
+  const frames = await recordFrames(page);
+  release();
+  await expect(loader(page)).toHaveCount(0, { timeout: 20_000 });
+
+  const all = await frames();
+  // The test saw what it is about: the logo fading in before the page was drawn.
+  expect(all.some((frame) => !frame.drawn && frame.logo && frame.revealed > 0)).toBe(true);
+  const over = all.filter((frame) => frame.drawn);
+  expect(over.length).toBeGreaterThan(0);
+  // Over the drawn page: no logo in any frame, and the loader only ever gets fainter.
+  expect(over.filter((frame) => frame.logo)).toEqual([]);
+  for (const key of ['revealed', 'shown'] as const) {
+    const rises = over.filter(
+      (frame, at) => at > 0 && frame[key] > (over[at - 1]?.[key] ?? 1) + 0.001,
+    );
+    expect(rises, key).toEqual([]);
+  }
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => document.getElementById('root')?.inert)).toBe(false);
 });
 
 /**

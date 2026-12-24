@@ -20,18 +20,39 @@ function mountIndexBody() {
   expect(document.querySelector('script')).toBeNull();
 }
 
+/** When the loader is fully shown: its 300 ms delay and 380 ms fade-in; 1 ms with reduced motion. */
+const SHOWN_MS = 680;
+const SHOWN_STILL_MS = 301;
+
 /**
  * Makes the loader's CSS reveal report it started `elapsed` ms ago (delay included). Its
  * currentTime is what a browser reports: stopped at the end (680 ms) once it has finished.
  */
-function revealAt(elapsed: number) {
+function revealAt(elapsed: number, end = SHOWN_MS) {
   const loader = document.getElementById('boot-loader') as HTMLElement;
   const reveal = {
     animationName: 'boot-reveal',
     startTime: performance.now() - elapsed,
-    currentTime: Math.min(elapsed, 680),
+    currentTime: Math.min(elapsed, end),
+    playState: elapsed < end ? 'running' : 'finished',
+    effect: { getComputedTiming: () => ({ endTime: end }) },
+    pause: vi.fn(),
   };
   loader.getAnimations = () => [reveal] as unknown as Animation[];
+  return reveal;
+}
+
+/** How far a CSS cubic-bezier has got (0 to 1) at `time` (0 to 1) of its run. */
+function easedAt([x1, y1, x2, y2]: [number, number, number, number], time: number): number {
+  const along = (a: number, b: number, t: number) =>
+    3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t ** 2 * b + t ** 3;
+  let [from, to] = [0, 1];
+  for (let step = 0; step < 40; step += 1) {
+    const middle = (from + to) / 2;
+    if (along(x1, x2, middle) < time) from = middle;
+    else to = middle;
+  }
+  return along(y1, y2, from);
 }
 
 const loader = () => document.getElementById('boot-loader');
@@ -52,16 +73,23 @@ afterEach(() => {
 
 describe('bootHoldMs', () => {
   it('counts a loader as never seen before the delay ends, or when its reveal is unknown', () => {
-    expect(bootHoldMs(null)).toBe('never-shown');
-    expect(bootHoldMs(0)).toBe('never-shown');
-    expect(bootHoldMs(PENDING_DELAY_MS - 1)).toBe('never-shown');
+    expect(bootHoldMs(null, SHOWN_MS)).toBe('never-shown');
+    expect(bootHoldMs(0, SHOWN_MS)).toBe('never-shown');
+    expect(bootHoldMs(PENDING_DELAY_MS - 1, SHOWN_MS)).toBe('never-shown');
   });
 
-  it('keeps a seen loader up for the rest of its minimum, and no longer', () => {
-    expect(bootHoldMs(PENDING_DELAY_MS)).toBe(PENDING_MIN_MS);
-    expect(bootHoldMs(PENDING_DELAY_MS + 350)).toBe(PENDING_MIN_MS - 350);
-    expect(bootHoldMs(PENDING_DELAY_MS + PENDING_MIN_MS)).toBe(0);
-    expect(bootHoldMs(5000)).toBe(0);
+  it('never holds a loader still fading in (#980)', () => {
+    expect(bootHoldMs(PENDING_DELAY_MS, SHOWN_MS)).toBe(0);
+    expect(bootHoldMs(PENDING_DELAY_MS + 120, SHOWN_MS)).toBe(0);
+    expect(bootHoldMs(SHOWN_MS - 1, SHOWN_MS)).toBe(0);
+  });
+
+  it('keeps a fully shown loader up for the rest of its minimum, and no longer', () => {
+    expect(bootHoldMs(SHOWN_MS, SHOWN_MS)).toBe(PENDING_DELAY_MS + PENDING_MIN_MS - SHOWN_MS);
+    expect(bootHoldMs(PENDING_DELAY_MS + PENDING_MIN_MS, SHOWN_MS)).toBe(0);
+    expect(bootHoldMs(5000, SHOWN_MS)).toBe(0);
+    // Reduced motion shows it at once, so nearly the whole minimum is left.
+    expect(bootHoldMs(SHOWN_STILL_MS, SHOWN_STILL_MS)).toBe(PENDING_MIN_MS - 1);
   });
 });
 
@@ -86,13 +114,27 @@ describe('finishBoot', () => {
     expect(loader()).toBeNull();
   });
 
-  it('holds a seen loader for its minimum over an inert app, then settles, announces, and fades', async () => {
-    revealAt(PENDING_DELAY_MS + 100);
+  it('turns a loader still fading in back at once: no hold, stopped where it is (#980)', async () => {
+    const reveal = revealAt(PENDING_DELAY_MS + 120);
+    const element = loader() as HTMLElement;
     finishBoot();
+    // In the same task, so no frame shows the logo over the drawn page.
+    expect(element.dataset.state).toBe('done');
+    expect(reveal.pause).toHaveBeenCalledOnce();
+    expect(root().inert).toBe(false);
+    expect(element.inert).toBe(true);
+    expect(status()).toBe(en.boot.ready);
+    await vi.waitFor(() => expect(loader()).toBeNull());
+  });
+
+  it('holds a fully shown loader for its minimum over an inert app, then settles, announces, and fades', async () => {
+    const reveal = revealAt(SHOWN_MS + 20);
+    finishBoot();
+    expect(reveal.pause).not.toHaveBeenCalled();
     expect(root().inert).toBe(true);
     expect(loader()?.dataset.state).toBe('ending');
 
-    vi.advanceTimersByTime(PENDING_MIN_MS - 101);
+    vi.advanceTimersByTime(PENDING_DELAY_MS + PENDING_MIN_MS - SHOWN_MS - 21);
     expect(root().inert).toBe(true);
     expect(loader()?.dataset.state).toBe('ending');
     expect(status()).toBe('');
@@ -105,6 +147,15 @@ describe('finishBoot', () => {
     expect(status()).toBe(en.boot.ready);
     // Its only animation (the stubbed reveal) has settled: it goes.
     await vi.waitFor(() => expect(loader()).toBeNull());
+  });
+
+  it('holds the still loader of reduced motion from the moment it shows', () => {
+    revealAt(PENDING_DELAY_MS + 100, SHOWN_STILL_MS);
+    finishBoot();
+    vi.advanceTimersByTime(PENDING_MIN_MS - 101);
+    expect(loader()?.dataset.state).toBe('ending');
+    vi.advanceTimersByTime(1);
+    expect(loader()?.dataset.state ?? 'gone').not.toBe('ending');
   });
 
   it('takes focus off its Reload link as it hands over', () => {
@@ -194,7 +245,7 @@ describe('finishBoot', () => {
   });
 
   it('runs once, however often it is called', async () => {
-    revealAt(PENDING_DELAY_MS + 100);
+    revealAt(SHOWN_MS);
     finishBoot();
     vi.advanceTimersByTime(PENDING_MIN_MS);
     // A second call during the fade must not end it again (or restart the hold).
@@ -245,12 +296,37 @@ describe('boot loader markup (index.html)', () => {
 
   it('rises the page in as it fades, on its timing, unless motion is reduced', () => {
     expect(loader()?.classList.contains('peer')).toBe(true);
-    expect(root().className).toBe('peer-data-[state=done]:motion-safe:animate-boot-rise');
+    expect(root().classList.contains('peer-data-[state=done]:motion-safe:animate-boot-rise')).toBe(
+      true,
+    );
     expect(animationsCss).toContain(`--animate-boot-rise: boot-rise ${BOOT_EXIT_MS}ms`);
+  });
+
+  it('keeps the page unseen until the loader ends, so it never fades in over one (#980)', () => {
+    expect(root().classList.contains('peer-[:not([data-state])]:opacity-0')).toBe(true);
   });
 
   it('fades out over BOOT_EXIT_MS', () => {
     expect(loader()?.className).toContain(`duration-[${BOOT_EXIT_MS}ms]`);
+  });
+
+  it('fades in slowly at first, so an app ready early in the fade shows no logo blink (#980)', () => {
+    const tokensCss = readFileSync('src/styles/tokens.css', 'utf8');
+    const [, duration, easing] =
+      /--animate-boot-reveal: boot-reveal (\d+)ms (.+) 300ms both;/.exec(animationsCss) ?? [];
+    // A token is followed to its curve.
+    const token = /^var\((--[\w-]+)\)$/.exec(easing ?? '')?.[1];
+    const curve = token ? tokensCss.split(`${token}: `)[1] : easing;
+    const points = /^cubic-bezier\(([^)]+)\)/
+      .exec(curve ?? '')?.[1]
+      ?.split(',')
+      .map(Number);
+    expect(points).toHaveLength(4);
+    const shown = (ms: number) =>
+      easedAt(points as [number, number, number, number], ms / Number(duration));
+    expect(shown(100)).toBeLessThan(0.1);
+    expect(shown(150)).toBeLessThan(0.2);
+    expect(shown(Number(duration))).toBeCloseTo(1);
   });
 
   it('reveals after the shared loading delay, with or without motion', () => {
