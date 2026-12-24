@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { FitBox } from '@/components/jobs/fit-box.tsx';
 import { JobFacts, JobSkills } from '@/components/jobs/job-facts.tsx';
 import { dayHere, postedAgo, whereText } from '@/components/jobs/job-text.ts';
+import { Posting } from '@/components/jobs/posting.tsx';
 import { SponsorHistory } from '@/components/jobs/sponsor-history.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
@@ -27,8 +28,8 @@ const text = copy.jobsPage.preview;
  * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
  * #854: in Matches where it stands and its one next step), then how well it fits (one headline,
  * #847, why behind it, and its `match`), the rest that can be done, closed (`actions`, and its visa
- * sponsorship, #554), About the job (the posting's own text, read when it opens and cut to 10
- * lines when longer; Open the posting), and its `footer`. Its title takes the focus
+ * sponsorship, #554), About the job (the posting's own text, read when it opens, in
+ * sections or cut to 10 lines: `Posting`; Open the posting), and its `footer`. Its title takes the focus
  * when it opens, so the change is announced; closing hands the focus back (the caller's job, to
  * the row that opened it).
  */
@@ -252,68 +253,6 @@ function CatalogMatch({ job }: { job: Job }) {
       <p role="alert" className={failed ? 'm-0 text-sm font-[650] text-danger-ink' : 'sr-only'}>
         {failed ? text.removeMatchFailed : ''}
       </p>
-    </div>
-  );
-}
-
-/** The posting's own words: plain text as text (never markup), its lines kept. */
-function Posting({ job }: { job: Job }) {
-  const [whole, setWhole] = useState(false);
-  // #121: shown to 10 lines; the toggle only when that really hides some (measured as drawn,
-  // so the sheet's width counts), checked again when the width changes.
-  const [cut, setCut] = useState(false);
-  const words = useRef<HTMLParagraphElement>(null);
-  // Set by Show less: once drawn shorter, the posting's start is brought into view.
-  const back = useRef(false);
-  const id = useId();
-  const description = job.description;
-  useLayoutEffect(() => {
-    const shown = words.current;
-    if (!shown || whole || description === undefined) return;
-    if (back.current) {
-      back.current = false;
-      shown.scrollIntoView?.({ block: 'nearest' });
-    }
-    const check = () => setCut(shown.scrollHeight > shown.clientHeight + 1);
-    check();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(check);
-    watch.observe(shown);
-    return () => watch.disconnect();
-  }, [whole, description]);
-  if (description === undefined) {
-    return <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>;
-  }
-  return (
-    <div className="grid justify-items-start gap-2">
-      <p
-        id={id}
-        ref={words}
-        className={cn(
-          'm-0 text-sm whitespace-pre-line text-ink-soft [overflow-wrap:anywhere]',
-          !whole && 'line-clamp-10',
-        )}
-      >
-        {description}
-      </p>
-      {(cut || whole) && (
-        <button
-          type="button"
-          aria-expanded={whole}
-          aria-controls={id}
-          onClick={() => {
-            // Shown less: back to the posting's start, not left far below it.
-            back.current = whole;
-            setWhole((was) => !was);
-          }}
-          className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {whole ? text.postingLess : text.postingMore}
-        </button>
-      )}
-      {job.descriptionTruncated && (
-        <p className="m-0 text-sm text-muted-foreground">{text.postingCut}</p>
-      )}
     </div>
   );
 }

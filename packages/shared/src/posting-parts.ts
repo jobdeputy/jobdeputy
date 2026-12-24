@@ -193,8 +193,12 @@ interface Open extends PostingSection {
   pay?: boolean;
 }
 
-/** The posting's sections in order, each with its kind. */
-function sections(text: string): Open[] {
+/**
+ * The posting's sections, each with its kind. A line whose words belong to another part ("Nice to
+ * have: Kafka" among the requirements) goes to that part, or, `inPlace`, stays under the heading
+ * the employer put it under, so the lines keep the posting's order from one section to the next.
+ */
+function sections(text: string, inPlace = false): Open[] {
   const all = text.split(/\r\n?|\n/);
   const out: Open[] = [];
   const start = (kind: PostingHeadingKind, heading?: string): Open => {
@@ -206,6 +210,10 @@ function sections(text: string): Open[] {
   let current = start('other');
   /** Puts one line in another part and leaves the current section open. */
   const setApart = (kind: PostingHeadingKind, line: string) => {
+    if (inPlace) {
+      current.lines.push(line);
+      return;
+    }
     const last = out.at(-1) as Open;
     // The current section when it is already this kind, so the part keeps its order.
     const target = last.kind === kind ? last : current.kind === kind ? current : start(kind);
@@ -247,7 +255,13 @@ function sections(text: string): Open[] {
         continue;
       }
       // "Experience: 3 years", then "Job type: Full time": a list of facts, not a part.
-      if (current.field && before !== '' && colon > 0 && colon <= 30) current = start('other');
+      if (current.field && before !== '' && colon > 0 && colon <= 30) {
+        // In place, the fact above it is one of them too.
+        if (inPlace && current.lines.length === 1) {
+          current.kind = 'other';
+          current.field = false;
+        } else current = start('other');
+      }
       const found = colon > 0 ? undefined : known(line);
       // The first line is the job's title ("Benefits Analyst") unless the whole of it is listed.
       const title =
@@ -274,7 +288,9 @@ function sections(text: string): Open[] {
     }
 
     if (current.kind !== 'boilerplate' && line.length > 40 && EQUAL_OPPORTUNITY.test(line)) {
-      setApart('boilerplate', raw);
+      // In place, a statement of its own is a section of its own; a list item stays in its list.
+      if (inPlace && !item) start('boilerplate').lines.push(raw);
+      else setApart('boilerplate', raw);
       // What follows the statement is small print, not more of the list above it.
       if (!item) current = start('other');
       continue;
@@ -380,4 +396,88 @@ export function postingParts(text: string): PostingParts {
     split: found.length >= MIN_PARTS,
     opening: openingOf(parts.duties),
   };
+}
+
+/** What a section is about, as far as its heading says. `other`: a heading no rule knows. */
+export type PostingSectionKind =
+  | 'duties'
+  | 'mustHave'
+  | 'niceToHave'
+  | 'benefits'
+  | 'company'
+  | 'legal'
+  | 'other';
+
+/** A run of the posting's lines under one heading. */
+export interface PostingSectionInOrder {
+  /** The employer's own words, without the marks around them; none when it has no heading. */
+  heading?: string;
+  kind: PostingSectionKind;
+  /** As written. */
+  lines: string[];
+}
+
+export interface PostingSections {
+  /** In the posting's order: read one after another, they are the posting without blank lines. */
+  sections: PostingSectionInOrder[];
+  /**
+   * False when fewer than `MIN_PARTS` sections have a heading known as the duties, must have,
+   * nice to have or benefits, and text under it: show the posting as it is.
+   */
+  split: boolean;
+  /** As `PostingParts.opening`. */
+  opening: string[];
+}
+
+/** A `boilerplate` heading about hiring rules, not about the company. */
+const LEGAL =
+  /\b(?:equal (?:employment|opportunit(?:y|ies))|eeo|diversity|inclusion|accommodations?|privacy|disclaimer|fraud)\b/;
+
+function sectionKind({ kind, heading, lines }: Open): PostingSectionKind {
+  if (kind !== 'boilerplate') return kind;
+  const first = heading ?? (lines[0] as string);
+  const legal =
+    LEGAL.test(headingKey(first.slice(0, MAX_HEADING))) ||
+    (heading === undefined && EQUAL_OPPORTUNITY.test(first));
+  return legal ? 'legal' : 'company';
+}
+
+/**
+ * The posting in sections under the employer's own headings, in its own order, for a person to
+ * read. Unlike `postingParts`, no line leaves the heading it was written under, and a heading no
+ * rule knows keeps its name. Every line that is not blank comes back once.
+ */
+export function postingSections(text: string): PostingSections {
+  const out: PostingSectionInOrder[] = [];
+  for (const section of sections(text, true)) {
+    const { heading, lines } = section;
+    if (heading === undefined && lines.length === 0) continue;
+    const kind = sectionKind(section);
+    const last = out.at(-1);
+    if (heading !== undefined) out.push({ heading: headingText(heading), kind, lines });
+    else if (last && last.heading === undefined && last.kind === kind) {
+      for (const line of lines) last.lines.push(line);
+    } else out.push({ kind, lines });
+  }
+  const known = out.filter(
+    ({ heading, kind, lines }) =>
+      heading !== undefined &&
+      lines.length > 0 &&
+      (NAMED_PARTS as readonly string[]).includes(kind),
+  );
+  return {
+    sections: out,
+    split: known.length >= MIN_PARTS,
+    opening: openingOf(sections(text).filter(({ kind }) => kind === 'duties')),
+  };
+}
+
+/** A line as a list item: its text without the mark, and its number when it has one. */
+export function listItem(line: string): { text: string; number?: number } | undefined {
+  const trimmed = line.trim();
+  const mark = ITEM.exec(trimmed)?.[0];
+  if (mark === undefined) return undefined;
+  const text = trimmed.slice(mark.length).trim();
+  const number = Number.parseInt(mark, 10);
+  return Number.isNaN(number) ? { text } : { text, number };
 }
