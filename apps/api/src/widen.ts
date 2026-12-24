@@ -643,6 +643,12 @@ const TIER = (() => {
 /** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
 const TIERED_WORK =
   /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations cent(?:er|re))\b/i;
+/** A job by its noun: "software engineer L2, customer support" has the grade of the engineer. */
+const JOB_NOUN =
+  /\b(?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
+/** Support with no field said before it, nor a job's noun after it. */
+const ANY_SUPPORT =
+  /^support\b(?! (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b)/i;
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
@@ -671,11 +677,26 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .trim();
   if (line.search(TIER) < 0 || SOME_VISA.test(line)) return undefined;
   if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
-  const left = line
+  const marked = line
     .replace(TIER, ' \n ')
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
-    .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '')
-    // "Support for L2".
+    .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
+  const isGrade = marked
+    .split(',')
+    .some(
+      (part) =>
+        part.includes('\n') &&
+        JOB_NOUN.test(part) &&
+        !/\b(?:support|desk|noc|soc|operations)\b/i.test(part),
+    );
+  if (isGrade) return undefined;
+  const left = marked
+    .replace(/ with(?: an?)? +\n +experience\b/gi, ' ')
+    // "Support for L2 in Austin".
+    .replace(
+      /(?<=\b(?:support|desk|noc|soc|analyst|engineer|technician|specialist)s?(?: jobs?| roles?)?)(?: (?:with|for|in|as|at|of)){1,3} +(?=\n)/gi,
+      ' ',
+    )
     .replace(/(?: (?:with|for|in|as|at|of)){1,3} +\n *$/, '')
     // "Tier 1 and 3 month contract": the word that joined them.
     .replace(/\n +(?:and|&|or) (?=\d)/gi, ' ')
@@ -685,7 +706,6 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
     .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
-    .replace(/ with(?: an?)? experience\b/i, '')
     .trim();
   // First without what no job lists, or "support 5 years experience" would end as any support. This
   // reads "Seattle desktop support" too.
@@ -702,7 +722,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   const named = /^soc$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
-    : /^support$/i.test(work)
+    : ANY_SUPPORT.test(work) && !TWO_JOBS.test(work)
       ? job.replace(/\bsupport\b/i, 'IT support')
       : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
         ? job
