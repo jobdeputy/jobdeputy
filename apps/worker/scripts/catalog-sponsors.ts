@@ -27,6 +27,7 @@ import {
   parseSponsorsArgs,
   SponsorsRefused,
   sponsorCoverage,
+  tooFewPetitions,
 } from '../src/catalog-sponsors-script.js';
 
 /** The stack's documents bucket, from its output (`DocumentsBucketName`). */
@@ -57,6 +58,9 @@ async function main() {
     args.asOf,
   );
   for (const map of [maps.us, maps.gb]) if (map) console.log(describeMap(map));
+  const tooFew = maps.us && tooFewPetitions(maps.us);
+  if (tooFew && args.write && !args.partial) throw new SponsorsRefused(tooFew);
+  if (tooFew) console.log(tooFew);
 
   if (args.coverage !== undefined) {
     const records = parseResults(await readFile(args.coverage, 'utf8'));

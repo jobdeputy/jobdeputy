@@ -93,6 +93,20 @@ describe('buildUscisMap (#399)', () => {
     expect(us.employers['widget works']).toBeUndefined();
   });
 
+  it('counts an employer once when both names are one, and reads "D B A" (#1062)', () => {
+    const { employers } = buildUscisMap(
+      [
+        '"Fiscal Year",Employer,"Initial Approval",State',
+        '2023,"BACKBASE INC DBA BACKBASE",3,GA',
+        '2023,"1661 INC D B A GOAT",5,CA',
+      ].join('\n'),
+      'x',
+    );
+    expect(employers.backbase?.approvals).toBe(3);
+    expect(employers.goat?.approvals).toBe(5);
+    expect(employers['1661']?.approvals).toBe(5);
+  });
+
   it('refuses a file of several fiscal years, or one without its columns', () => {
     expect(() => buildUscisMap(`${USCIS}\n2022,"OLD INC",1,0,0,0,1,1,CA,X,1`, 'x')).toThrow(
       /2 fiscal years/,

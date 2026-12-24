@@ -25,7 +25,7 @@ import { isProdStack } from './catalog-import.js';
  */
 
 export const SPONSORS_USAGE = `Usage: catalog-sponsors --stack <stack> --uscis <h1b_datahubexport-YYYY.csv> --uk <register.csv>
-  [--as-of YYYY-MM-DD] [--write [--write-prod]] [--coverage <checks.jsonl>]`;
+  [--as-of YYYY-MM-DD] [--write [--write-prod] [--partial]] [--coverage <checks.jsonl>]`;
 
 const STACK = /^jobdeputy-[a-z0-9-]{1,60}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,6 +40,8 @@ export interface SponsorsArgs {
   uk?: string;
   asOf: string;
   write: boolean;
+  /** Store a US file with too few petitions to be a whole year's. */
+  partial?: true;
   coverage?: string;
 }
 
@@ -56,6 +58,7 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
         'as-of': { type: 'string' },
         write: { type: 'boolean', default: false },
         'write-prod': { type: 'boolean', default: false },
+        partial: { type: 'boolean', default: false },
         coverage: { type: 'string' },
       },
       strict: true,
@@ -93,6 +96,7 @@ export function parseSponsorsArgs(args: readonly string[], today: Date): Sponsor
     ...(uk ? { uk } : {}),
     asOf,
     write,
+    ...(values.partial === true ? { partial: true as const } : {}),
     ...(coverage ? { coverage } : {}),
   };
 }
@@ -108,9 +112,26 @@ export function buildSponsorMaps(
   };
 }
 
-/** One line a map: its source, its employers, and its fiscal year (US). */
+/** A US file's approved petitions; a little over: an employer with a trading name is in it twice. */
+const approvalsIn = (map: SponsorMap): number =>
+  Object.values(map.employers).reduce((sum, { approvals = 0 }) => sum + approvals, 0);
+
+/** #1062: USCIS approved 442,043 petitions in fiscal year 2022 and 386,318 in 2023. */
+const FEWEST_IN_A_YEAR = 300_000;
+
+/** #1062: why a US file can't be a whole year's; undefined for one that may be, and for the UK's. */
+export function tooFewPetitions(map: SponsorMap): string | undefined {
+  const approvals = approvalsIn(map);
+  if (map.source !== 'uscis_h1b' || approvals >= FEWEST_IN_A_YEAR) return undefined;
+  return `The US file holds about ${approvals} approved petitions; a whole year has over ${FEWEST_IN_A_YEAR}. It is incomplete: download it again (--partial stores it all the same).`;
+}
+
+/** One line a map: its source, its employers, and its fiscal year and petitions (US). */
 export function describeMap(map: SponsorMap): string {
-  const year = map.fiscalYear !== undefined ? `, fiscal year ${map.fiscalYear}` : '';
+  const year =
+    map.fiscalYear !== undefined
+      ? `, about ${approvalsIn(map)} approved petitions, fiscal year ${map.fiscalYear}`
+      : '';
   return `${map.source} (${map.country}): ${Object.keys(map.employers).length} employers${year}, as of ${map.asOf}`;
 }
 
