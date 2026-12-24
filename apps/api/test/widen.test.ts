@@ -812,7 +812,7 @@ describe('a job without its skills, the last try (#958)', () => {
     ['technical support engineer L2 in Austin', 'second line support engineer in Austin'],
     ['tier 1 help desk', 'help desk'],
     ['help desk tier 1', 'help desk'],
-    ['help desk technician, tier 2 remote', 'help desk technician remote'],
+    ['help desk technician, tier 2, remote', 'help desk technician, remote'],
     ['help desk 1st line', 'help desk'],
     ['Service Desk L3', 'Service Desk'],
     ['L1 SOC analyst', 'SOC analyst'],
@@ -832,6 +832,25 @@ describe('a job without its skills, the last try (#958)', () => {
     ['help desk tier 1 or 2 in Austin', 'help desk in Austin'],
     ['L1/L2 help desk', 'help desk'],
     ['help desk tier 1 and 2 years experience', 'help desk and 2 years experience'],
+    ['cloud support engineer L2', 'cloud support engineer'],
+    ['customer support tier 1', 'customer support'],
+    ['customer technical support tier 1', 'customer technical support'],
+    ['network support tier 2', 'network support'],
+    ['1st or 2nd line help desk', 'help desk'],
+    ['help desk 1st/2nd line', 'help desk'],
+    ['1st/2nd line support', 'first line support'],
+    ['help desk technicians tier 1', 'help desk technicians'],
+    ['IT support specialists tier 1', 'first line support'],
+    ['help desk (tier 1)', 'help desk'],
+    ['IT support - tier 1', 'first line support'],
+    ['IT support 1st line', 'first line support'],
+    ['desktop support 2nd line', 'second line support'],
+    ['level ii support', 'second line support'],
+    ['level i support', 'first line support'],
+    ['SOC tier 1 analyst', 'SOC analyst'],
+    ['soc l1 in Austin', 'SOC analyst in Austin'],
+    ['IT support tier 1 specialist', 'first line support'],
+    ['remote IT support tier 1', 'remote first line support'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(inSupportLines(typed)).toBe(left);
   });
@@ -839,13 +858,13 @@ describe('a job without its skills, the last try (#958)', () => {
   it.each([
     'software engineer l2',
     'SoC design engineer L2',
-    'customer support tier 1',
     'IT support level 3',
-    'customer technical support tier 1',
-    'product technical support engineer L2',
-    'tier 1 customer support',
+    'L3 support',
+    'first line support',
+    '1st line manager',
+    'IT support',
     'help desk',
-  ])('leaves "%s": a grade, other work, or no line', (typed) => {
+  ])('leaves "%s": a grade, a third line, or none', (typed) => {
     expect(inSupportLines(typed)).toBeUndefined();
   });
 });

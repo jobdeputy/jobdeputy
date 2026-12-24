@@ -398,31 +398,30 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
   return undefined;
 }
 
-/** A support tier, or a few: "L1", "tier 2", "1st line", "level 1/2", "L1 or L2". The first is caught. */
-const tiers = (first: string) => {
-  const more = '(?:[-/]| ?& ?| (?:or|and|to) )(?:(?:l|level|tier)[ -]?)?(?:[123]|i{1,3})';
-  // "Tier 1 and 2 years experience" is one tier.
-  return `(?:(?:l|level|tier)[ -]?${first}(?:${more}(?![\\w+]| (?:years?|yrs?)\\b)){0,2})(?![\\w/])`;
-};
-const ANY_LINE = `(?:${tiers('(?:[123]|i{1,3})')}|(?:1st|2nd|3rd|first|second|third)[ -]line\\b)`;
-const KIND = '(?:(?:it|tech|technical|desktop) )?';
-const ROLE = '(?: (?:engineer|technician|analyst|specialist))?';
-/** #1091: work that is the same at any tier, as its titles seldom say one. */
-const DESK = `(?:${KIND}(?:help ?desk|service ?desk)|soc analyst|noc|(?:application|production) support)`;
-/** "Tier 1 help desk", "L1 SOC analyst". */
-const LINE_OF_DESK = new RegExp(`\\b${ANY_LINE} (?=${DESK}\\b)`, 'gi');
-/** "Help desk tier 1", "NOC support engineer L2". */
-const DESK_OF_LINE = new RegExp(`\\b(${DESK}(?: support)?${ROLE}),? ${ANY_LINE}`, 'gi');
-/** #958: "L2 support", "tier 1 IT support engineer". A third is seldom help desk work. */
-const LINE_OF_SUPPORT = new RegExp(
-  `\\b${tiers('(?:(1|i)|2|ii)')} ${KIND}support(${ROLE})\\b`,
-  'gi',
-);
-/** The same said after it: "IT support tier 1". Not a customer's or a product's support. */
-const SUPPORT_OF_LINE = new RegExp(
-  `(?:\\b(customer|client|product|sales) )?\\b${KIND}support(${ROLE}),? ${tiers('(?:(1|i)|2|ii)')}`,
-  'gi',
-);
+/**
+ * #1091: a support tier, or a few: "L1", "tier 2", "level 1/2", "L1 or L2", "1st/2nd line".
+ * "Tier 1 and 2 years experience" is one tier.
+ */
+const TIER = (() => {
+  const and = '(?:[-/]| ?& ?| (?:or|and|to) )';
+  const grade = '(?:l|level|tier)[ -]?';
+  const number = '(?:[123]|i{1,3})';
+  const nth = '(?:1st|2nd|3rd|first|second|third)';
+  const grades = `${grade}${number}(?:${and}(?:${grade})?${number}(?![\\w+]| (?:years?|yrs?)\\b)){0,2}`;
+  const lines = `${nth}(?:(?:[ -]line)?${and}${nth}){0,2}[ -]line`;
+  return new RegExp(`(?<![\\w/])(?:${grades}|${lines})(?![\\w/])`, 'gi');
+})();
+const FIRST_LINE = /^(?:(?:l|level|tier)[ -]?(?:1|i(?!i))|1st|first)/i;
+const SECOND_LINE = /^(?:(?:l|level|tier)[ -]?(?:2|ii(?!i))|2nd|second)/i;
+/** Work whose titles seldom say a tier. "SoC design engineer L2" is a chip job's grade. */
+const DESK_WORK = /\b(?:help ?desk|service ?desk|noc|soc analysts?)\b/i;
+const SOC_ALONE = /\bsoc(?=$| (?:in|near|jobs?|remote)\b)/i;
+/** Support as such, which the UK calls by its line: not cloud, customer or application support. */
+const PLAIN_SUPPORT =
+  /\b(?:(?:it|tech|technical|desktop) )?support(?: (engineer|technician|analyst|specialist)s?)?\b/i;
+/** Words that say how or how high, not which support. */
+const NOT_A_KIND =
+  /\b(?:remote|hybrid|on-?site|junior|senior|entry[ -]level|part[ -]time|full[ -]time|contract)\b/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -635,25 +634,37 @@ export function widened(
 }
 
 /**
- * #958: "L2 support" as "second line support", and "help desk tier 1" as "help desk": a try of its
- * own, as titles say "L2" too.
+ * #958, #1091: a support job without its tier, wherever that stands: "help desk tier 1" as "help
+ * desk", and plain "L2 support" as "second line support". A try of its own, as titles say "L2" too.
  */
-export function inSupportLines(line: string): string | undefined {
+export function inSupportLines(typed: string): string | undefined {
+  const line = typed
+    .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  const [tier] = line.match(TIER) ?? [];
+  if (!tier) return undefined;
+  const job = line
+    .replace(TIER, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .replace(/(?: ?,)+/g, ',')
+    .replace(/^, |,$/g, '')
+    .trim();
+  if (DESK_WORK.test(job)) return job;
+  if (SOC_ALONE.test(job)) return job.replace(SOC_ALONE, 'SOC analyst');
+  const support = PLAIN_SUPPORT.exec(job);
+  if (!support) return undefined;
+  // "Cloud support engineer": the job alone.
+  if (job.slice(0, support.index).replace(NOT_A_KIND, '').trim()) return job;
+  // A third line is seldom help desk work.
+  const nth = FIRST_LINE.test(tier) ? 'first' : SECOND_LINE.test(tier) && 'second';
+  if (!nth) return undefined;
   // The UK's names for a line have no specialist.
-  const support = (role: string, isFirst: boolean) =>
-    `${isFirst ? 'first' : 'second'} line support${/specialist/i.test(role) ? '' : role}`;
-  const left = line
-    .replace(LINE_OF_DESK, '')
-    .replace(DESK_OF_LINE, '$1')
-    .replace(LINE_OF_SUPPORT, (_, one: string | undefined, role: string) =>
-      support(role, one !== undefined),
-    )
-    .replace(
-      SUPPORT_OF_LINE,
-      (said: string, other: string | undefined, role: string, one: string | undefined) =>
-        other ? said : support(role, one !== undefined),
-    );
-  return left === line ? undefined : left;
+  const role = support[1] && !/specialist/i.test(support[1]) ? ` ${support[1]}` : '';
+  const left = job.replace(PLAIN_SUPPORT, `${nth} line support${role}`);
+  return left.toLowerCase() === line.toLowerCase() ? undefined : left;
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
