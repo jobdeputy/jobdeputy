@@ -25,7 +25,20 @@ const PLAIN_FILTER = '(?:remote|hybrid|on-?site|(?:full|part)[- ]time|entry[- ]l
 /** Nothing more of the job's own name, as in "healthcare IT remote support". */
 const JOB_ENDED = `(?=(?:\\s+${PLAIN_FILTER}){0,3}(?:\\s*(?:,|$)|\\s+(?:in|near)\\b))`;
 const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
+/** #992: "in the tech industry", "in this industry": every job here is in it. */
+const OUR_INDUSTRY = new RegExp(
+  `\\s+in\\s+(?:(?:the|this)|(?:(?:the|this)\\s+)?(?:${IT}|software))\\s+(?:industry|sector)\\b`,
+  'gi',
+);
+/** A word of an industry's name. */
+const NAMED = '(?!(?:in|the|this|public|private)\\b)[\\w-]{1,20}';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
+  // #992: "in the defense industry". Titles do say "Public Sector".
+  [OUR_INDUSTRY, ''],
+  [
+    new RegExp(`\\bin\\s+(?:the\\s+)?(${NAMED}(?:\\s+${NAMED})?)\\s+(?:industry|sector)\\b`, 'gi'),
+    'in $1',
+  ],
   [
     new RegExp(`(?<![\\w-])(${INDUSTRY})\\s+${IT}(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`, 'gi'),
     '$1',
@@ -33,7 +46,7 @@ const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   // Not "health tech jobs in government", which asks for more.
   [
     new RegExp(
-      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
+      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})${JOB_ENDED}`,
       'gi',
     ),
     '$2 $1',
@@ -256,7 +269,8 @@ export function aloneWords(typed: string): string | undefined {
     // "Near US" is the country, unless the whole line is in capitals.
     .replace(/ (?:near|around|close to) (?:me|us)$/i, (said) =>
       /(?:ME|US)$/.test(said) && /\p{Ll}/u.test(typed) ? said : '',
-    );
+    )
+    .replace(OUR_INDUSTRY, '');
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line)) return '';
   const [, words = '', jobs, where = ''] =
     /^(.{1,60}?)( (?:jobs?|roles?|positions?|openings?|vacancies))?( (?:in|near) .{1,80})?$/i.exec(
