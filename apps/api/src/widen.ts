@@ -625,12 +625,12 @@ export function inSupportLines(line: string): string | undefined {
  * Not "IAT level 2", "entry level 2 years", the years of "tier 1 and 2 years", or "L3 Harris".
  */
 const TIER = (() => {
-  const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&] ?|, ?)';
+  const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&+] ?|, ?)';
   const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )';
   // "LI" is Long Island.
-  const grade = `${notThese}(?:l[ -]?[0-4]|(?:level|tier)[ -]?(?:[0-4]|i{1,3}))`;
+  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))`;
   const end =
-    '(?![\\w+]| ?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+? ?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|shifts?)\\b)';
+    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|shifts?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
   const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]|i{2,3})${end}){0,3}`;
@@ -643,8 +643,11 @@ const TIERED_WORK =
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
+/** Before a job of one word, where the wish reader leaves them. */
+const OPENING =
+  /^(?:(?:i'?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
 /** Two jobs, which `eitherJob` reads. */
-const TWO_JOBS = /(?:^| )or |[a-z]\/(?!sci\b)[a-z]/i;
+const TWO_JOBS = /(?:^| )or |\b(?:support|desk|noc|analyst)s? and (?!\d)|[a-z]\/(?!sci\b)[a-z]/i;
 
 /**
  * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
@@ -665,10 +668,12 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .trim();
   if (job === line || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   // Of the work alone, as `withoutSkills`: a place may have its own "or".
-  const work = readWish(job, home).call.query ?? '';
+  const work = (readWish(job, home).call.query ?? '')
+    .replace(OPENING, '')
+    .replace(/ (?:jobs?|roles?|positions?|work)$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   if (/^soc$/i.test(work)) return job.replace(/\bsoc\b/i, 'SOC analyst');
-  if (/^(?:looking for )?support$/i.test(work)) return job.replace(/\bsupport\b/i, 'IT support');
+  if (/^support$/i.test(work)) return job.replace(/\bsupport\b/i, 'IT support');
   return TIERED_WORK.test(work) && !TWO_JOBS.test(work) ? job : undefined;
 }
 
