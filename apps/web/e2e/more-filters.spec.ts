@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import {
+  doubleText,
+  expectNoAccessibilityViolations,
+  expectNoHorizontalScroll,
+  expectTapTarget,
+} from './checks.ts';
 import {
   findBox,
   openProfile,
@@ -49,7 +54,9 @@ test('set by keyboard, they are saved, shown again, and used and counted by Find
   await page.keyboard.type('Contosso');
   await page.keyboard.press('Enter');
   await expect(company(page)).toBeFocused();
-  await enter(page, form(page).getByRole('button', { name: 'Remove Contosso' }));
+  const remove = form(page).getByRole('button', { name: 'Remove Contosso' });
+  await expectTapTarget(remove, { width: true });
+  await enter(page, remove);
   await expect(form(page).getByText('Contosso removed.')).toBeAttached();
   await expect(form(page).getByRole('button', { name: 'Remove Litware' })).toBeFocused();
   await posted(page).focus();

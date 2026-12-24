@@ -79,6 +79,8 @@ describe('the companies to leave out', () => {
     fireEvent.keyDown(company(), { key: 'Enter' });
     add('Litware');
     expect(listed()).toEqual(['Example Corp', 'Contoso', 'Litware']);
+    // Only × shows; the name says which company it is for.
+    expect(screen.getByRole('button', { name: 'Remove Contoso' }).textContent).toBe('×');
     press('Remove Contoso');
     expect(listed()).toEqual(['Example Corp', 'Litware']);
     // The focus goes on to the next one's button.

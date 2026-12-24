@@ -48,19 +48,23 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
           <p className="m-0 mt-1 text-sm text-muted-foreground">
             {counted(text.naming, namingSkills)}
           </p>
-          <ul
+          <ol
             aria-labelledby="today-open-jobs-skills"
-            className="m-0 mt-3 grid list-none gap-2 p-0 text-sm text-ink-soft"
+            className="m-0 mt-2 grid list-none divide-y divide-line-soft p-0 text-sm text-ink-soft"
           >
             {topSkills.slice(0, MOST_SKILLS).map(({ skill, jobs, inProfile }) => (
-              <li key={skill} className="[overflow-wrap:anywhere]">
-                <span className="font-[650] text-ink">{skill}</span>
+              <li key={skill} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2">
+                <span className="font-[650] text-ink [overflow-wrap:anywhere]">{skill}</span>
+                <span className="text-end font-[650] text-ink tabular-nums">
+                  {counted(text.jobs, jobs)}
+                </span>
                 {/* Unknown (the profile couldn't be read) is not "no". */}
-                {` · ${counted(text.jobs, jobs)}`}
-                {inProfile === false && ` · ${text.notYet}`}
+                {inProfile === false && (
+                  <span className="col-start-1 text-muted-foreground">{text.notYet}</span>
+                )}
               </li>
             ))}
-          </ul>
+          </ol>
         </div>
       )}
       <div className="mt-4 grid gap-1 border-t border-line pt-3 text-sm">

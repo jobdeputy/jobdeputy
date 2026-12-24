@@ -28,7 +28,9 @@ const counts = (over: Partial<SearchCounts> = {}): SearchCounts => ({
 const show = (given: SearchCounts | undefined) => render(<OpenJobsCard counts={given} />).container;
 const lines = (container: HTMLElement) =>
   [...container.querySelectorAll('p')].map((each) => each.textContent);
-const skills = () => screen.getAllByRole('listitem').map((each) => each.textContent);
+/** Each skill's row, by its cells: the name, how many jobs, and where it stands. */
+const skills = () =>
+  screen.getAllByRole('listitem').map((row) => [...row.children].map((cell) => cell.textContent));
 
 describe('What’s out there, on Today (#1025)', () => {
   it.each([
@@ -65,10 +67,10 @@ describe('What’s out there, on Today (#1025)', () => {
   it('marks in words only a skill known not to be in the profile', () => {
     show(counts());
     expect(skills()).toEqual([
-      'TypeScript · 610 jobs',
-      'Python · 480 jobs · not in your profile yet',
+      ['TypeScript', '610 jobs'],
+      ['Python', '480 jobs', 'Not in your profile yet'],
       // The profile couldn't be read: unknown, so nothing is said.
-      'Kubernetes · 350 jobs',
+      ['Kubernetes', '350 jobs'],
     ]);
   });
 
@@ -94,7 +96,7 @@ describe('What’s out there, on Today (#1025)', () => {
       'Counted in the 1 job that names any skill.',
       'Counted Dec 24, 2026.',
     ]);
-    expect(skills()).toEqual(['Go · 1 job']);
+    expect(skills()).toEqual([['Go', '1 job']]);
   });
 
   it('says "at least" when some jobs couldn’t be read', () => {

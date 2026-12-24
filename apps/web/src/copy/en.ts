@@ -2002,7 +2002,7 @@ export const en = {
         other: 'Counted in the {jobs} jobs that name any skill.',
       },
       jobs: { one: '1 job', other: '{jobs} jobs' },
-      notYet: 'not in your profile yet',
+      notYet: 'Not in your profile yet',
       countedOn: 'Counted {date}.',
     },
     /** Under a list cut at its most: how much of it shows. */
@@ -2981,10 +2981,10 @@ export const en = {
         levelAsked: '{level}: a level you asked for.',
         levelOther: '{level}: you asked for {asked}.',
         skillsTitle: 'Skills this job names',
-        have: 'In your profile:',
-        notInProfile: 'Not in your profile yet:',
-        learning: 'Learning:',
-        notForMe: 'Not for you:',
+        have: 'In your profile',
+        notInProfile: 'Not in your profile yet',
+        learning: 'Learning',
+        notForMe: 'Not for you',
       },
       /** The AI scored it, and gave no reasons. */
       whyNoReasons: 'The AI scored it without giving its reasons.',
@@ -4577,7 +4577,8 @@ export const en = {
         addName: 'Add company',
         added: '{company} added.',
         listName: 'Companies left out',
-        remove: 'Remove',
+        /** The remove button's mark, shown (its name says which company). */
+        removeMark: '×',
         removeName: 'Remove {company}',
         removed: '{company} removed.',
         empty: 'Type a company’s name first.',

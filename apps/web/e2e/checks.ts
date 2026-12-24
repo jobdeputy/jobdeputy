@@ -20,6 +20,14 @@ export async function expectNoHorizontalScroll(page: Page) {
   expect(overflow, 'page is wider than the screen').toBeLessThanOrEqual(0);
 }
 
+/** At least 44px tall to a finger (a pixel's tolerance), and as wide where it is a mark alone. */
+export async function expectTapTarget(target: Locator, { width = false } = {}) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box?.height, 'its height').toBeGreaterThanOrEqual(43);
+  if (width) expect(box?.width, 'its width').toBeGreaterThanOrEqual(43);
+}
+
 /**
  * Waits until no CSS transition is running, however long that takes: on a busy machine WebKit can
  * draw almost no frames, so a fade is still at its start after its duration on the clock.

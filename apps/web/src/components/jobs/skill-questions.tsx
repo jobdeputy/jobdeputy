@@ -2,6 +2,7 @@ import type { FitLines } from '@jobdeputy/shared/fit-lines';
 import type { SkillAnswerKind } from '@jobdeputy/shared/skill-answers';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useReducer, useRef, useState } from 'react';
+import { MoreButton } from '@/components/jobs/more-button.tsx';
 import type { Said } from '@/components/jobs/tailor-run.ts';
 import { Alert } from '@/components/jobs/tailor-section.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -396,20 +397,18 @@ export function Chips({
   children: (item: string) => ReactNode;
 }) {
   const [all, setAll] = useState(false);
+  const id = useId();
   const shown = all ? items : items.slice(0, CHIPS_SHOWN);
   return (
     <div className="grid justify-items-start gap-2">
-      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{shown.map(children)}</ul>
+      <ul id={id} className="m-0 flex list-none flex-wrap gap-2 p-0">
+        {shown.map(children)}
+      </ul>
       {/* Kept (its words change), so the focus stays on it. */}
       {items.length > CHIPS_SHOWN && (
-        <button
-          type="button"
-          aria-expanded={all}
-          onClick={() => setAll((was) => !was)}
-          className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
+        <MoreButton open={all} controls={id} onClick={() => setAll((was) => !was)}>
           {all ? text.showFewer : fill(text.showAll, { count: String(items.length) })}
-        </button>
+        </MoreButton>
       )}
     </div>
   );

@@ -2468,7 +2468,7 @@ async function toBroughtPreview(page: Page) {
 }
 
 /** #1024: made-up postings, pasted by the person, open in the job's pane. */
-const POSTING_IN_SECTIONS = `Backend Engineer
+export const POSTING_IN_SECTIONS = `Backend Engineer
 
 About Example Maps
 Example Maps draws walking maps for small towns. We started at a kitchen table and still argue about footpaths.
@@ -2511,7 +2511,7 @@ Your first ninety days
 Requirements
 - TypeScript and SQL`;
 
-async function toPosting(page: Page, posting: string) {
+export async function toPosting(page: Page, posting: string) {
   await toSearch(page);
   await findBox(page).fill(posting);
   await page.getByText(/^Looks like a job’s text/).waitFor();

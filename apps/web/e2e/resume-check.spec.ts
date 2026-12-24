@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
+import {
+  doubleText,
+  expectNoAccessibilityViolations,
+  expectNoHorizontalScroll,
+  expectTapTarget,
+} from './checks.ts';
 import { resumeCheck, SCREENS, showScreen, toOtherDefault, toResumes } from './screens.ts';
 import { press } from './still.ts';
 
@@ -67,7 +72,9 @@ test('a contact finding and a dates finding are each fixed in the app', async ({
     'Phone',
     '+1 206 555 0100',
   );
-  await press(check.getByRole('button', { name: /^Show \d+ more$/ }).first());
+  const more = check.getByRole('button', { name: /^Show \d+ more$/ }).first();
+  await expectTapTarget(more);
+  await press(more);
   await fix(
     'Web Developer at Example Maps has a start date but no end date.',
     'Edit dates of Web Developer at Example Maps',

@@ -11,11 +11,12 @@ const text = copy.jobsPage.preview;
 /**
  * #1024: the posting in sections, each under the employer's own heading and closed or open by
  * itself: the work and what they look for start open, the company's story and legal text come
- * last. Everything in them is the posting's own words, as text.
+ * last. Plain rows with a rule between them (the prototype's `.jobs-posting`): the boxes in the
+ * pane are for things to do. Everything in them is the posting's own words, as text.
  */
 export function PostingSections({ blocks }: { blocks: PostingBlock[] }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid divide-y divide-line-soft">
       {blocks.map((block, index) => (
         // The posting never changes order while it is shown; two headings can read the same.
         // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
@@ -30,27 +31,32 @@ function Section({ block }: { block: PostingBlock }) {
   const [all, setAll] = useState(false);
   const id = useId();
   const heading = (
-    <h5 className="m-0 min-w-0 flex-1 text-sm font-[700] [overflow-wrap:anywhere]">{name}</h5>
+    <h5 className="m-0 min-w-0 flex-1 text-sm font-[650] text-ink-soft [overflow-wrap:anywhere]">
+      {name}
+    </h5>
   );
   // A heading with nothing under it ("Job description", then "Responsibilities"): nothing to open.
-  if (lines.length === 0) return <div className="flex px-3 pt-2">{heading}</div>;
+  if (lines.length === 0) return <div className="flex py-3">{heading}</div>;
   const count = shownLines(lines);
   // One long paragraph is cut by its height instead.
   const tall = count === 1 && (lines[0] as string).length > 600;
   return (
-    <Folded open={open} title={heading}>
-      <div className="grid justify-items-start gap-2">
-        <div id={id} className="grid w-full min-w-0 gap-2 text-sm text-ink-soft">
-          <Lines lines={all ? lines : lines.slice(0, count)} clamp={tall && !all} />
+    // Folded's plain form is pulled in by 4px each side; the padding keeps it off the rules.
+    <div className="py-1">
+      <Folded plain open={open} title={heading}>
+        <div className="grid justify-items-start gap-2 ps-[21px] pb-1">
+          <div id={id} className="grid w-full min-w-0 gap-2 text-sm text-ink-soft">
+            <Lines lines={all ? lines : lines.slice(0, count)} clamp={tall && !all} />
+          </div>
+          {(tall || count < lines.length) && (
+            <MoreButton open={all} controls={id} onClick={() => setAll((was) => !was)}>
+              {all ? text.sectionLess : text.sectionMore}
+              <span className="sr-only"> {fill(text.sectionOf, { section: name })}</span>
+            </MoreButton>
+          )}
         </div>
-        {(tall || count < lines.length) && (
-          <MoreButton open={all} controls={id} onClick={() => setAll((was) => !was)}>
-            {all ? text.sectionLess : text.sectionMore}
-            <span className="sr-only"> {fill(text.sectionOf, { section: name })}</span>
-          </MoreButton>
-        )}
-      </div>
-    </Folded>
+      </Folded>
+    </div>
   );
 }
 
