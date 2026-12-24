@@ -1476,6 +1476,31 @@ describe('the catalog search (#608)', () => {
     ).toEqual(['3']);
   });
 
+  it('reads a field by who does it: "solutions architecture" (#1048)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Solutions Architect' }),
+          line('2', { title: 'Enterprise Architect' }),
+          line('3', { title: 'Embedded Software Engineer' }),
+          line('4', { title: 'Embedded Systems Engineer' }),
+          line('5', { title: 'QA Automation Engineer' }),
+          line('6', { title: 'Penetration Tester' }),
+          line('7', { title: 'Architect' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    expect(await found('solutions architecture')).toEqual(['1']);
+    expect(await found('solution architecture jobs')).toEqual(['1']);
+    expect(await found('enterprise architecture')).toEqual(['2']);
+    // The title with the words themselves first.
+    expect(await found('embedded systems')).toEqual(['4', '3']);
+    expect(await found('embedded systems engineer')).toEqual(['4', '3']);
+    expect(await found('qa automation')).toEqual(['5']);
+    expect(await found('ethical hacking')).toEqual(['6']);
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({

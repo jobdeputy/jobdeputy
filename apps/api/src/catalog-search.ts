@@ -481,9 +481,16 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^(?:ui|ux|ui ?ux|ux ?ui)$/, ['ux designer']],
   [/^mobile$/, ['mobile developer']],
   [/^site reliability$/, ['site reliability engineer']],
-  [/^embedded$/, ['embedded engineer']],
+  [/^embedded(?: systems?(?: (?:engineers?|developers?))?)?$/, ['embedded engineer']],
   [/^firmware$/, ['firmware engineer']],
   [/^cloud computing$/, ['cloud engineer']],
+  // #1048
+  [/^(?:qa automation|automation qa|automated testing)$/, ['qa automation engineer']],
+  [/^ethical hack(?:ing|ers?)$/, ['penetration tester']],
+  ...['solutions', 'enterprise', 'software', 'cloud', 'data', 'security', 'technical'].map(
+    (field) =>
+      [new RegExp(`^${field.replace(/s$/, 's?')} architecture$`), [`${field} architect`]] as const,
+  ),
 ];
 /** #976: when a student starts. "Spring" is a framework too, so a season counts only by a year. */
 const SEASONS = ['summer', 'fall', 'autumn', 'spring', 'winter'];
