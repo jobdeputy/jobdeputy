@@ -98,6 +98,26 @@ describe('catalog-sponsors maps and coverage (#399)', () => {
     expect(parseSponsorsArgs([...base, '--partial'], TODAY).partial).toBe(true);
   });
 
+  it('takes the years before beside the newest, each a whole one (#1026)', () => {
+    const base = ['--stack', 'jobdeputy-dev-iad', '--uk', 'uk.csv'];
+    const earlier = ['--uscis-earlier', '2024.csv', '--uscis-earlier', '2023.csv'];
+    expect(
+      parseSponsorsArgs([...base, '--uscis', '2025.csv', ...earlier], TODAY).uscisEarlier,
+    ).toEqual(['2024.csv', '2023.csv']);
+    expect(() => parseSponsorsArgs([...base, ...earlier], TODAY)).toThrow('needs --uscis');
+
+    const before = US_CSV.replaceAll('2025,', '2024,');
+    const whole = before.replace('"STRIPE INC",2,', '"STRIPE INC","386,318",');
+    expect(
+      describeMap(
+        buildSponsorMaps({ uscis: US_CSV, uscisEarlier: [whole] }, '2026-12-13').us as never,
+      ),
+    ).toContain('fiscal year 2025, as of 2026-12-13, with fiscal years 2024 beside it');
+    expect(() => buildSponsorMaps({ uscis: US_CSV, uscisEarlier: [before] }, '2026-12-13')).toThrow(
+      'fiscal year 2024 holds about 8 approved petitions',
+    );
+  });
+
   it('names a board as a visit does: its feed’s name, else its whole key', () => {
     expect(boardEmployer(check('greenhouse:stripe', 'pass', ' Stripe '))).toBe(' Stripe ');
     // A visit names an unnamed board by its key, which matches no employer: coverage too.

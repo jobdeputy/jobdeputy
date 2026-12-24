@@ -70,6 +70,11 @@ export interface EmployerSponsor {
   fiscalYear?: number;
   /** The day the file was published (UK) or downloaded (US), YYYY-MM-DD. */
   asOf: string;
+  /**
+   * US, #1026: the approvals of the fiscal years before `fiscalYear` whose files are loaded, the
+   * oldest first; 0 for a year with no record under the employer's names.
+   */
+  earlier?: { fiscalYear: number; approvals: number }[];
 }
 
 /**
@@ -80,7 +85,10 @@ export interface EmployerSponsor {
  */
 export type JobSponsorship =
   | { value: 'sponsors' | 'wont_sponsor'; from: 'job_text' }
-  | ({ value: 'sponsors'; from: EmployerSponsor['source'] } & Omit<EmployerSponsor, 'source'>);
+  | ({ value: 'sponsors'; from: EmployerSponsor['source'] } & Omit<
+      EmployerSponsor,
+      'source' | 'earlier'
+    >);
 
 /** The text's word on sponsorship (`readItFacts`), or none. */
 export type TextSponsorship = 'offered' | 'not_offered' | undefined;
@@ -93,7 +101,8 @@ export function jobSponsorship(
   if (text === 'offered') return { value: 'sponsors', from: 'job_text' };
   if (text === 'not_offered') return { value: 'wont_sponsor', from: 'job_text' };
   if (employer === undefined) return undefined;
-  const { source, ...record } = employer;
+  // #1026: the earlier years stay stored: no screen or tool shows them yet.
+  const { source, earlier: _earlier, ...record } = employer;
   return { value: 'sponsors', from: source, ...record };
 }
 

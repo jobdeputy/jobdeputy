@@ -6,6 +6,7 @@
  *
  *   AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-sponsors \
  *     --stack jobdeputy-dev-iad --uscis ~/sponsors/h1b_datahubexport-2025.csv \
+ *     [--uscis-earlier ~/sponsors/h1b_datahubexport-2024.csv]... \
  *     --uk ~/sponsors/register.csv [--as-of 2026-12-13] [--write [--write-prod]] \
  *     [--coverage checks.jsonl]
  *
@@ -52,9 +53,16 @@ async function main() {
       ? bytes.subarray(2).toString('utf16le')
       : bytes.toString('utf8');
   };
-  const [uscis, uk] = await Promise.all([read(args.uscis), read(args.uk)]);
+  const [uscis, uk, uscisEarlier] = await Promise.all([
+    read(args.uscis),
+    read(args.uk),
+    Promise.all((args.uscisEarlier ?? []).map(async (path) => (await read(path)) as string)),
+  ]);
   const maps = buildSponsorMaps(
-    { ...(uscis !== undefined ? { uscis } : {}), ...(uk !== undefined ? { uk } : {}) },
+    {
+      ...(uscis !== undefined ? { uscis, uscisEarlier } : {}),
+      ...(uk !== undefined ? { uk } : {}),
+    },
     args.asOf,
   );
   for (const map of [maps.us, maps.gb]) if (map) console.log(describeMap(map));

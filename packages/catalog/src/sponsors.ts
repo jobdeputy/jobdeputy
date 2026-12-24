@@ -50,6 +50,17 @@ export interface SponsorMap {
   /** The day the file was published (UK) or downloaded (US), YYYY-MM-DD. */
   asOf: string;
   employers: Record<string, SponsorRecord>;
+  /**
+   * US, #1026: the years just before `fiscalYear`, the oldest first: each cleaned name's approved
+   * petitions. They only add their counts to an employer `employers` has; they match none.
+   */
+  earlier?: EarlierYear[];
+}
+
+/** One earlier fiscal year of a source: approved petitions by cleaned name. */
+export interface EarlierYear {
+  fiscalYear: number;
+  approvals: Record<string, number>;
 }
 
 /** The facet on a job. */
@@ -71,6 +82,8 @@ export interface SponsorMatch {
   how: 'exact' | 'alias' | 'prefix';
   fiscalYear?: number;
   asOf: string;
+  /** #1026: the approvals of the earlier years loaded (`EmployerSponsor.earlier`). */
+  earlier?: NonNullable<EmployerSponsor['earlier']>;
 }
 
 /** "Acme Ltd DBA Widgets": the legal name and the trading name, both indexed. */
@@ -187,6 +200,37 @@ export function buildUscisMap(csv: string, asOf: string): SponsorMap {
     fiscalYear: [...years][0] as number,
     asOf,
     employers,
+  };
+}
+
+/** #1026: how many fiscal years a US record holds at most, the newest included. */
+export const MAX_SPONSOR_YEARS = 5;
+
+/**
+ * #1026: a year's map with the years before it beside it. They must be the years just before it,
+ * none missing or twice: a gap would read as a year with no approvals.
+ */
+export function withEarlierYears(newest: SponsorMap, others: readonly SponsorMap[]): SponsorMap {
+  if (others.length === 0) return newest;
+  const sorted = [...others].sort((a, b) => (a.fiscalYear ?? 0) - (b.fiscalYear ?? 0));
+  const wanted = sorted.map((_, at) => (newest.fiscalYear ?? 0) - sorted.length + at);
+  const got = sorted.map((map) => map.fiscalYear);
+  if (got.join() !== wanted.join()) {
+    throw new Error(
+      `The earlier files hold fiscal years ${got.join(', ')}; ${newest.fiscalYear} needs ${wanted.join(', ')}`,
+    );
+  }
+  if (sorted.length >= MAX_SPONSOR_YEARS) {
+    throw new Error(`At most ${MAX_SPONSOR_YEARS - 1} earlier fiscal years, not ${sorted.length}`);
+  }
+  return {
+    ...newest,
+    earlier: sorted.map((map) => ({
+      fiscalYear: map.fiscalYear as number,
+      approvals: Object.fromEntries(
+        Object.entries(map.employers).map(([key, { approvals = 0 }]) => [key, approvals]),
+      ),
+    })),
   };
 }
 
@@ -307,17 +351,30 @@ export function boardNameSaid(name: string): string {
   return said === '' ? name : said;
 }
 
-/** A match in a source, with the source's dates. */
+/**
+ * A match in a source, with the source's dates. `names`: the cleaned names the employer may be
+ * under, in order. #1026: an earlier year's count is the first of them that year has, as an
+ * employer can file under another spelling each year.
+ */
 const matched = (
   { map }: SponsorIndex,
   how: SponsorMatch['how'],
   record: SponsorRecord,
+  names: readonly string[],
 ): SponsorMatch => ({
   source: map.source,
   record,
   how,
   asOf: map.asOf,
   ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
+  ...(map.earlier !== undefined
+    ? {
+        earlier: map.earlier.map(({ fiscalYear, approvals }) => {
+          const name = names.find((one) => Object.hasOwn(approvals, one));
+          return { fiscalYear, approvals: name === undefined ? 0 : (approvals[name] as number) };
+        }),
+      }
+    : {}),
 });
 
 /**
@@ -333,7 +390,7 @@ export function matchBoard(
   if (reviewed === undefined) return matchSponsor(index, employer);
   for (const legal of reviewed) {
     const record = own(index.map, legal);
-    if (record) return matched(index, 'alias', record);
+    if (record) return matched(index, 'alias', record, reviewed);
   }
   return undefined;
 }
@@ -352,8 +409,11 @@ export function matchSponsor(
   const key = normalizeEmployer(company);
   if (!key) return undefined;
   const { map } = index;
-  const found = (how: SponsorMatch['how'], record: SponsorRecord | undefined) =>
-    record && matched(index, how, record);
+  const found = (
+    how: SponsorMatch['how'],
+    record: SponsorRecord | undefined,
+    names: readonly string[],
+  ) => record && matched(index, how, record, names);
   // A reviewed alias first: it can also send a brand away from a namesake.
   const said = normalizeEmployer(company, true);
   // One word as said ("The Alliance" is not "Alliance"); a longer name without "the", as the
@@ -364,7 +424,7 @@ export function matchSponsor(
     // An entry decides: `null`, or legal names none of which this source holds, is no match (never
     // the namesake the entry was written to avoid).
     const named = alias?.find((legal) => own(map, legal) !== undefined);
-    return named === undefined ? undefined : found('alias', own(map, named));
+    return named === undefined ? undefined : found('alias', own(map, named), alias ?? []);
   }
   // A source's keys keep a leading "the". One word ("Ramp") matches only that word, bare or with
   // a legal form ("Ramp Inc"), never "The Ramp" and never by prefix: a single word is too often
@@ -374,17 +434,20 @@ export function matchSponsor(
     const exact = own(map, said);
     const sameState =
       !states?.length || !exact?.states || states.some((state) => exact.states?.includes(state));
-    if (exact && sameState) return found('exact', exact);
+    if (exact && sameState) return found('exact', exact, [said]);
     return undefined;
   }
-  const exact = own(map, said) ?? own(map, key) ?? own(map, `the ${key}`);
-  if (exact) return found('exact', exact);
+  const asSaid = [said, key, `the ${key}`];
+  const same = asSaid.find((one) => own(map, one) !== undefined);
+  if (same !== undefined) return found('exact', own(map, same), asSaid);
   // "Acme Robotics" is "Acme Robotics Systems" only when no other employer starts so.
   const words = key.split(' ');
   const starting = (index.byFirstWord.get(words[0] as string) ?? []).filter((other) =>
     other.startsWith(`${key} `),
   );
-  return starting.length === 1 ? found('prefix', own(map, starting[0] as string)) : undefined;
+  return starting.length === 1
+    ? found('prefix', own(map, starting[0] as string), starting)
+    : undefined;
 }
 
 /**
@@ -398,6 +461,14 @@ export function sponsorFacet(text: TextSponsorship, match: SponsorMatch | undefi
   return { value: 'sponsors', ...storedSponsor(match) };
 }
 
+const isEarlierYear = (year: unknown): year is EarlierYear =>
+  typeof year === 'object' &&
+  year !== null &&
+  Number.isSafeInteger((year as EarlierYear).fiscalYear) &&
+  typeof (year as EarlierYear).approvals === 'object' &&
+  (year as EarlierYear).approvals !== null &&
+  Object.values((year as EarlierYear).approvals).every((count) => Number.isSafeInteger(count));
+
 /**
  * Whether a parsed file is a source's map as the script stores it: its `source` and `country`
  * the ones expected, and every employer a record with a name. A file that is not is not used.
@@ -409,6 +480,11 @@ export function isSponsorMap(value: unknown, source: RegisterSource): value is S
   if (typeof map.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(map.asOf)) return false;
   if (map.fiscalYear !== undefined && !Number.isSafeInteger(map.fiscalYear)) return false;
   if (typeof map.employers !== 'object' || map.employers === null) return false;
+  if (
+    map.earlier !== undefined &&
+    !(Array.isArray(map.earlier) && map.earlier.every(isEarlierYear))
+  )
+    return false;
   return Object.values(map.employers).every(
     (record: unknown) =>
       typeof record === 'object' &&
@@ -444,6 +520,7 @@ export function storedSponsor(match: SponsorMatch): EmployerSponsor {
     ...(match.record.approvals !== undefined ? { approvals: match.record.approvals } : {}),
     ...(match.fiscalYear !== undefined ? { fiscalYear: match.fiscalYear } : {}),
     asOf: match.asOf,
+    ...(match.earlier !== undefined ? { earlier: match.earlier } : {}),
   };
 }
 

@@ -17,6 +17,7 @@ import {
   type SponsorMap,
   sponsorFacet,
   sponsorFiles,
+  withEarlierYears,
 } from '../src/sponsors.js';
 
 // The USCIS hub's columns, as its FY2023 export has them.
@@ -533,6 +534,84 @@ describe('employerSponsor (#399)', () => {
     expect(employerSponsor(lookup, 'Google', [])).toBeUndefined();
     expect(employerSponsor(lookup, 'Nobody Known Here', ['US', 'GB'])).toBeUndefined();
     expect(employerSponsor({ gb: ukIndex }, 'Google', ['US'])).toBeUndefined();
+  });
+});
+
+describe('the years before the newest (#1026)', () => {
+  const HEAD = 'Fiscal Year,Employer,Initial Approval,Continuing Approval,State';
+  const year = (fiscalYear: number, ...rows: string[]) =>
+    buildUscisMap([HEAD, ...rows.map((row) => `${fiscalYear},${row},CA`)].join('\n'), '2026-12-24');
+  const map = withEarlierYears(
+    year(2026, 'RAMP INC,5,1', 'BETA LABS INC,3,0', 'NEW LEGAL INC,7,0', 'THE TRADE DESK,2,0'),
+    // In any order.
+    [
+      year(2025, 'RAMP INC,4,0', 'OLD LEGAL LLC,9,0', 'TRADE DESK INC,1,0', 'STOPPED INC,8,0'),
+      year(2024, 'THE RAMP,6,0', 'BETA LABS WEST INC,2,0'),
+    ],
+  );
+  const index = indexSponsors(
+    map,
+    { Branded: ['New Legal Inc', 'Old Legal LLC'] },
+    { 'ashby:branded': { US: ['New Legal Inc', 'Old Legal LLC'] } },
+  );
+  const years = (...counts: number[]) => [
+    { fiscalYear: 2024, approvals: counts[0] },
+    { fiscalYear: 2025, approvals: counts[1] },
+  ];
+
+  it('gives each earlier year’s count, the oldest first, 0 where it has no record', () => {
+    // "The Ramp" is another employer, in an earlier year too.
+    expect(matchSponsor(index, 'Ramp')?.earlier).toEqual(years(0, 4));
+    expect(matchSponsor(index, 'Trade Desk')?.earlier).toEqual(years(0, 1));
+  });
+
+  it('finds a reviewed employer under the name it filed by that year', () => {
+    expect(matchSponsor(index, 'Branded')?.earlier).toEqual(years(0, 9));
+    expect(matchBoard(index, 'ashby:branded', 'ashby:branded')?.earlier).toEqual(years(0, 9));
+  });
+
+  it('follows a match by the start of a name with that employer’s own name only', () => {
+    // 2024's "Beta Labs West" may be someone else.
+    expect(matchSponsor(index, 'Beta Labs')?.earlier).toEqual(years(0, 0));
+  });
+
+  it('matches no employer the newest year does not have', () => {
+    expect(matchSponsor(index, 'Stopped')).toBeUndefined();
+  });
+
+  it('stores them on the job, and says nothing of them for one year alone', () => {
+    expect(employerSponsor({ us: index }, 'Ramp', ['US'])).toMatchObject({
+      approvals: 6,
+      fiscalYear: 2026,
+      earlier: years(0, 4),
+    });
+    const alone = indexSponsors(withEarlierYears(year(2026, 'RAMP INC,5,1'), []));
+    expect(employerSponsor({ us: alone }, 'Ramp', ['US'])).not.toHaveProperty('earlier');
+  });
+
+  it('refuses years with a gap, twice, not before the newest, or over five in all', () => {
+    const newest = year(2026, 'RAMP INC,5,1');
+    const others = (...all: number[]) => all.map((one) => year(one, 'RAMP INC,1,0'));
+    expect(() => withEarlierYears(newest, others(2024))).toThrow('2026 needs 2025');
+    expect(() => withEarlierYears(newest, others(2025, 2025))).toThrow('needs 2024, 2025');
+    expect(() => withEarlierYears(newest, others(2026))).toThrow('needs 2025');
+    expect(() => withEarlierYears(newest, others(2021, 2022, 2023, 2024, 2025))).toThrow(
+      'At most 4',
+    );
+    expect(withEarlierYears(newest, others(2022, 2023, 2024, 2025)).earlier).toHaveLength(4);
+  });
+
+  it('is read back as stored, and refused when an earlier year is not one', () => {
+    expect(isSponsorMap(JSON.parse(JSON.stringify(map)), 'uscis_h1b')).toBe(true);
+    for (const earlier of [
+      {},
+      [null],
+      [{ fiscalYear: 2025 }],
+      [{ fiscalYear: '2025', approvals: {} }],
+      [{ fiscalYear: 2025, approvals: { ramp: '4' } }],
+    ]) {
+      expect(isSponsorMap({ ...map, earlier }, 'uscis_h1b')).toBe(false);
+    }
   });
 });
 
