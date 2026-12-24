@@ -398,30 +398,9 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
   return undefined;
 }
 
-/**
- * #1091: a support tier, or a few: "L1", "tier 2", "level 1/2", "L1 or L2", "1st, 2nd & 3rd line".
- * Not "L1 visa", "IAT level 2", "entry level 2 years" or the years of "tier 1 and 2 years".
- */
-const TIER = (() => {
-  const and = '(?:,? (?:or|and|to|&) | ?[-/&] ?|, ?)';
-  const grade = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -])(?:l|level|tier)[ -]?';
-  const end = '(?![\\w+]| visa\\b|(?: ?-? ?\\d+| to \\d+)?\\+? ?(?:years?|yrs?)\\b)';
-  const nth = '(?:1st|2nd|3rd|first|second|third)';
-  const grades = `${grade}(?:[123]|i{1,3})${end}(?:${and}(?:${grade}i|(?:${grade})?(?:[123]|i{2,3}))${end}){0,2}`;
-  const lines = `${nth}(?:(?:[ -]line)?${and}${nth}){0,2}[ -]line`;
-  return new RegExp(`(?<![\\w/])(?:${grades}|${lines})(?![\\w/])`, 'gi');
-})();
-const FIRST_LINE = /^(?:(?:l|level|tier)[ -]?(?:1|i(?!i))|1st|first)/i;
-const SECOND_LINE = /^(?:(?:l|level|tier)[ -]?(?:2|ii(?!i))|2nd|second)/i;
-/** Work whose titles seldom say a tier. "SoC design engineer L2" is a chip job's grade. */
-const DESK_WORK = /\b(?:help ?desk|service ?desk|noc|soc analysts?)\b/i;
-const SOC_ALONE = /\bsoc(?=$| (?:in|near|jobs?|remote)\b)/i;
-/** Support as such, which the UK calls by its line. */
-const PLAIN_SUPPORT =
-  /\b(?:(?:it|tech|technical|desktop) )?support(?: (engineer|technician|analyst|specialist)s?)?\b/i;
-/** Just before it: support of something, whose titles say that and seldom a line. */
-const KIND_OF_SUPPORT =
-  /\b(?:applications?|apps?|business|clients?|clinical|cloud|customers?|data|database|erp|field|hardware|infrastructure|linux|network|operations|platform|products?|production|sales|sap|security|server|software|success|systems?|trade|trading|users?|web|windows) $/i;
+/** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
+const LINE_OF_SUPPORT =
+  /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -633,29 +612,43 @@ export function widened(
   );
 }
 
+/** #958: "L2 support" as "second line support": a try of its own, as titles say "L2" too. */
+export function inSupportLines(line: string): string | undefined {
+  const left = line.replace(LINE_OF_SUPPORT, (_, one?: string) =>
+    one ? 'first line' : 'second line',
+  );
+  return left === line ? undefined : left;
+}
+
 /**
- * #958, #1091: a support job without its tier, wherever that stands: "help desk tier 1" as "help
- * desk", and plain "L2 support" as "second line support". A try of its own, as titles say "L2" too.
+ * #1091: a support tier, or a few: "L1", "tier 2", "level 1/2", "L1 or L2", "1st, 2nd & 3rd line".
+ * Not "IAT level 2", "entry level 2 years" or the years of "tier 1 and 2 years".
  */
-export function inSupportLines(typed: string): string | undefined {
+const TIER = (() => {
+  const and = '(?:,? (?:or|and|to|&) | ?[-/&] ?|, ?)';
+  const grade = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -])(?:l|level|tier)[ -]?';
+  const end = '(?![\\w+]|(?: ?-? ?\\d+| to \\d+)?\\+? ?(?:years?|yrs?)\\b)';
+  const nth = '(?:1st|2nd|3rd|first|second|third)';
+  const grades = `${grade}(?:[123]|i{1,3})${end}(?:${and}(?:${grade}i|(?:${grade})?(?:[123]|i{2,3}))${end}){0,2}`;
+  const lines = `${nth}(?:(?:[ -]line)?${and}${nth}){0,2}[ -]line`;
+  return new RegExp(`(?<!\\w)(?:${grades}|${lines})(?!\\w)`, 'gi');
+})();
+/** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
+const TIERED_WORK =
+  /\b(?:support|help ?desk|service ?desk|noc|soc analysts?|soc(?=$|,| (?:in|near|jobs?|remote)\b))(?!\w)/i;
+/** "IT support L1 visa", "L1 or H1B": the visa. */
+const VISA = /\b(?:visas?|h-?1-?b|sponsor(?:ship|ed|s)?|transfer)\b/i;
+
+/**
+ * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
+ * tier 1" is "help desk". After `inSupportLines`, which keeps the line.
+ */
+export function withoutTier(typed: string): string | undefined {
   const line = typed
     .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
     .split(/\s+/)
     .join(' ')
     .trim();
-  // Each of "data analyst or L1 support" by itself; the "or" of "L1 or L2" is its tier's.
-  const jobs = line.replace(TIER, (tier) => tier.replace(/,? or | \/ /gi, '/'));
-  const left = jobs
-    .split(/( or | \/ )/i)
-    .map((job) => withoutTier(job) ?? job)
-    .join('');
-  return left.toLowerCase() === jobs.toLowerCase() ? undefined : left;
-}
-
-/** One support job without its tier; undefined for other work, and for a third line of support. */
-function withoutTier(line: string): string | undefined {
-  const [tier] = line.match(TIER) ?? [];
-  if (!tier) return undefined;
   const job = line
     .replace(TIER, ' ')
     .split(/\s+/)
@@ -663,17 +656,9 @@ function withoutTier(line: string): string | undefined {
     .replace(/(?: ?,)+/g, ',')
     .replace(/^, |,$/g, '')
     .trim();
-  if (DESK_WORK.test(job)) return job;
-  if (SOC_ALONE.test(job)) return job.replace(SOC_ALONE, 'SOC analyst');
-  const support = PLAIN_SUPPORT.exec(job);
-  if (!support) return undefined;
-  if (KIND_OF_SUPPORT.test(job.slice(0, support.index))) return job;
-  const nth = FIRST_LINE.test(tier) ? 'first' : SECOND_LINE.test(tier) && 'second';
-  // A third line is seldom help desk work.
-  if (!nth) return undefined;
-  // The UK's names for a line have no specialist.
-  const role = support[1] && !/specialist/i.test(support[1]) ? ` ${support[1]}` : '';
-  return job.replace(PLAIN_SUPPORT, `${nth} line support${role}`);
+  if (job === line || !TIERED_WORK.test(job) || VISA.test(line)) return undefined;
+  // "L1/L2 support" alone is IT's.
+  return job.replace(/^support\b/i, 'IT support').replace(/\bsoc(?! analyst)/i, 'SOC analyst');
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */

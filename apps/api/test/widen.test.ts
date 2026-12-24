@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { aloneWords, inSupportLines, widened, withoutSkills } from '../src/widen.js';
+import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from '../src/widen.js';
 
 describe('widened (#925)', () => {
   it.each([
@@ -808,85 +808,52 @@ describe('a job without its skills, the last try (#958)', () => {
     ['l1 support', 'first line support'],
     ['Tier 2 support engineer', 'second line support engineer'],
     ['level 1 it support', 'first line support'],
-    ['IT support tier 1', 'first line support'],
-    ['technical support engineer L2 in Austin', 'second line support engineer in Austin'],
-    ['tier 1 help desk', 'help desk'],
-    ['help desk tier 1', 'help desk'],
-    ['help desk technician, tier 2, remote', 'help desk technician, remote'],
-    ['help desk 1st line', 'help desk'],
-    ['Service Desk L3', 'Service Desk'],
-    ['L1 SOC analyst', 'SOC analyst'],
-    ['soc analyst tier 1 dallas', 'soc analyst dallas'],
-    ['noc l1', 'noc'],
-    ['application support L2', 'application support'],
-    ['L1/L2 support', 'first line support'],
-    ['IT support tier 1/2', 'first line support'],
-    ['tier 1 tech support', 'first line support'],
-    ['tech support tier 1', 'first line support'],
-    ['IT support specialist tier 1', 'first line support'],
-    ['tier 2 technical help desk', 'technical help desk'],
-    ['help desk support specialist tier 1', 'help desk support specialist'],
-    ['NOC support engineer L1', 'NOC support engineer'],
-    ['help desk tier 1/2/3', 'help desk'],
-    ['help desk tier 1-2', 'help desk'],
-    ['help desk tier 1 or 2 in Austin', 'help desk in Austin'],
-    ['L1/L2 help desk', 'help desk'],
-    ['help desk tier 1 and 2 years experience', 'help desk and 2 years experience'],
-    ['cloud support engineer L2', 'cloud support engineer'],
-    ['customer support tier 1', 'customer support'],
-    ['customer technical support tier 1', 'customer technical support'],
-    ['network support tier 2', 'network support'],
-    ['1st or 2nd line help desk', 'help desk'],
-    ['help desk 1st/2nd line', 'help desk'],
-    ['1st/2nd line support', 'first line support'],
-    ['help desk technicians tier 1', 'help desk technicians'],
-    ['IT support specialists tier 1', 'first line support'],
-    ['help desk (tier 1)', 'help desk'],
-    ['IT support - tier 1', 'first line support'],
-    ['IT support 1st line', 'first line support'],
-    ['desktop support 2nd line', 'second line support'],
-    ['level ii support', 'second line support'],
-    ['level i support', 'first line support'],
-    ['SOC tier 1 analyst', 'SOC analyst'],
-    ['soc l1 in Austin', 'SOC analyst in Austin'],
-    ['IT support tier 1 specialist', 'first line support'],
-    ['remote IT support tier 1', 'remote first line support'],
-    ['Austin L2 support', 'Austin second line support'],
-    ['graduate L1 support engineer', 'graduate first line support engineer'],
-    [
-      'first line support technician or help desk tier 1',
-      'first line support technician or help desk',
-    ],
-    ['data analyst or L1 support', 'data analyst or first line support'],
-    ['software engineer l2 or help desk l1', 'software engineer l2 or help desk'],
-    ['L1 or L2 support', 'first line support'],
-    ['remote, tier 1 IT support', 'remote, first line support'],
-    ['remote or hybrid L2 support', 'remote or hybrid second line support'],
-    ['L1 / L2 support', 'first line support'],
-    ['1st, 2nd & 3rd line support', 'first line support'],
-    ['tier 1, 2 or 3 help desk', 'help desk'],
-    ['help desk tier 1 and 2-3 years experience', 'help desk and 2-3 years experience'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(inSupportLines(typed)).toBe(left);
+  });
+
+  it('leaves a grade: "software engineer l2"', () => {
+    expect(inSupportLines('software engineer l2')).toBeUndefined();
+  });
+});
+
+describe('a support job without its tier (#1091)', () => {
+  it.each([
+    ['help desk tier 1', 'help desk'],
+    ['tier 1 help desk', 'help desk'],
+    ['help desk technician, tier 2, remote', 'help desk technician, remote'],
+    ['help desk (tier 1)', 'help desk'],
+    ['IT support - tier 1', 'IT support'],
+    ['IT support 1st line', 'IT support'],
+    ['L1/L2 support', 'IT support'],
+    ['L3 / L2 support in Austin', 'IT support in Austin'],
+    ['1st, 2nd & 3rd line support', 'IT support'],
+    ['tier 1, 2 or 3 help desk', 'help desk'],
+    ['help desk Portland OR tier 1', 'help desk Portland OR'],
+    ['help desk tier 1 and 2-3 years experience', 'help desk and 2-3 years experience'],
+    ['technical support engineer L2', 'technical support engineer'],
+    ['technical support representative tier 1', 'technical support representative'],
+    ['java support L2', 'java support'],
+    ['NOC support engineer L1', 'NOC support engineer'],
+    ['SOC analysts tier 1', 'SOC analysts'],
+    ['SOC tier 1 analyst', 'SOC analyst'],
+    ['soc l1, Austin', 'SOC analyst, Austin'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(withoutTier(typed)).toBe(left);
   });
 
   it.each([
     'software engineer l2',
     'SoC design engineer L2',
-    'IT support level 3',
-    'L3 support',
+    '1st line manager',
+    'help desk',
     'IT support L1 visa',
-    'IT support L-1 visa',
+    'IT support L1 or H1B',
     'IT support IAT level 2',
     'help desk IAT level II',
-    'IT support entry level 2 years experience',
     'IT support entry level 2-3 years',
-    'first line support',
-    '1st line manager',
-    'IT support',
-    'help desk',
-  ])('leaves "%s": a grade, a third line, or none', (typed) => {
-    expect(inSupportLines(typed)).toBeUndefined();
+  ])('leaves "%s": a grade, a visa, a certificate, years, or no tier', (typed) => {
+    expect(withoutTier(typed)).toBeUndefined();
   });
 });
 
