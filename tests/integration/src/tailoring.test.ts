@@ -578,6 +578,13 @@ describe('tailored résumés (deployed)', () => {
     });
     expect(letterPacket.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([letterJob.jobId]);
     expect(letterPacket.guidelines.letter.rules.length).toBeGreaterThan(0);
+    // #157 get_interview_packet: the same job and résumé, for a practice interview.
+    const interview = await tool('get_interview_packet', { jobId: letterJob.jobId });
+    expect(interview).toMatchObject({
+      job: { jobId: letterJob.jobId, description: expect.any(String) },
+      resume: { documentId: baseId, structured: { contact: { name: 'Sam Example' } } },
+      guidelines: { rules: expect.any(Array) },
+    });
     const plain =
       'I care about clear and careful work, and I enjoy learning from the people around me while keeping the whole team informed about what I am doing and why it matters to them. I would welcome the chance to talk about how my experience could help your team do the same.';
     const paragraphs = [

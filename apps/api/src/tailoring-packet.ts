@@ -18,6 +18,7 @@ import {
   LETTER_SIGN_OFF,
   MAX_RESUME_LEARNING,
   problem,
+  type StructuredResume,
   sortMissing,
   TAILORED_LIMITS,
   TAILORING_ERRORS,
@@ -122,7 +123,7 @@ export const TAILORING_GUIDELINES = {
 } as const;
 
 /** The confirmed skills are the profile's: shown only where the grant may read the profile. */
-const SKILLS_SCOPE: AgentScope = 'profile:read';
+export const SKILLS_SCOPE: AgentScope = 'profile:read';
 
 /**
  * The packet for one company. `scopes`: the grant's (undefined where no grant is checked, as
@@ -197,21 +198,7 @@ export async function tailoringPacket(
     ? await Promise.all([deps.profiles.get(userId), deps.skillAnswers?.get(userId)])
     : [];
   const held = profile?.skills ?? [];
-  const evidence = new TermIndex(evidenceText(structured, held));
-  /** #614: the job's skills nothing shows the person has, sorted by what they answered. */
-  const missingSkills = (keywords: readonly JobKeyword[]) => {
-    const sorted = sortMissing(
-      {
-        missingProven: [],
-        missingUnproven: keywords
-          .filter((k) => k.kind === 'hard_skill' && !evidence.has(k.term))
-          .map((k) => k.term),
-      },
-      answered?.entries ?? [],
-      held,
-    );
-    return { toAsk: sorted.missingUnproven, learning: sorted.missingLearning };
-  };
+  const missingSkills = missingSkillsOf(structured, held, answered?.entries ?? []);
   const company =
     chosen.find((j) => j.companyName)?.companyName ?? workdayCompanyName(companyKey) ?? companyKey;
   const missing: AgentScope[] = withSkills ? [] : [SKILLS_SCOPE];
@@ -252,6 +239,31 @@ export async function tailoringPacket(
   });
 }
 
+/**
+ * #614: reads a job's skills nothing shows the person has, sorted by what they answered. #157:
+ * also get_interview_packet's.
+ */
+export function missingSkillsOf(
+  structured: StructuredResume,
+  held: readonly string[],
+  answers: Parameters<typeof sortMissing>[1],
+) {
+  const evidence = new TermIndex(evidenceText(structured, held));
+  return (keywords: readonly JobKeyword[]) => {
+    const sorted = sortMissing(
+      {
+        missingProven: [],
+        missingUnproven: keywords
+          .filter((k) => k.kind === 'hard_skill' && !evidence.has(k.term))
+          .map((k) => k.term),
+      },
+      answers,
+      held,
+    );
+    return { toAsk: sorted.missingUnproven, learning: sorted.missingLearning };
+  };
+}
+
 /** The one job a letter is for: the company's, open and shown (as POST /me/cover-letters). */
 async function letterJob(
   userId: string,
@@ -275,7 +287,7 @@ async function letterJob(
  * gives it), and its keywords: the AI's when cached for this description, else (#611) the skills
  * the IT word list finds in it, with where they came from (`keywordSource`; both null: none).
  */
-function jobView(job: Job) {
+export function jobView(job: Job) {
   // The AI's only if made for this description by the current prompt, as the worker decides;
   // the word list's are never cached on the job.
   const found = draftKeywords(job);

@@ -437,6 +437,39 @@ describe('the MCP server (#122, deployed)', () => {
       jobId: otherJob,
       status: 'applied',
     });
+    // #157 get_interview_packet, on the deployed grants (dev has it on): a job Alice is
+    // interviewing for is found though its posting closed, and the refusal is only that she has
+    // no résumé (tailoring.test.ts reads a whole packet). To Bob it is not found.
+    const interviewJob = 'e'.repeat(32);
+    await db.send(
+      new PutCommand({
+        TableName: `${stackName()}-jobs`,
+        Item: {
+          ...seededJob,
+          jobId: interviewJob,
+          dedupeKey: 'url:https://example.com/mcp-role-3',
+          jobUrl: 'https://example.com/mcp-role-3',
+          description: 'We need someone who writes TypeScript.',
+          status: 'interviewing',
+          appliedAt: now,
+          stageAt: now,
+          closedAt: now,
+        },
+      }),
+    );
+    for (const [token, refusal] of [
+      [alice.accessToken, { status: 422, code: 'no_resume' }],
+      [bob.accessToken, { status: 404 }],
+    ] as const) {
+      const practice = (
+        await mcp(token, 'tools/call', {
+          name: 'get_interview_packet',
+          arguments: { jobId: interviewJob },
+        })
+      ).body.result;
+      expect(practice.isError).toBe(true);
+      expect(JSON.parse(practice.content[0].text)).toMatchObject(refusal);
+    }
     // #273 save_ratings: the assistant's own rating, on the deployed grants (the job's
     // `agentRating`, the grant's day count, the audit entry, the guard), shown with the job.
     const rate = async (token: string) =>

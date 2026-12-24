@@ -17,12 +17,24 @@ export interface StageConfig {
    * and the web app's config has no `chat`. Prod's goes on with slice 3's privacy and Help wording.
    */
   readonly chat: boolean;
+  /**
+   * #157: whether the MCP server offers `get_interview_packet` (a practice interview). Off, the
+   * tool is not listed, a call to it is refused and the instructions don't name it. Prod's goes on
+   * once the maintainer has approved the tool's words.
+   */
+  readonly interviewPacket: boolean;
 }
 
 /** Dev runs only in the US; prod's code has three cells, and only the US one exists (0017). */
 export const STAGES: Record<StageName, StageConfig> = {
-  dev: { name: 'dev', cells: ['iad'], accounts: ['iad'], chat: true },
-  prod: { name: 'prod', cells: ['iad', 'bom', 'lhr'], accounts: ['iad'], chat: false },
+  dev: { name: 'dev', cells: ['iad'], accounts: ['iad'], chat: true, interviewPacket: true },
+  prod: {
+    name: 'prod',
+    cells: ['iad', 'bom', 'lhr'],
+    accounts: ['iad'],
+    chat: false,
+    interviewPacket: false,
+  },
 };
 
 export function isStageName(value: unknown): value is StageName {
