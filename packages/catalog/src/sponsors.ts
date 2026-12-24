@@ -352,7 +352,7 @@ export function boardNameSaid(name: string): string {
 }
 
 /**
- * #1026: of the cleaned names an employer may be under, the one with the most approvals: it can
+ * #1026: of an employer's own cleaned names, the one with the most approvals: it can
  * file under several in a year, or move from one to another, and a minor one must not hide the
  * rest. The first in order when none has more (the UK's register counts none). Never a sum: a
  * legal name and its trading name hold the same petitions (`tally`).
@@ -374,21 +374,30 @@ function mostApproved(
 }
 
 /**
- * The employer under any of these cleaned names in a source, with the source's dates, or none.
- * `before`: names it may be under in an earlier year that has none of `names`; a year with both
- * has two employers.
+ * The employer under these cleaned names, all of them its own, in a source, with the source's
+ * dates; or none. `alike`: names that may be its own too ("Trade Desk" for "The Trade Desk"),
+ * tried in order in an earlier year that has none of `names`. A year with both shows they are two
+ * employers: then `alike` is not used at all, as another's petitions are worse than none.
  */
 function matched(
   { map }: SponsorIndex,
   how: SponsorMatch['how'],
   names: readonly string[],
-  before: readonly string[] = [],
+  alike: readonly string[] = [],
 ): SponsorMatch | undefined {
   const name = mostApproved(names, (one) => {
     const record = own(map, one);
     return record && (record.approvals ?? 0);
   });
   if (name === undefined) return undefined;
+  const others = alike.filter((one) => !names.includes(one));
+  const countIn = (year: EarlierYear) => (one: string) =>
+    Object.hasOwn(year.approvals, one) ? year.approvals[one] : undefined;
+  const has = (year: EarlierYear, some: readonly string[]) =>
+    some.some((one) => Object.hasOwn(year.approvals, one));
+  const apart =
+    others.some((one) => own(map, one) !== undefined) ||
+    map.earlier?.some((year) => has(year, names) && has(year, others));
   return {
     source: map.source,
     record: own(map, name) as SponsorRecord,
@@ -397,11 +406,15 @@ function matched(
     ...(map.fiscalYear !== undefined ? { fiscalYear: map.fiscalYear } : {}),
     ...(map.earlier !== undefined
       ? {
-          earlier: map.earlier.map(({ fiscalYear, approvals }) => {
-            const countOf = (one: string) =>
-              Object.hasOwn(approvals, one) ? approvals[one] : undefined;
-            const then = mostApproved(names, countOf) ?? mostApproved(before, countOf);
-            return { fiscalYear, approvals: then === undefined ? 0 : (countOf(then) as number) };
+          earlier: map.earlier.map((year) => {
+            const count = countIn(year);
+            const then =
+              mostApproved(names, count) ??
+              (apart ? undefined : others.find((one) => count(one) !== undefined));
+            return {
+              fiscalYear: year.fiscalYear,
+              approvals: then === undefined ? 0 : (count(then) as number),
+            };
           }),
         }
       : {}),
@@ -458,8 +471,8 @@ export function matchSponsor(
     return undefined;
   }
   const asSaid = [said, key, `the ${key}`];
-  const exact = matched(index, 'exact', asSaid);
-  if (exact) return exact;
+  const same = asSaid.find((one) => own(map, one) !== undefined);
+  if (same !== undefined) return matched(index, 'exact', [same], asSaid);
   // "Acme Robotics" is "Acme Robotics Systems" only when no other employer starts so.
   const words = key.split(' ');
   const starting = (index.byFirstWord.get(words[0] as string) ?? []).filter((other) =>

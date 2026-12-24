@@ -603,13 +603,35 @@ describe('the years before the newest (#1026)', () => {
     const one = indexSponsors(
       withEarlierYears(year(2026, 'ACME ROBOTICS SYSTEMS INC,5,0'), [
         year(2025, 'ACME ROBOTICS INC,40,0'),
-        // Both in one year: two employers, and the matched one's own count.
-        year(2024, 'ACME ROBOTICS SYSTEMS INC,4,0', 'ACME ROBOTICS INC,30,0'),
+        year(2024, 'OTHER INC,1,0'),
       ]),
     );
     expect(matchSponsor(one, 'Acme Robotics')).toMatchObject({
       how: 'prefix',
-      earlier: years(4, 40),
+      earlier: years(0, 40),
+    });
+  });
+
+  it('gives no employer another’s count: a year with both names shows they are two', () => {
+    const one = indexSponsors(
+      withEarlierYears(
+        year(
+          2026,
+          'ACME ROBOTICS SYSTEMS INC,5,0',
+          'THE ALLIANCE GROUP LLC,5,0',
+          'ALLIANCE GROUP INC,500,0',
+        ),
+        [
+          year(2025, 'ACME ROBOTICS INC,40,0', 'ALLIANCE GROUP INC,480,0'),
+          year(2024, 'ACME ROBOTICS SYSTEMS INC,4,0', 'ACME ROBOTICS INC,30,0'),
+        ],
+      ),
+    );
+    expect(matchSponsor(one, 'Acme Robotics')?.earlier).toEqual(years(4, 0));
+    // The spelling as said, whatever another has.
+    expect(matchSponsor(one, 'The Alliance Group')).toMatchObject({
+      record: { name: 'THE ALLIANCE GROUP LLC', approvals: 5 },
+      earlier: years(0, 0),
     });
   });
 
