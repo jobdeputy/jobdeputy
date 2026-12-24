@@ -127,16 +127,20 @@ function bare(word: string): string {
 
 /** The words before any spelling is applied: what a pack's spelling is looked up by. */
 export function writtenWords(text: string): string[] {
-  return text
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9+#.\s]/g, ' ')
-    .split(/\s+/)
-    .map(bare)
-    .filter(Boolean);
+  return (
+    text
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/['’`]/g, '')
+      .replace(/&/g, ' and ')
+      // #1008: "Sr.Staff Software Engineer".
+      .replace(/\b(sr|jr)\.(?=[a-z])/g, '$1 ')
+      .replace(/[^a-z0-9+#.\s]/g, ' ')
+      .split(/\s+/)
+      .map(bare)
+      .filter(Boolean)
+  );
 }
 
 /**
