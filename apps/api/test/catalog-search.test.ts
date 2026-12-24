@@ -1544,6 +1544,32 @@ describe('the catalog search (#608)', () => {
       expect(await found(query), query).toEqual([]);
   });
 
+  it('reads iOS with its languages as iOS jobs (#1113)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior iOS Engineer' }),
+          line('2', { title: 'Mobile Developer (iOS)' }),
+          line('3', { title: 'Android Developer' }),
+          line('4', { title: 'Software Engineer' }),
+          line('5', { title: 'SWIFT Payments Analyst' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of [
+      'iOS developer Swift',
+      'swift ios engineer',
+      'iOS Swift jobs',
+      'iOS developer Objective-C',
+      'objective c developer',
+    ])
+      expect((await found(query)).sort(), query).toEqual(['1', '2']);
+    expect(await found('senior iOS developer Swift')).toEqual(['1']);
+    expect(await found('swift payments')).toEqual(['5']);
+    expect(await found('iOS Swift designer')).toEqual([]);
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({
