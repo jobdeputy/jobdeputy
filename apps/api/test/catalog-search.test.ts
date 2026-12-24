@@ -1530,6 +1530,9 @@ describe('the catalog search (#608)', () => {
       'help desk agent',
       'IT support help desk',
       'IT support desk',
+      'IT support desk technician',
+      'IT support help desk analyst',
+      'help desk IT support',
     ])
       expect((await found(query)).sort(), query).toEqual(['1', '2']);
     expect(await found('senior help desk support specialist')).toEqual(['2']);
