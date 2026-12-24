@@ -147,10 +147,7 @@ function oneJob(part: string): OneJob | undefined {
   return { short, field, who, isSupport: support !== null, isSenior: senior !== undefined };
 }
 const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
-  [
-    /^(?:data|business|product|systems?|security|cyber ?security|research)$/i,
-    /^(?:analyst|scientist)$/i,
-  ],
+  [/^(?:data|business|product|systems?|security|cyber ?security|research)$/i, /^analyst$/i],
   [/^(?:web|mobile|ios|android|java|javascript|python|react|golang)$/i, /^dev(?:eloper)?$/i],
   [/^(?:network|systems?|security|database)$/i, /^administrator$/i],
   [/^(?:product|project|program)$/i, /^manager$/i],
@@ -183,10 +180,11 @@ function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string
   if (last?.short || IS_ENGINEERS.test(field)) return 'engineer';
   const mayBe = MAY_BE_ENGINEERS.test(field);
   // "Data or software engineer or help desk". "Data or product manager or QA" stays as typed.
-  if (next) return mayBe && /^engineer$/i.test(next) ? 'engineer' : undefined;
+  if (mayBe && /^engineer$/i.test(next ?? '')) return 'engineer';
   // "Network or IT support technician", "data or IT support technician".
   if (isTechnicians)
     return mayBe && !/^(?:network|hardware|systems?)$/i.test(field) ? 'engineer' : last?.who;
+  if (next) return undefined;
   // "Security or DevOps". Not "UX or QA".
   return mayBe && last && !last.isSupport && IS_ENGINEERS.test(last.field) ? 'engineer' : undefined;
 }
@@ -204,9 +202,9 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   if (parts.length < 2 || parts.length > 5) return undefined;
   const jobs = parts.filter((part) => part !== undefined);
   if (jobs.length < parts.length) return undefined;
-  // "AI / ML" is one field, whoever works in it.
-  if (!/ or /i.test(line) && !jobs.some(({ who, short, isSupport }) => who || short || isSupport))
-    return undefined;
+  // "AI / ML" is one field, whoever works in it, and "product manager / platform" one job.
+  const last = jobs.at(-1);
+  if (!/ or /i.test(line) && !(last?.who || last?.short || last?.isSupport)) return undefined;
   const titles = jobs.flatMap((job, at) => {
     if (job.short) return [job.short];
     const who = job.who ?? whoDoes(job, jobs.slice(at + 1))?.replace(/^dev$/i, 'developer');

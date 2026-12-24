@@ -247,6 +247,14 @@ describe('readWish (#890)', () => {
       ['technical support engineer', 'help desk technician'],
     ],
     ['QA, data analyst or SRE', ['QA engineer', 'data analyst', 'SRE']],
+    [
+      'support, data analyst or help desk technician',
+      ['support technician', 'data analyst', 'help desk technician'],
+    ],
+    [
+      'data, product manager or help desk technician',
+      ['data engineer', 'product manager', 'help desk technician'],
+    ],
     ['QA or DevOps', ['QA engineer', 'DevOps engineer']],
     ['data analyst or QA', ['data analyst', 'QA engineer']],
     [
@@ -611,6 +619,9 @@ describe('readWish (#890)', () => {
     'data or help desk',
     'UX or QA',
     'AI / ML',
+    'product manager / platform',
+    'solutions architect / cloud',
+    'security or data scientist or DevOps',
     'Cloud / Infrastructure',
     'data or product manager or QA',
     'product or QA',
