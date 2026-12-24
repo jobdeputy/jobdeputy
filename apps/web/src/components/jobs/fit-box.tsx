@@ -1,8 +1,9 @@
 import { type ReactNode, useId } from 'react';
+import { FitSummary, SkillsNamed } from '@/components/jobs/fit-lines.tsx';
 import { Folded } from '@/components/jobs/folded.tsx';
 import { RaiseScore, SkillsSaid, useSkillGaps } from '@/components/jobs/skill-questions.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { fitOf, type JobSummary } from '@/lib/api/jobs.ts';
+import { fitOf, type Job, type JobSummary } from '@/lib/api/jobs.ts';
 
 const text = copy.jobsPage.preview;
 const tailorText = copy.matchesPage.tailor;
@@ -11,10 +12,21 @@ const tailorText = copy.matchesPage.tailor;
  * #847, #854: the pane's one headline, how well the job fits, with its number; Why? beside it
  * holds what the number means (or why it was lowered, #170), the AI's reasons, and the skills to
  * check that can raise it. How much of the job the résumé covers (`match`) is a detail under it.
+ * #1023: once the job itself is read (`full`), a line above Why? says what the posting names next to
+ * what the person saved, and Why? holds the skills by name.
  */
-export function FitBox({ job, match }: { job: JobSummary; match?: ReactNode }) {
+export function FitBox({
+  job,
+  full,
+  match,
+}: {
+  job: JobSummary;
+  full?: Job | undefined;
+  match?: ReactNode;
+}) {
   const why = useId();
-  const gaps = useSkillGaps(job);
+  const gaps = useSkillGaps(job, full);
+  const lines = full?.fitLines;
   const { relevance } = job;
   return (
     <section
@@ -34,6 +46,7 @@ export function FitBox({ job, match }: { job: JobSummary; match?: ReactNode }) {
           </p>
         )}
       </div>
+      <FitSummary lines={lines} />
       <Folded
         plain
         title={<span className="font-[650] text-green-ink">{text.why}</span>}
@@ -79,6 +92,7 @@ export function FitBox({ job, match }: { job: JobSummary; match?: ReactNode }) {
             </p>
           )}
         </section>
+        <SkillsNamed skills={lines?.skills} />
         <RaiseScore gaps={gaps} />
       </Folded>
       <SkillsSaid gaps={gaps} />

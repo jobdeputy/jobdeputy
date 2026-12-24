@@ -91,6 +91,41 @@ test('a job with no facts shows no empty place for them (#1020)', async ({ page 
   await expect(sheet.getByRole('heading', { name: 'Skills in the posting' })).toHaveCount(0);
 });
 
+test('before a résumé, the pane says why a job fits, and an answer changes the count (#1023)', async ({
+  page,
+}) => {
+  await open(page, 'matches-job-facts');
+  const fit = pane(page).getByRole('region', { name: /^Fit: / });
+  const count = (have: number) =>
+    fit.getByText(new RegExp(`^You have ${have} of the 6 skills it names\\.`));
+  await expect(count(4)).toBeVisible();
+  const why = fit.locator('details');
+  await expect(why).not.toHaveAttribute('open');
+  // Opened and answered from the keyboard.
+  await why.locator('> summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(fit.getByRole('list', { name: 'Not in your profile yet:' })).toBeVisible();
+  await expect(
+    fit.getByRole('list', { name: 'Not in your profile yet:' }).getByRole('listitem'),
+  ).toHaveText(['Docker', 'Terraform']);
+  await expect(fit.getByText('This job names Docker. Do you have it?')).toBeVisible();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect
+      .poll(() => pane(page).evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(0);
+  }
+  await fit.getByRole('button', { name: 'I have this: Docker' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(count(5)).toBeVisible();
+  await expect(fit.getByText('This job names Terraform. Do you have it?')).toBeFocused();
+  await press(fit.getByRole('button', { name: 'Not for me: Terraform' }));
+  await expect(fit.getByRole('list', { name: 'Not for you:' })).toHaveText('Terraform');
+  await expect(count(5)).toBeVisible();
+  // Never in the way: the one main button is the same.
+  await expect(pane(page).locator('.bg-primary')).toHaveText(['Get my application ready']);
+});
+
 test('the pane opened from an application goes back to Applications', async ({ page }) => {
   await open(page, 'applications-job');
   await expect(page).toHaveURL(/\/applications\/[^/]+$/);

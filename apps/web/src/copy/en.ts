@@ -2162,6 +2162,15 @@ export const en = {
         working: 'Tailoring…',
         drafted: '{name} drafted one',
       },
+      /** #1023: the same question before there is a résumé for the job, from the skills it names. */
+      before: {
+        title: 'Skills to check',
+        line: 'Say which ones you have, and your tailored résumé can use them.',
+        question: 'This job names {skill}. Do you have it?',
+        questionsDone: 'That’s every skill to check for this job.',
+        added: '{skill} was added to your profile.',
+        skipSaid: '{skill} is marked as not for you.',
+      },
       gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
       /** Only keywords the résumé already backs: nothing to add, a re-tailor may fit them in. */
       gapsLineProven: 'Your résumé backs these. Re-tailoring may fit them in.',
@@ -2911,6 +2920,24 @@ export const en = {
       why: 'Why?',
       whyTitle: 'Why it fits',
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
+      /**
+       * #1023: what the posting says next to what the person saved, before any résumé. The posting's
+       * list can't tell a must-have from a nice-to-have, so "names", never "required"; and the
+       * résumé may show a skill the profile lacks, so never "missing". The level is one they asked
+       * for, not the one they are.
+       */
+      lines: {
+        some: 'You have {have} of the {of} skills it names.',
+        all: 'You have all {of} skills it names.',
+        none: 'None of the {of} skills it names are in your profile yet.',
+        levelAsked: '{level}: a level you asked for.',
+        levelOther: '{level}: you asked for {asked}.',
+        skillsTitle: 'Skills this job names',
+        have: 'In your profile:',
+        notInProfile: 'Not in your profile yet:',
+        learning: 'Learning:',
+        notForMe: 'Not for you:',
+      },
       /** The AI scored it, and gave no reasons. */
       whyNoReasons: 'The AI scored it without giving its reasons.',
       /**
