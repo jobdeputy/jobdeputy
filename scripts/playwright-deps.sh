@@ -5,7 +5,7 @@
 #
 # A mirror that stalled mid-download used to hang apt until the job's time ran out (four
 # browser shards on 2026-12-03). apt now gives up on a stalled connection after 30 s and tries
-# again itself; should a whole try still stall, it is stopped after 8 minutes and the lingering
+# again itself; should a whole try still stall, it is stopped (`limit`) and the lingering
 # apt (sudo runs it outside timeout's reach) killed, so the next try gets the dpkg lock.
 #
 # #622: with JD_DEBS_DIR set (a folder the workflow keeps in the Actions cache), the packages
@@ -44,12 +44,62 @@ for other in "$sources"/*.list "$sources"/*.sources; do
   sudo mv "$other" "$other.disabled" &&
     echo "Left out ${other##*/}: not Ubuntu's, and the browsers need nothing from it"
 done
+# Mirrors for the later tries, never the one the runner started with (a hosted runner's list
+# starts with Azure's: going back to it for the last try would be the same slow mirror again).
+first=""
+[ -f "$mirrors" ] && first=$(awk 'NR == 1 { print $1 }' "$mirrors")
+others=()
+for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com/ubuntu; do
+  host=${mirror#https://}
+  case "$first" in *"//${host%%/*}/"*) ;; *) others+=("$mirror") ;; esac
+done
+echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' |
+  sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
+switched=0
+switch_mirror() {
+  # The runner's own Region mirror (us-east-1.ec2.archive.ubuntu.com) stalled on every try on
+  # 2026-12-08, so each later try uses another mirror: Azure's, then the main archive (the last
+  # try has none left to switch to). HTTPS, as the runner's own source. Only Ubuntu archive URIs
+  # change (each URI in a deb822 `URIs:` line, or a sources.list line); other repositories stay.
+  # The runner is thrown away after the job, so the switch is not undone.
+  # #622: a runner whose sources name a list of mirrors (mirror+file:/etc/apt/apt-mirrors.txt)
+  # has no such URI to change, and the switch did nothing there (seen 2026-12-21: every try
+  # went back to the same slow mirror). The list itself is rewritten to the one mirror.
+  # No other mirror left: stay on this one.
+  local mirror=${others[$switched]:-}
+  [ -n "$mirror" ] || return 0
+  switched=$((switched + 1))
+  echo "Switching the Ubuntu mirror to $mirror"
+  for list in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+    [ -f "$list" ] || continue
+    sudo sed -i -E "s#https?://[^[:space:]]*archive\.ubuntu\.com/ubuntu/?([[:space:]]|\$)#$mirror\1#g" "$list" ||
+      echo "::warning::Could not rewrite $list"
+  done
+  if [ -f "$mirrors" ]; then
+    printf '%s/\tpriority:1\n' "$mirror" | sudo tee "$mirrors" >/dev/null ||
+      echo "::warning::Could not rewrite $mirrors"
+  fi
+  if grep -rqs "$mirror" /etc/apt/sources.list /etc/apt/sources.list.d/ "$mirrors"; then
+    echo "Ubuntu sources now use $mirror"
+  else
+    echo "::warning::No Ubuntu source uses $mirror; the next try may hit the same mirror"
+  fi
+  sudo timeout 120 apt-get update -q ||
+    echo "::warning::apt-get update failed or stalled on $mirror; trying the install anyway"
+}
+# How long the first try may take. Kept packages are not downloaded again: the step then took 40 s
+# at the median and 126 s at most (97 installs, 2026-12-24).
+limit=480
 restored=""
 if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   restored=$(kept_set)
   # The signed list of today, to check the kept files against.
-  sudo timeout 120 apt-get update -q >/dev/null 2>&1 ||
+  # #1097: a mirror that stalls here stalls the install too, so the next one is taken at once
+  # (on 2026-12-24 the first try spent 8 more minutes on it, and the tests ran out of time).
+  if ! sudo timeout 120 apt-get update -q >/dev/null 2>&1; then
     echo "::warning::apt-get update failed or stalled; kept packages are checked against the list the runner has"
+    switch_mirror
+  fi
   put=0
   dropped=0
   for file in "$debs"/*.deb; do
@@ -68,6 +118,8 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
     fi
   done
   echo "Put $put kept packages where apt looks before it downloads; dropped $dropped that Ubuntu's signed list does not vouch for (apt downloads those)."
+  # `install` downloads the browsers as well: that keeps the longer time.
+  if [ "$1" = install-deps ] && [ "$put" -gt "$dropped" ]; then limit=180; fi
 fi
 # After every run of this script: keep exactly the packages apt has now, for the next run, and
 # say so to the workflow when the set changed (it then saves the folder).
@@ -81,20 +133,9 @@ keep_debs() {
   if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now" >>"$GITHUB_ENV"; fi
 }
 trap keep_debs EXIT
-# Mirrors for the later tries, never the one the runner started with (a hosted runner's list
-# starts with Azure's: going back to it for the last try would be the same slow mirror again).
-first=""
-[ -f "$mirrors" ] && first=$(awk 'NR == 1 { print $1 }' "$mirrors")
-others=()
-for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com/ubuntu; do
-  host=${mirror#https://}
-  case "$first" in *"//${host%%/*}/"*) ;; *) others+=("$mirror") ;; esac
-done
-echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' |
-  sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
 
 for try in 1 2 3; do
-  timeout --kill-after=30 480 pnpm --filter "$package" exec playwright "$@" && exit 0
+  timeout --kill-after=30 "$limit" pnpm --filter "$package" exec playwright "$@" && exit 0
   echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
   sudo pkill -KILL -x apt-get || true
   sudo pkill -KILL -x apt || true
@@ -104,34 +145,7 @@ for try in 1 2 3; do
     sleep 2
   done
   sudo dpkg --configure -a || true
-  # The runner's own Region mirror (us-east-1.ec2.archive.ubuntu.com) stalled on every try on
-  # 2026-12-08, so each later try uses another mirror: Azure's, then the main archive (the last
-  # try has none left to switch to). HTTPS, as the runner's own source. Only Ubuntu archive URIs
-  # change (each URI in a deb822 `URIs:` line, or a sources.list line); other repositories stay.
-  # The runner is thrown away after the job, so the switch is not undone.
-  # #622: a runner whose sources name a list of mirrors (mirror+file:/etc/apt/apt-mirrors.txt)
-  # has no such URI to change, and the switch did nothing there (seen 2026-12-21: every try
-  # went back to the same slow mirror). The list itself is rewritten to the one mirror.
-  [ "$try" -lt 3 ] || continue
-  # No other mirror left: the next try stays on this one.
-  mirror=${others[$((try - 1))]:-}
-  [ -n "$mirror" ] || continue
-  echo "Switching the Ubuntu mirror to $mirror"
-  for list in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-    [ -f "$list" ] || continue
-    sudo sed -i -E "s#https?://[^[:space:]]*archive\.ubuntu\.com/ubuntu/?([[:space:]]|\$)#$mirror\1#g" "$list" ||
-      echo "::warning::Could not rewrite $list"
-  done
-  if [ -f "$mirrors" ]; then
-    printf '%s/\tpriority:1\n' "$mirror" | sudo tee "$mirrors" >/dev/null ||
-      echo "::warning::Could not rewrite $mirrors"
-  fi
-  if grep -rqs "$mirror" /etc/apt/sources.list /etc/apt/sources.list.d/ "$mirrors"; then
-    echo "Ubuntu sources now use $mirror"
-  else
-    echo "::warning::No Ubuntu source uses $mirror; the next try may hit the same mirror"
-  fi
-  sudo timeout 120 apt-get update -q ||
-    echo "::warning::apt-get update failed or stalled on $mirror; trying the install anyway"
+  limit=480
+  [ "$try" -lt 3 ] && switch_mirror
 done
 exit 1

@@ -83,11 +83,17 @@ case "$1" in
   cp|mv) "$@" ;;
   tee) case "$2" in "$TEST_DIR"/*) cat > "$2" ;; *) cat > /dev/null ;; esac ;;
   fuser) exit 1 ;; # nobody holds dpkg's lock: no waiting for it
+  timeout) # apt-get update: the first $FAIL_UPDATES stall
+    updates=$(cat "$TEST_DIR/updates" 2>/dev/null || echo 0); updates=$((updates + 1)); echo "$updates" > "$TEST_DIR/updates"
+    [ "$updates" -gt "\${FAIL_UPDATES:-0}" ] ;;
   *) exit 0 ;;
 esac`,
   );
-  // timeout: runs the command (after its own options and the seconds).
-  standIn('timeout', `while [[ "$1" == --* ]]; do shift; done; shift; exec "$@"`);
+  // timeout: notes the seconds, and runs the command (after its own options).
+  standIn(
+    'timeout',
+    `while [[ "$1" == --* ]]; do shift; done; echo "limit $1" >> "$LOG"; shift; exec "$@"`,
+  );
   standIn('fuser', 'exit 1');
   standIn('sha256sum', 'shasum -a 256 "$@"');
   // dpkg-deb -W --showformat=… <file>: what the file says it is.
@@ -110,11 +116,14 @@ tries=$(cat "$TEST_DIR/tries" 2>/dev/null || echo 0); tries=$((tries + 1)); echo
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(env: Record<string, string> = {}): { status: number; out: string } {
+function run(
+  env: Record<string, string> = {},
+  how = ['install-deps'],
+): { status: number; out: string } {
   try {
     const out = execFileSync(
       'bash',
-      [SCRIPT, '@jobdeputy/web', 'install-deps', 'chromium', 'firefox', 'webkit'],
+      [SCRIPT, '@jobdeputy/web', ...how, 'chromium', 'firefox', 'webkit'],
       {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -328,6 +337,63 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
         out.indexOf(`Switching the Ubuntu mirror to ${AZURE}`),
       );
       expect(list()).toBe(`${MAIN}/\tpriority:1\n`);
+    });
+  });
+
+  // On 2026-12-24 the first update stalled, the first try then spent 8 minutes on the same
+  // mirror, and a part of main's browser tests ran out of time: the release was held (#1093).
+  describe('a mirror that stalls does not use up the tests’ time (#1097)', () => {
+    const MAIN = 'https://archive.ubuntu.com/ubuntu';
+    const limits = () => noted().match(/^limit \d+$/gm);
+    beforeEach(() =>
+      writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'),
+    );
+
+    it('is left at its first stall, before the install', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1' });
+      expect(status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+      // Its list is read before the kept packages are checked against it.
+      expect(out.indexOf(`Ubuntu sources now use ${MAIN}`)).toBeGreaterThan(-1);
+      expect(out.indexOf(`Ubuntu sources now use ${MAIN}`)).toBeLessThan(out.indexOf('Put 1 kept'));
+      expect(noted().match(/install sees/g)).toHaveLength(1);
+    });
+
+    it('is kept when it answers', () => {
+      kept('libav', '1.0');
+      expect(run({ JD_DEBS_DIR: debs }).out).not.toContain('Switching the Ubuntu mirror');
+    });
+
+    it('takes each other mirror once, whether an update or an install stalled', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '2' });
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+    });
+
+    it('has 3 minutes for the first try when the packages are here already, then 8', () => {
+      kept('libav', '1.0');
+      run({ JD_DEBS_DIR: debs, FAIL_TRIES: '1' });
+      expect(limits()).toEqual(['limit 180', 'limit 480']);
+    });
+
+    it('has 8 minutes when there is much to download: no packages kept, or the browsers too', () => {
+      run({ JD_DEBS_DIR: debs });
+      expect(limits()).toEqual(['limit 480']);
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs }, ['install', '--with-deps']);
+      expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('has 8 minutes when most kept packages are out of date', () => {
+      kept('libav', '1.0');
+      kept('libpng', '1.5', { signed: false });
+      run({ JD_DEBS_DIR: debs });
+      expect(limits()).toEqual(['limit 480']);
     });
   });
 });
