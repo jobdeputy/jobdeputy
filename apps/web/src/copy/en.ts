@@ -4036,7 +4036,7 @@ export const en = {
           '{count} points under {place} start with “{phrase}”. Different first words read better.',
         'bullet-long': '{where} is {words} words long. Up to {limit} is easier to read.',
         'bullet-weak-opening':
-          '{where} starts with “{phrase}”. Starting with what you did is clearer, such as “Built” or “Led”.',
+          '{where} starts with “{phrase}”. Starting with what you did yourself is clearer, such as “Built” or “Wrote”.',
         'first-person':
           '{where} uses a word such as “I” or “my”. A résumé is already about you, so you can leave it out.',
         cliche:

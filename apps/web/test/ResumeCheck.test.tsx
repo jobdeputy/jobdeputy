@@ -219,6 +219,8 @@ describe('a finding’s words (#1022)', () => {
     // Every slot filled, and nothing that judges the person.
     expect(words).not.toMatch(/[{}]|undefined|“”/);
     expect(words).not.toMatch(/\b(bad|weak|poor|wrong|score|grade)\b|%/i);
+    // Nor a word that would claim more than the résumé says ("helped with" is not "led").
+    expect(words).not.toMatch(/\b(led|managed|headed|spearheaded)\b/i);
   });
 
   it('has its other forms: one of a kind, a project’s link, no start date, a point in a job', () => {
