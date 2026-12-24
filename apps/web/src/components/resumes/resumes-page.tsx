@@ -614,36 +614,38 @@ function Row({
     <li
       data-document={document.documentId}
       data-state={document.status}
-      // On a narrow card the actions go under the name, across the row, so a long name keeps
-      // its width and two actions fit on a line.
-      className="grid min-w-0 grid-cols-[34px_minmax(0,1fr)] items-center gap-x-[13px] gap-y-2 rounded-[13px] border border-line bg-surface p-[13px] @md:grid-cols-[34px_minmax(0,1fr)_auto]"
+      // The name keeps a readable width (basis-60, its icon included): where the actions don't fit
+      // beside that, they go under it, across the row.
+      className="flex min-w-0 flex-wrap items-center gap-x-[13px] gap-y-2 rounded-[13px] border border-line bg-surface p-[13px]"
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'grid size-[34px] place-items-center rounded-[11px] bg-paper-deep text-ink-soft',
-          document.status === 'ready' && 'bg-green-soft text-green-ink',
-          unusable && 'text-danger-ink',
-        )}
-      >
-        {unusable ? <AlertIcon /> : <DocumentIcon />}
-      </span>
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-[0.9375rem] font-[650] wrap-anywhere">{document.title}</span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted-foreground">
-          {document.isDefault && (
-            <span className="inline-flex min-h-6 items-center rounded-full bg-green-wash px-[9px] text-xs font-[650] whitespace-nowrap text-green-ink">
-              {text.library.default}
-            </span>
+      <span className="grid min-w-0 grow basis-60 grid-cols-[34px_minmax(0,1fr)] items-center gap-x-[13px]">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'grid size-[34px] place-items-center rounded-[11px] bg-paper-deep text-ink-soft',
+            document.status === 'ready' && 'bg-green-soft text-green-ink',
+            unusable && 'text-danger-ink',
           )}
-          <span>{statusLine(document)}</span>
+        >
+          {unusable ? <AlertIcon /> : <DocumentIcon />}
         </span>
-        {unusable && document.error && (
-          <span className="text-[0.8125rem] text-danger-ink">{document.error}</span>
-        )}
-        {error && <span className="text-[0.8125rem] font-[650] text-danger-ink">{error}</span>}
+        <span className="grid min-w-0 gap-0.5">
+          <span className="text-[0.9375rem] font-[650] wrap-anywhere">{document.title}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted-foreground">
+            {document.isDefault && (
+              <span className="inline-flex min-h-6 items-center rounded-full bg-green-wash px-[9px] text-xs font-[650] whitespace-nowrap text-green-ink">
+                {text.library.default}
+              </span>
+            )}
+            <span>{statusLine(document)}</span>
+          </span>
+          {unusable && document.error && (
+            <span className="text-[0.8125rem] text-danger-ink">{document.error}</span>
+          )}
+          {error && <span className="text-[0.8125rem] font-[650] text-danger-ink">{error}</span>}
+        </span>
       </span>
-      <span className="col-span-full flex flex-wrap items-center gap-2 @md:col-span-1 @md:justify-end">
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
         {ready && !document.isDefault && (
           <Button
             variant="outline"

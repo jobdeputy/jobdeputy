@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
 import { resumeCheck, SCREENS, showScreen, toResumes } from './screens.ts';
 import { press } from './still.ts';
@@ -53,6 +53,36 @@ for (const name of ['resumes-check', 'resumes-check-clear', 'resumes-check-not-r
     await expectNoHorizontalScroll(page);
     await expectInside(page);
   });
+}
+
+// The four buttons of a résumé that isn't the default left its name a few letters wide on a tablet.
+// The widths are set here, not left to the iPad's project: a pull request runs only the
+// screenshots on that one (e2e/devices.ts).
+test('a résumé’s name keeps to one line beside or above its buttons', async ({ page }) => {
+  test.setTimeout(120_000);
+  const screen = SCREENS.find((each) => each.name === 'resumes-check-clear');
+  if (!screen) throw new Error('No screen resumes-check-clear');
+  await showScreen(page, screen);
+  const rows = page.getByRole('list', { name: 'Your résumés' }).getByRole('listitem');
+  for (const width of [768, 820, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ['Alex_Morgan_Resume', 'Tidy_Resume']) {
+      const row = rows.filter({ hasText: name });
+      // The name itself comes first; the buttons repeat it for a screen reader.
+      const title = row.getByText(name, { exact: true }).first();
+      await expect.poll(() => linesOf(title), `${name} at ${width}px`).toBeLessThan(1.5);
+      const kind = row.getByText('PDF ·');
+      await expect.poll(() => linesOf(kind), `${name}'s size at ${width}px`).toBeLessThan(1.5);
+    }
+    await expectNoHorizontalScroll(page);
+  }
+});
+
+/** How many lines tall an element is. */
+function linesOf(words: Locator) {
+  return words.evaluate(
+    (el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight),
+  );
 }
 
 /** Nothing in the check reaches past its card. */
