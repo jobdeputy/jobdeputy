@@ -7,6 +7,7 @@
     "./classify": "./src/classify/index.ts",
     "./facts": "./src/classify/packs/it-facts.ts",
     "./filter": "./src/job-filter.ts",
+    "./leave-out": "./src/leave-out.ts",
     "./pay-notes": "./src/classify/packs/pay-notes.ts",
     "./skill-keywords": "./src/skill-keywords.ts"
   },

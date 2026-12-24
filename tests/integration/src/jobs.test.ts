@@ -366,6 +366,19 @@ describe('jobs (deployed)', () => {
     ]);
     await applications(0);
 
+    // #1036: a company left out goes at the next read, with no search in between, and comes back.
+    const settings = await callApi(api, 'GET', 'me/preferences/search', token);
+    const leaveOut = (version: number, excludeCompanies: string[]) =>
+      callApi(api, 'PUT', 'me/preferences/search', token, { version, excludeCompanies });
+    const without = await leaveOut(settings.body.version, ['EXAMPLE TEST CO.']);
+    expect(without.status, JSON.stringify(without.body)).toBe(200);
+    const none = (await callApi(api, 'GET', 'me/matches', token)).body;
+    expect([none.jobs, none.leftOut]).toEqual([[], { excludeCompanies: 2 }]);
+    expect((await leaveOut(without.body.version, [])).status).toBe(200);
+    const back = (await callApi(api, 'GET', 'me/matches', token)).body;
+    expect(titlesOf(back)).toEqual(['Backend Engineer', 'Data Engineer']);
+    expect(back).not.toHaveProperty('leftOut');
+
     const audit = await callApi(api, 'GET', 'me/audit', token);
     expect(
       // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON responses.

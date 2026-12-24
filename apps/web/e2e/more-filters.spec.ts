@@ -88,6 +88,61 @@ test('set by keyboard, they are saved, shown again, and used and counted by Find
   await expect(page.getByText('Left out: 4 from companies you leave out.')).toBeVisible();
 });
 
+test('a company left out goes from Jobs for you at once, which says so, and comes back', async ({
+  page,
+}) => {
+  await show(page, 'matches');
+  const line = page.getByText(/^Left out by your filters:/);
+  const jobs = page
+    .getByRole('table', { name: 'Jobs for you' })
+    .getByRole('button', { name: 'Senior Backend Engineer' });
+  await expect(jobs).toBeVisible();
+  await expect(line).toHaveCount(0);
+
+  const openFilters = () => press(page.getByRole('button', { name: 'Edit More filters' }));
+  const save = async () => {
+    await press(form(page).getByRole('button', { name: 'Save' }));
+    await expect(form(page)).toHaveCount(0);
+  };
+  await openProfile(page);
+  await openProfileSection(page, 'search', { all: true });
+  await openFilters();
+  await company(page).fill('ACME, Inc.');
+  await press(form(page).getByRole('button', { name: 'Add company' }));
+  await save();
+
+  await openTab(page, 'Jobs for you');
+  await expect(line).toHaveText(
+    'Left out by your filters: 3 from companies you leave out. Change them',
+  );
+  await expect(jobs).toHaveCount(0);
+
+  // The line's own way to the filters: taken off, the jobs are back.
+  await press(line.getByRole('link', { name: 'Change them' }));
+  await expect(page).toHaveURL(/\/profile#search$/);
+  await openFilters();
+  await press(form(page).getByRole('button', { name: 'Remove ACME, Inc.' }));
+  await save();
+  await openTab(page, 'Jobs for you');
+  await expect(jobs).toBeVisible();
+  await expect(line).toHaveCount(0);
+});
+
+test('the line of jobs left out is accessible, and never wider than a phone', async ({ page }) => {
+  await show(page, 'matches-left-out');
+  const line = page.getByText(/^Left out by your filters:/);
+  await expect(line).toHaveText(/2 from companies you leave out, 1 posted earlier\. Change them$/);
+  await expectNoAccessibilityViolations(page);
+  await expectNoHorizontalScroll(page);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(line).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  }
+  await doubleText(page);
+  await expectNoHorizontalScroll(page);
+});
+
 for (const name of ['profile-more-filters', 'profile-more-filters-filled']) {
   test(`${name}: accessible, and never wider than the screen, at 200% too`, async ({ page }) => {
     await show(page, name);

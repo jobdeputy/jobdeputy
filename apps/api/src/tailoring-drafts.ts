@@ -43,7 +43,8 @@ import { type TailoringDeps, tailoringJobs, tailoringView } from './tailoring.js
  * `drafts` day count with its guard; the worker scores and renders it. It is saved for the
  * person to review: never a job's résumé on its own (`isAgentDraft`).
  */
-export interface ResumeDraftDeps extends Pick<TailoringDeps, 'shown' | 'companyJobsLimit'> {
+export interface ResumeDraftDeps
+  extends Pick<TailoringDeps, 'shown' | 'companyJobsLimit' | 'unlisted'> {
   documents: Pick<DocumentRepository, 'list'>;
   /** A résumé's structured copy (JSON), as `GET /me/documents/{id}/structured` reads it. */
   readJson: (key: string) => Promise<unknown>;

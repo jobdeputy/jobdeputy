@@ -2052,6 +2052,8 @@ export const en = {
         'Give your deputy a careers page in Find jobs. The best roles at each company land here.',
       /** The empty Jobs for you tab points to Find jobs. */
       toSearch: 'Go to Find jobs',
+      /** #1036: the person's own filters; {list}: "4 from companies you leave out". */
+      leftOut: 'Left out by your filters: {list}.',
       /** Past the API's most (500): the rest are not shown. */
       truncated: 'Showing your best {count} jobs.',
       columns: {
@@ -4364,7 +4366,7 @@ export const en = {
         payStated: 'Only jobs that state pay',
         payHint: 'Most postings state no pay, so this hides most jobs.',
         applies:
-          'These apply to your next searches. A job already in Jobs for you stays until a search reads it again.',
+          'Companies, posted date and stated pay change Jobs for you at once. Words apply to your next searches: a job already there stays until a search reads it again.',
       },
       levelNames: {
         intern: 'Intern',

@@ -40,7 +40,8 @@ import { type TailoringDeps, tailoringJobs } from './tailoring.js';
  * and the honesty rules our own runs are checked by (`checkTailored`), in words. Read-only:
  * nothing written, nothing counted beyond the call itself.
  */
-export interface TailoringPacketDeps extends Pick<TailoringDeps, 'shown' | 'companyJobsLimit'> {
+export interface TailoringPacketDeps
+  extends Pick<TailoringDeps, 'shown' | 'companyJobsLimit' | 'unlisted'> {
   documents: Pick<DocumentRepository, 'list'>;
   /** A résumé's structured copy (JSON), as `GET /me/documents/{id}/structured` reads it. */
   readJson: (key: string) => Promise<unknown>;

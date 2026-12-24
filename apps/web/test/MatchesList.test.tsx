@@ -6,7 +6,7 @@ import { MatchesList } from '../src/components/jobs/matches-list.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
-import { companyName, fitOf } from '../src/lib/api/jobs.ts';
+import { companyName, fitOf, matchesKey } from '../src/lib/api/jobs.ts';
 
 /**
  * A link pressed here never navigates: happy-dom would open the employer's real page (a request
@@ -584,6 +584,67 @@ describe('Matches’ table (#52 PR C)', () => {
     });
     await renderList(api);
     expect(screen.getByText('Showing your best 3 jobs.')).toBeTruthy();
+  });
+});
+
+describe('the person’s own filters (#1036)', () => {
+  const PLATFORM = 'Platform Engineer, Developer Experience';
+  const SEARCH = '/me/preferences/search';
+  const NOTHING = {
+    locations: [],
+    workplace: [],
+    employmentTypes: [],
+    seniority: [],
+    excludeKeywords: [],
+  };
+  const line = () => screen.queryByText(/^Left out by your filters:/);
+  /** Acme's three jobs and Globex's, with these filters saved. */
+  async function withFilters(filters: object) {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    await api.request('PUT', SEARCH, { version: 0, ...NOTHING, ...filters });
+    for (const name of ['acme', 'globex']) {
+      await api.request('POST', '/me/crawls', { url: `https://boards.greenhouse.io/${name}` });
+    }
+    renderMatches(api);
+    await screen.findByRole('table', { name: 'Jobs for you' });
+    return api;
+  }
+
+  it('says nothing while none leaves a job out', async () => {
+    await withFilters({ excludeCompanies: ['Initech'] });
+    await screen.findAllByRole('button', { name: PLATFORM });
+    expect(line()).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Change them' })).toBeNull();
+  });
+
+  it('leaves out a company however its name is written, says how many, and where to change it', async () => {
+    const api = await withFilters({ excludeCompanies: ['GLOBEX, Inc.'] });
+    expect(await screen.findAllByRole('button', { name: PLATFORM })).toHaveLength(1);
+    expect(line()?.textContent).toBe(
+      'Left out by your filters: 3 from companies you leave out. Change them',
+    );
+    expect(screen.getByRole('link', { name: 'Change them' }).getAttribute('href')).toBe(
+      '/profile#search',
+    );
+    // Taken off, they are all back at the next read.
+    await api.request('PUT', SEARCH, { version: 1, ...NOTHING });
+    void lastQueries?.invalidateQueries({ queryKey: matchesKey });
+    await waitFor(() => expect(line()).toBeNull());
+    expect(screen.getAllByRole('button', { name: PLATFORM })).toHaveLength(2);
+  });
+
+  it('counts each filter apart, and says so when they leave out every job', async () => {
+    await withFilters({ excludeCompanies: ['Globex'], postedWithin: 'three_days' });
+    // Globex's second job was posted earlier too: in neither count.
+    await waitFor(() =>
+      expect(line()?.textContent).toMatch(
+        /: 2 from companies you leave out, 1 posted earlier\. Change them$/,
+      ),
+    );
+    cleanup();
+    await withFilters({ excludeCompanies: ['Globex', 'Acme'] });
+    expect(await screen.findByText('No jobs yet')).toBeTruthy();
+    expect(line()?.textContent).toMatch(/: 6 from companies you leave out\./);
   });
 });
 

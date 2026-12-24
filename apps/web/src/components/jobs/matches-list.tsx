@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { ChangeThem, SEARCH_SETTINGS } from '@/components/jobs/change-them.tsx';
 import {
   coolingUntil,
   momentHere,
@@ -27,6 +28,7 @@ import {
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
 import { MatchPane } from '@/components/jobs/match-pane.tsx';
+import { leftOutText } from '@/components/jobs/saved-filters.ts';
 import { shownSponsorship, sponsorShort, useSponsorNeeds } from '@/components/jobs/sponsor-text.ts';
 import { jobAt, jobPath, MATCHES_TAB, SEARCH_TAB } from '@/components/jobs/tabs.ts';
 import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
@@ -47,6 +49,7 @@ import {
   stageGone,
   useMatches,
 } from '@/lib/api/jobs.ts';
+import type { LeftOut } from '@/lib/api/open-jobs.ts';
 import { companiesTailoring } from '@/lib/api/tailorings.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -377,6 +380,7 @@ export function MatchesList({
           >
             {(shown) => (
               <div className="grid gap-3">
+                <LeftOutLine leftOut={shown.leftOut} />
                 <JobsTable
                   label={text.title}
                   columns={columns}
@@ -433,6 +437,21 @@ export function MatchesList({
         </JobSheet>
       </div>
     </section>
+  );
+}
+
+/**
+ * #1036: how many jobs the person's own filters leave out of the list, and where they are changed;
+ * nothing when none are.
+ */
+function LeftOutLine({ leftOut }: { leftOut: LeftOut | undefined }) {
+  const words = leftOutText(leftOut, text.leftOut);
+  if (!words) return null;
+  return (
+    <p className="m-0 text-sm text-muted-foreground">
+      {words}
+      <ChangeThem at={SEARCH_SETTINGS} />
+    </p>
   );
 }
 

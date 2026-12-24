@@ -92,6 +92,7 @@ function deps(over: Partial<TailoringPacketDeps> = {}) {
       })),
     } as unknown as TailoringPacketDeps['shown'],
     companyJobsLimit: vi.fn(async () => 3),
+    unlisted: vi.fn(async () => () => []),
     jobs: {
       getSummaries: vi.fn(
         async (userId: string, ids: string[]) =>

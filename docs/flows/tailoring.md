@@ -69,7 +69,7 @@ sequenceDiagram
   Note over A: aiSource none → 422 model_needed; a key missing or invalid → 422 ai-key-not-usable
   A->>DB: uploaded documents (Query)
   Note over A: no ready default with text → 422 no_resume
-  A->>DB: usage COMPANY#companyKey (shown jobs), jobs (BatchGet)
+  A->>DB: usage COMPANY#companyKey (shown jobs), preferences SEARCH (#1036: what the person leaves out now), jobs (BatchGet)
   Note over A: ranked, open and shown, top 3 (or the user's jobs per company); none → 422 no_jobs
   A->>DB: TransactWrite: version queued + audit + MONTH# tailoringRunIds (platform, < 10) or tailoringOwnRunIds (own key, < 300) + TAILOR# lock
   alt month full

@@ -105,14 +105,18 @@ export function savedFiltersText(saved: SavedFilters | undefined): string | unde
 
 /**
  * #1036: how many jobs each filter alone left out, in words ("4 from companies you leave out, 12
- * with no stated pay"); undefined when none left out any.
+ * with no stated pay"); undefined when none left out any. `line` is the sentence around them: Find
+ * jobs' own, or Jobs for you's.
  */
-export function leftOutText(leftOut: LeftOut | undefined): string | undefined {
+export function leftOutText(
+  leftOut: LeftOut | undefined,
+  line: string = left.line,
+): string | undefined {
   const parts = LEFT_OUT.flatMap((filter) => {
     const count = leftOut?.[filter] ?? 0;
     return count > 0 ? [plural(left[filter], count)] : [];
   });
-  return parts.length > 0 ? fill(left.line, { list: parts.join(', ') }) : undefined;
+  return parts.length > 0 ? fill(line, { list: parts.join(', ') }) : undefined;
 }
 
 /**

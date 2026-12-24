@@ -15,10 +15,11 @@ sequenceDiagram
   participant J as jobs
   Web->>API: GET /me/matches
   API->>U: Query every COMPANY# item (shown jobs and their rank)<br/>and every APPLIED# item (applications per company), at the same time
+  Note over API: #1036: and, with them, preferences SEARCH (the leave-out settings)
   API->>J: BatchGetItem the shown jobs (summary fields), 100 a batch, 4 at a time
-  Note over API: per company: open, not hidden, at most the user's jobs per company<br/>(an applied job keeps its place while open: no refill)<br/>then only stage new, seen in the last 30 days
+  Note over API: per company: open, not hidden, not left out by the settings now, at most the user's jobs per company<br/>(an applied job keeps its place while open: no refill)<br/>then only stage new, seen in the last 30 days
   Note over API: PR E: a company with 3 applications in 30 days marks its jobs<br/>coolingDownUntil (when its oldest counted application is 30 days old)<br/>#539: and coolingDownReason, held (only another job's packet out) or limit
-  API-->>Web: jobs best first (at most 500), truncated, cooldown {limit, days}
+  API-->>Web: jobs best first (at most 500), truncated, leftOut, cooldown {limit, days}
   Note over Web: sorts any column in the browser: every row is there
 ```
 

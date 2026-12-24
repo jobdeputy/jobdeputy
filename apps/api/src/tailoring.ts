@@ -14,6 +14,7 @@ import {
   isUnusedDraft,
   JobRepository,
   type JobScoreRecord,
+  PreferencesRepository,
   ssmCrawlLimits,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -65,6 +66,7 @@ import { attachment } from './documents.js';
 import { draftUseRoute } from './draft-use.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { defaultResume, draftUsable, runLimitProblem, sourceFor } from './generation.js';
+import { type Unlisted, unlistedNow } from './listed-jobs.js';
 
 // #51 (decision 0015): tailored résumés, one version per Tailor click.
 //   POST /me/tailorings                  ask for a version for a company's shown jobs (202)
@@ -94,6 +96,8 @@ export interface TailoringDeps {
   /** The jobs the user sees per company now (company-jobs-limit.ts). */
   companyJobsLimit: (userId: string) => Promise<number>;
   jobs: Pick<JobRepository, 'getSummaries'>;
+  /** #1036: which of their jobs the person's settings leave out now (listed-jobs.ts). */
+  unlisted: (userId: string) => Promise<Unlisted>;
   keys: Pick<AiKeyRepository, 'status' | 'getSettings'>;
   /** A stored file's text (a version's résumé JSON). */
   readFile: (key: string) => Promise<string>;
@@ -232,17 +236,18 @@ export function waitingForReview(versions: GeneratedDocument[], now: Date): Gene
 
 /**
  * The jobs a version is made for: the company's shown jobs, best first, still open and shown
- * (those the user sees), at most TAILORING_JOBS and never more than their own jobs per company.
+ * (those the user sees: #1036, none their settings leave out now, as in Matches), at most TAILORING_JOBS and never more than their own jobs per company.
  * #273: also get_tailoring_packet's, so an assistant writes for the jobs a Tailor click would.
  */
 export async function tailoringJobs(
   userId: string,
   companyKey: string,
-  deps: Pick<TailoringDeps, 'shown' | 'companyJobsLimit' | 'jobs'>,
+  deps: Pick<TailoringDeps, 'shown' | 'companyJobsLimit' | 'jobs' | 'unlisted'>,
 ) {
-  const [{ shown }, perCompany] = await Promise.all([
+  const [{ shown }, perCompany, leftOutBy] = await Promise.all([
     deps.shown.get(userId, companyKey),
     deps.companyJobsLimit(userId),
+    deps.unlisted(userId),
   ]);
   const ranks = rankShown(shown);
   const ids = ranks.map((r) => r.jobId);
@@ -255,7 +260,7 @@ export async function tailoringJobs(
       })
       .sort((a, b) => compareRank(a.rank, b.rank))
       .map(({ job }) => job)
-      .filter((j) => j.closedAt === undefined && !isHidden(j))
+      .filter((j) => j.closedAt === undefined && !isHidden(j) && leftOutBy(j).length === 0)
       // #385: a brought employer's jobs are not held to the jobs-per-company limit.
       .slice(0, Math.min(TAILORING_JOBS, companyLimitFor(companyKey, perCompany)))
   );
@@ -585,6 +590,10 @@ export function defaultDeps(): TailoringDeps {
       settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
     }),
     jobs: new JobRepository(client, JOBS_TABLE_NAME),
+    unlisted: unlistedNow({
+      preferences: new PreferencesRepository(client, PREFERENCES_TABLE_NAME),
+      now: () => new Date(),
+    }),
     keys: new AiKeyRepository(client, {
       aiKeys: AI_KEYS_TABLE_NAME,
       usage: USAGE_TABLE_NAME,

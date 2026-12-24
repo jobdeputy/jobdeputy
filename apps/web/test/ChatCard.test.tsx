@@ -1,8 +1,9 @@
 import type { ChatChange } from '@jobdeputy/shared/chat';
+import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiClient, ApiError } from '../src/lib/api/client.ts';
-import type { JobSummary, Matches } from '../src/lib/api/jobs.ts';
+import { type JobSummary, type Matches, matchesKey } from '../src/lib/api/jobs.ts';
 import { ask, KEPT, openChat, panel, wide, withKey } from './open-chat.tsx';
 
 /** #857 (0036, Decision 4): a change the chat suggests: nothing is changed without the person's click. */
@@ -117,6 +118,14 @@ const EXPECTED: Record<
   },
 };
 const KINDS = Object.keys(EXPECTED) as Kind[];
+
+it('Jobs for you is read again once search settings change (#1036: they leave jobs out)', async () => {
+  const { card, press } = await suggest('search');
+  const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+  press('Make this change');
+  await within(card).findByRole('link');
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: matchesKey });
+});
 
 describe.each(KINDS)('a card for %s', (kind) => {
   it('says what would change, and changes nothing by itself', async () => {

@@ -1,3 +1,4 @@
+import { type LeftOut, onlyFilter } from '@jobdeputy/catalog/leave-out';
 import {
   AccountRepository,
   ApplicantRepository,
@@ -82,6 +83,7 @@ import { companyJobsLimit } from './company-jobs-limit.js';
 import { employerLinksPage, employerLinksQuery } from './employer-links.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { type FitReads, fitPerson, ownSkills } from './fit-lines.js';
+import { unlistedNow } from './listed-jobs.js';
 
 const logger = createLogger('api-jobs');
 
@@ -113,7 +115,10 @@ export interface JobsDeps {
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #554: where the person needs visa sponsorship (Matches puts known sponsors first there). */
   applicants: Pick<ApplicantRepository, 'get'>;
-  /** #1023: the person's side of one job's fit lines, read-only (their own app alone). */
+  /**
+   * #1023: the person's side of one job's fit lines, read-only (their own app alone). #1036: its
+   * `preferences` also give the settings that leave jobs out of a list.
+   */
   fitReads: FitReads;
   /** #551: the person's daily top 3 (`usage` `PICKS#`), read-only. */
   dailyPicks: Pick<DailyPicksRepository, 'latest'>;
@@ -525,7 +530,8 @@ export const COMPANY_PAGE_READS = 3;
  * as the crawl ranked them, at most the user's per-company limit now (a lower limit than the one a
  * company was last ranked under applies at once, not only from its next crawl). Read from the
  * companies' `COMPANY#` items (all of them, a few bytes each: the ranking is in memory), then the
- * page's job summaries in a batch. Jobs hidden or closed since are left out; a company left with
+ * page's job summaries in a batch. Jobs hidden or closed since are left out, and (#1036) those the
+ * person's settings leave out now, as in Matches; a company left with
  * none is skipped and the next one read in its place (at most `COMPANY_PAGE_READS` slices).
  *
  * The cursor is the last company's best job. A crawl that re-ranks companies between two pages
@@ -538,9 +544,10 @@ async function companiesPage(
   after: RankedJob | undefined,
   deps: JobsDeps,
 ) {
-  const [shown, perCompany] = await Promise.all([
+  const [shown, perCompany, leftOutBy] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
+    unlistedFor(userId, deps),
   ]);
   const ranked = shown
     .map((c) => {
@@ -567,7 +574,9 @@ async function companiesPage(
       const jobs = c.jobs
         .flatMap((rank) => {
           const job = found.get(rank.jobId);
-          return job && job.closedAt === undefined ? [{ rank: shownRank(rank, job), job }] : [];
+          return job && job.closedAt === undefined && leftOutBy(job).length === 0
+            ? [{ rank: shownRank(rank, job), job }]
+            : [];
         })
         .sort((a, b) => compareRank(a.rank, b.rank))
         .map(({ job }) => jobSummary(job))
@@ -654,19 +663,25 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
  * stage change counts applications only (an "I applied" while only a hold stands in the way is
  * recorded). #539: next to it, `coolingDownReason`: `limit` when the applications alone reach the
  * limit, `held` when only the other jobs' running holds bring them to it.
+ * #1036: the person's leave-out settings are read now and used before a company's places are cut, so
+ * a changed one counts at once (`unlisted` says which jobs are always listed). A job left out still
+ * has its place in the company's ranking until that is made again, so a company may show fewer than
+ * its limit. `leftOut` counts, for each filter, the listed jobs only it took away; the web app only,
+ * as it tells of the settings an assistant's grant may not cover.
  */
 async function matches(
   { userId, webScope: ownApp }: Pick<Caller, 'userId' | 'webScope'>,
   deps: JobsDeps,
   sponsor?: SponsorFilter,
 ) {
-  const [shown, perCompany, applied, limits, on, applicant] = await Promise.all([
+  const [shown, perCompany, applied, limits, on, applicant, leftOutBy] = await Promise.all([
     deps.companies.listShown(userId),
     companyJobsLimitFor(userId, deps),
     deps.applications.list(userId),
     deps.limits(),
     stageAdaptersOn(deps),
     ownApp ? deps.applicants.get(userId) : undefined,
+    unlistedFor(userId, deps),
   ]);
   const now = deps.now();
   const needs = new Set(
@@ -708,8 +723,16 @@ async function matches(
       coolingDownReason?: CoolingDownReason;
     };
   }[] = [];
+  // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the sponsor
+  // filter after the company's limit: a job it leaves out is not shown, and none past the limit
+  // comes in; an applied job keeps its place.
+  const isRow = (job: JobSummaryItem) =>
+    passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor) &&
+    job.status === 'new' &&
+    Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since);
+  const leftOut: LeftOut = {};
   for (const { ranked, cap } of companies) {
-    const places = ranked
+    const open = ranked
       .map((rank) => ({ rank, job: found.get(rank.jobId) }))
       // A job applied to keeps its place while its posting is open, even if a later crawl hid
       // it (no refill). Once closed, the crawl frees its place (T08c), as for any job.
@@ -721,16 +744,14 @@ async function matches(
       )
       .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
       .sort((a, b) => compareRank(a.rank, b.rank))
-      .slice(0, cap);
-    for (const { rank, job } of places) {
-      // #385: a brought job is never seen again by a crawl: its own, longer window. #399: the
-      // sponsor filter after the company's limit: a job it leaves out is not shown, and none past
-      // the limit comes in; an applied job keeps its place.
-      if (
-        passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor) &&
-        job.status === 'new' &&
-        Date.parse(job.lastSeenAt) >= (isBrought(job) ? broughtSince : since)
-      ) {
+      .map((p) => ({ ...p, by: leftOutBy(p.job) }));
+    // Only those that would be rows without the settings.
+    for (const { job, by } of open.slice(0, cap)) {
+      const filter = onlyFilter(by);
+      if (filter && isRow(job)) leftOut[filter] = (leftOut[filter] ?? 0) + 1;
+    }
+    for (const { rank, job } of open.filter((p) => p.by.length === 0).slice(0, cap)) {
+      if (isRow(job)) {
         const cools = cooling(job);
         const letter = job.materials?.coverLetterDocumentId;
         const view = {
@@ -751,6 +772,7 @@ async function matches(
     cooldown: { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays },
     // #498: a bridge link gated on an adapter (Workday's) shows while it is off.
     adaptersOn: on,
+    ...(ownApp && Object.keys(leftOut).length > 0 ? { leftOut } : {}),
   };
 }
 
@@ -792,6 +814,10 @@ type CompanyView = {
 
 /** The jobs shown per company for this user now (company-jobs-limit.ts). */
 const companyJobsLimitFor = (userId: string, deps: JobsDeps) => companyJobsLimit(deps)(userId);
+
+/** #1036: which of their jobs the person's settings leave out now (listed-jobs.ts). */
+const unlistedFor = (userId: string, { fitReads, now }: JobsDeps) =>
+  unlistedNow({ preferences: fitReads.preferences, now })(userId);
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 
