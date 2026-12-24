@@ -632,7 +632,8 @@ const TIER = (() => {
   const end =
     '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
-  const count = '(?!-\\d|/\\d\\d|[ -]?(?:weeks?|days?|nights?|times|hours?|hrs?|shifts?)\\b)';
+  const count =
+    '(?!-\\d|/\\d\\d|[ -]?(?:weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:to|or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
   const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]${count}|i{2,3})${end}){0,3}`;
@@ -641,13 +642,16 @@ const TIER = (() => {
 })();
 /** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
 const TIERED_WORK =
-  /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:senior |junior )?analysts?)\b/i;
+  /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations cent(?:er|re))\b/i;
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
   /^(?:(?:i['’]?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
+/** Where the work is done, as people say it. */
+const WORKPLACE =
+  /\b(?:(?:fully|100%) )?(?:remote|hybrid|on[ -]?site|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
 /** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
 const TWO_JOBS =
   /(?:^| )or |\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
@@ -686,8 +690,20 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
       : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
         ? job
         : undefined;
-  // "Remote desktop support" and "onsite support" are kinds of work: the wish goes last.
-  return left?.replace(/^(remote|hybrid|on-?site),? (.+)$/i, '$2 $1');
+  if (left === undefined) return undefined;
+  // "Remote desktop support" and "onsite support" are kinds of work: the wish then goes last.
+  const isKept = (one: string) => {
+    const [was, is] = [line, one].map((said) => readWish(said, home).call);
+    return was?.remote === is?.remote && was?.workplace === is?.workplace;
+  };
+  const [where = ''] = WORKPLACE.exec(left) ?? [];
+  const last = `${left.replace(WORKPLACE, ' ')} ${where.replace(',', '')}`
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  const kept = [left, last].find(isKept);
+  // "Seattle desktop support": its place, as `widened` reads it.
+  return kept && (widened(kept, home) ?? kept);
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
