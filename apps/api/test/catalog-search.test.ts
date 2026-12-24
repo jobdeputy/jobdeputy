@@ -1579,6 +1579,7 @@ describe('the catalog search (#608)', () => {
           line('3', { title: 'Perception Engineer, Autonomous Driving' }),
           line('4', { title: 'Engineer, Autonomous Systems' }),
           line('5', { title: 'JavaScript Developer' }),
+          line('6', { title: 'Product Manager, Autonomous Driving' }),
         ],
       }),
     );
@@ -1587,7 +1588,9 @@ describe('the catalog search (#608)', () => {
     for (const query of ['java microservices', 'Java microservices developer'])
       expect(await found(query), query).toEqual(['2']);
     // Not every autonomous system is a car.
-    for (const query of ['autonomous vehicles', 'self-driving cars', 'autonomous vehicle engineer'])
+    for (const query of ['autonomous vehicles', 'self-driving cars'])
+      expect((await found(query)).sort(), query).toEqual(['3', '6']);
+    for (const query of ['autonomous vehicle engineer', 'self-driving car engineers'])
       expect(await found(query), query).toEqual(['3']);
   });
 

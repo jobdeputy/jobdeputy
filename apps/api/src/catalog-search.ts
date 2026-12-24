@@ -523,8 +523,12 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^cc(?:na|np|ie)$/, ['network engineer']],
   [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
   [
-    /^(?:autonomous (?:vehicles?|cars?)|self driving(?: (?:cars?|vehicles?))?)(?: engineers?)?$/,
+    /^(?:autonomous (?:vehicles?|cars?)|self driving(?: (?:cars?|vehicles?))?)$/,
     ['autonomous driving'],
+  ],
+  [
+    /^(?:autonomous (?:vehicles?|cars?)|self driving(?: (?:cars?|vehicles?))?) engineers?$/,
+    ['autonomous driving engineer'],
   ],
   [/^cloud computing$/, ['cloud engineer']],
   // #1048
