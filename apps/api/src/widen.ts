@@ -20,21 +20,20 @@ const UNSAID_OF_INTERNSHIPS = new RegExp(
  */
 const INDUSTRY =
   '(?:(?:federal |us )?government|federal|public sector|health ?care|financ(?:e|ial)|banking|insurance|defen[cs]e|education|retail|pharma|energy|aerospace)';
-/** Nothing more of the job's own name: the end, a place, or a filter's word. */
-const JOB_ENDED =
-  '(?=\\s*(?:,|$)|\\s+(?:in|near|remote|hybrid|on-?site|(?:full|part)[- ]time|contract|(?:entry|mid|senior)[- ]level|junior|senior|visa|sponsor\\w*|with|over|paying)\\b)';
+const IT = '(?:information\\s+technology|it|tech|technology)';
+const PLAIN_FILTER = '(?:remote|hybrid|on-?site|(?:full|part)[- ]time|entry[- ]level)';
+/** Nothing more of the job's own name, as in "healthcare IT remote support". */
+const JOB_ENDED = `(?=(?:\\s+${PLAIN_FILTER}){0,3}(?:\\s*(?:,|$)|\\s+(?:in|near)\\b))`;
 const JOBS_WORD = '(?:jobs?|roles?|positions?|careers?)\\b';
 const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
   [
-    new RegExp(
-      `\\b(${INDUSTRY})\\s+(?:it|tech|technology)(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`,
-      'gi',
-    ),
+    new RegExp(`(?<![\\w-])(${INDUSTRY})\\s+${IT}(?:(?=\\s+${JOBS_WORD})|${JOB_ENDED})`, 'gi'),
     '$1',
   ],
+  // Not "health tech jobs in government", which asks for more.
   [
     new RegExp(
-      `\\b(?:it|tech|technology)\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
+      `(?<=^\\s*|(?<![\\w-])(?:${PLAIN_FILTER}|senior|junior)\\s+)${IT}\\s+(${JOBS_WORD})\\s+in\\s+(?:the\\s+)?(${INDUSTRY})(?:\\s+(?:sector|industry))?${JOB_ENDED}`,
       'gi',
     ),
     '$2 $1',
