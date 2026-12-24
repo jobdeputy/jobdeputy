@@ -443,6 +443,19 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^ml ?ops$/, ['mlops engineer']],
   // #1001
   [/^(?:it )?(?:help ?desk|service ?desk)$/, ['help desk technician']],
+  // #1010
+  [
+    /^(?:noc|network operations?(?: cent(?:er|re))?)$/,
+    ['network operations engineer', 'network operations technician', 'noc'],
+  ],
+  [
+    /^(?:noc|network operations?(?: cent(?:er|re))?) engineers?$/,
+    ['network operations engineer', 'noc engineer'],
+  ],
+  [
+    /^(?:noc|network operations?(?: cent(?:er|re))?) technicians?$/,
+    ['network operations technician', 'noc technician'],
+  ],
   [
     /^(?:cyber|cyber ?security|information security|infosec)$/,
     ['security engineer', 'security analyst'],
