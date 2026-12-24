@@ -7,8 +7,11 @@ import {
   regionNamed,
 } from '@jobdeputy/catalog/classify';
 import { PROGRAMS } from '@jobdeputy/catalog/filter';
+import type { JobLevel } from '@jobdeputy/shared';
 import { askedPay } from './asked-pay.js';
+import { askedSkills } from './asked-skills.js';
 import { CONTRACT } from './catalog-search.js';
+import { withoutLevelsOf } from './not-level.js';
 import type { SearchCall } from './saved-search.js';
 
 /**
@@ -81,9 +84,21 @@ const LISTED_LEVELS =
 const NEAR_ME = /,? ?\b(?:near|around|close to) (?:me|us)\b/i;
 /** Not "recent graduate", "urgent care" or "USA Today". */
 const HURRY_START =
-  /^(?:latest|newest|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
+  /^(?:latest|newest|(?:recently|newly|just) (?:posted|added|listed)|recent(?! grad)|(?:now|urgent|urgently) hiring)\b[ :-]*(?=\S+ \S)/i;
 export const HURRY_END =
   /,? (?:(?<!\busa )today|this week|(?:now|urgent|urgently) hiring|hiring (?:now|urgently))$/i;
+/**
+ * #1040: "new software engineer jobs", "new remote data analyst jobs in Austin": the newest come first
+ * anyway. Only before a job we know, and its "jobs": not "new grad", "New York" or "new business development".
+ */
+const NEW_JOBS =
+  /^new ((?:\S+ ){1,8}?)(?=(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies))\b)/i;
+const BESIDE_JOB =
+  /\b(?:remote|hybrid|on-?site|contract|(?:full|part)[- ]time|entry[- ]level|mid(?:dle)?(?:[- ]?level)?|(?<=\b(?:senior|staff|principal|lead|junior) )level|(?:senior|staff|principal|lead|junior)(?= or )|or) /gi;
+const withoutNew = (line: string): string =>
+  line.replace(NEW_JOBS, (said, job: string) =>
+    isFullJob(job.replace(BESIDE_JOB, '').trim()) ? job : said,
+  );
 /** #907: who does a job, after its fields: "data platform engineer"; or both in one short word. */
 const WHO =
   'engineer|developer|analyst|scientist|manager|designer|architect|administrator|technician|specialist|consultant|programmer|tester|researcher|(?<!\\b(?:business|product|research) )dev';
@@ -184,9 +199,107 @@ function eitherLevel(line: string): { rest: string; levels: TypedLevel[] } | und
   };
 }
 
+/** #1045: levels typed to be left out, and what goes with each: a principal is no less than senior. */
+const RULED_OUT_LEVELS: readonly (readonly [RegExp, readonly JobLevel[]])[] = [
+  [/\b(?:intern(?:ship)?s?)\b/i, ['intern']],
+  [/\b(?:junior|jr|entry)\b/i, ['intern', 'junior']],
+  [/\bmid(?:dle)?\b/i, ['mid']],
+  [/\b(?:senior|sr)\b/i, ['senior', 'lead', 'principal', 'manager', 'director', 'executive']],
+  [/\b(?:staff|lead)\b/i, ['lead', 'principal']],
+  [/\bprincipal\b/i, ['principal']],
+  [/\b(?:managers?|management)\b/i, ['manager', 'director', 'executive']],
+];
+const SAID_ITSELF: Partial<Record<JobLevel, RegExp>> = {
+  intern: /\bintern/i,
+  lead: /\b(?:staff|lead)\b/i,
+  principal: /\bprincipal\b/i,
+  manager: /\bmanage/i,
+};
+const NO_LEVEL = `(?:intern(?:ship)?s?|junior|jr\\.?|entry|mid(?:dle)?|senior|sr\\.?|staff|lead|principal|managers?|management)(?:[ -]level)?`;
+const NO_LEVELS = `(?:not|no|non|except|excluding)[ -](?:an? |any |for )?${NO_LEVEL}(?:(?:, ?${NO_LEVEL}){0,2},? (?:or|and|nor) (?:not |no )?${NO_LEVEL}|, ?(?:not|no) ${NO_LEVEL}| ?/ ?${NO_LEVEL}){0,3}`;
+/** At the end, or before a place or another filter: not "no lead generation". */
+const LEVELS_OUT = new RegExp(
+  `(?:,? (?:but )?|^)${NO_LEVELS}(?: (?:roles?|jobs?|positions?|ones))?(?=$|,| (?:in|near|remote|hybrid|on-?site|contract|(?:full|part)[- ]time)\\b)`,
+  'i',
+);
+const LEVELS_OUT_FIRST = new RegExp(`^${NO_LEVELS} (?=\\S)`, 'i');
+function levelsOut(
+  line: string,
+): { rest: string; levels: JobLevel[]; named: JobLevel[] } | undefined {
+  const first = LEVELS_OUT_FIRST.exec(line)?.[0];
+  const said =
+    first && ONE_JOB.test(line.slice(first.length).replace(AROUND_JOB, ''))
+      ? first
+      : LEVELS_OUT.exec(line)?.[0];
+  if (!said) return undefined;
+  const rest = spaced(line.replace(said, ' ')).replace(/^[ ,]+/, '');
+  const levels = RULED_OUT_LEVELS.flatMap(([word, out]) => (word.test(said) ? out : []));
+  const named = levels.filter((level) => SAID_ITSELF[level]?.test(said));
+  return { rest, levels: withoutLevelsOf([...new Set(levels)], named, rest), named };
+}
+
+/** Whether the words are one skill and no more. "Go" is one only before who writes it. */
+function isSkill(words: string): boolean {
+  // "With go": the joining word is the line's, not the skill's.
+  if (/^(?:with|in|using|and|of|for|on|or)\b|\b(?:with|in|using|and|of|for|on|or)$/i.test(words))
+    return false;
+  const asked = askedSkills(`${words} developer`);
+  return asked?.skills.length === 1 && asked.rest.trim().toLowerCase() === 'developer';
+}
+
+/**
+ * The names to search a skill by. These are read as skills only before "developer", so the name that
+ * is one anywhere is used; a title says "Spark" as well, which no spelling reads for "Apache Spark".
+ */
+const NAMES: Readonly<Record<string, readonly string[]>> = {
+  go: ['golang'],
+  node: ['nodejs'],
+  spark: ['spark', 'apache spark'],
+};
+const namesOf = (skill: string): readonly string[] => NAMES[skill.toLowerCase()] ?? [skill];
+
+/**
+ * #1044: the lines to choose from in "react or angular developer", "cloud engineer aws, azure or
+ * gcp": one for each skill, with the other words. Undefined unless all of them are skills we know:
+ * "Google or Amazon" is searched as typed.
+ */
+function eitherSkill(typed: string): { queries: string[]; isSenior: boolean } | undefined {
+  // Said once at the start, it is meant for each, as in `eitherJob`.
+  const line = isOfPeople(typed) ? typed : typed.replace(/^(?:senior|sr\.?) /i, '');
+  const [before = '', after = '', ...more] = line.split(/,? or /i);
+  if (!before || !after || more.length > 0) return undefined;
+  const right = after.split(' ');
+  // "Power BI", "Ruby on Rails": the longest first.
+  const lengths = [3, 2, 1];
+  const long = lengths.find((n) => n <= right.length && isSkill(right.slice(0, n).join(' ')));
+  if (!long) return undefined;
+  const skills = [right.slice(0, long).join(' ')];
+  // Only a comma makes a skill before it one more to choose: "python aws or gcp" asks for Python.
+  const parts = before.split(',').map((part) => part.split(/\s+/).filter(Boolean));
+  for (;;) {
+    const part = parts.at(-1) ?? [];
+    const n = lengths.find((n) => n <= part.length && isSkill(part.slice(-n).join(' ')));
+    if (!n) break;
+    skills.unshift(part.splice(-n).join(' '));
+    if (part.length > 0) break;
+    parts.pop();
+    // "Backend, java or python engineer": the first is one to choose as well, and no skill.
+    const isChoice = (parts.at(-1) ?? []).length > 0 && right.length > long;
+    if (isChoice && !lengths.some((n) => isSkill((parts.at(-1) ?? []).slice(-n).join(' '))))
+      return undefined;
+  }
+  if (skills.length < 2 || skills.length > 5) return undefined;
+  return {
+    queries: skills
+      .flatMap(namesOf)
+      .map((skill) => [...parts.flat(), skill, ...right.slice(long)].join(' ')),
+    isSenior: line !== typed,
+  };
+}
+
 /** #916: what is left of "remote jobs" or "jobs that offer visa sponsorship": no kind of work. */
 const NO_WORK = new Set(
-  'job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
+  'new newest latest recent recently newly posted added listed job jobs career careers role roles position positions opening openings vacancy vacancies work company companies employer employers any all that which who offer offers sponsor sponsors sponsoring and with a the in'.split(
     ' ',
   ),
 );
@@ -698,10 +811,13 @@ export function readWish(
   call: Pick<
     SearchCall,
     | 'query'
+    | 'queries'
     | 'titles'
     | 'country'
     | 'place'
     | 'level'
+    | 'notLevel'
+    | 'notLevelNamed'
     | 'remote'
     | 'workplace'
     | 'employmentType'
@@ -726,8 +842,11 @@ export function readWish(
     )
     .replace(/\b(?:usa?|united states)[- ]only\b/i, 'USA')
     .replace(HURRY_END, '')
-    .replace(HURRY_START, '')
-    .replace(/\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i, '$1');
+    .replace(HURRY_START, '');
+  rest = withoutNew(rest).replace(
+    /\b(senior|staff|principal|lead)[ -]level\b(?! (?:design|artist|build))/i,
+    '$1',
+  );
   const pay = readsPay ? askedPay(rest, home[0]) : undefined;
   if (pay) rest = spaced(pay.rest);
   const take = (words: RegExp, listed = LISTED): boolean => {
@@ -762,6 +881,19 @@ export function readWish(
   if (take(HYBRID)) understood.workplace = 'hybrid';
   if (isEither) understood.workplace = 'remote_or_hybrid';
   if (take(REMOTE) && !understood.workplace) understood.remote = true;
+  let notLevel: { notLevel?: JobLevel[]; notLevelNamed?: JobLevel[] } = {};
+  const takeLevelsOut = () => {
+    // Each time one is said: "not senior engineer, no managers".
+    for (let out = levelsOut(rest); out; out = levelsOut(rest)) {
+      rest = out.rest;
+      const named = [...new Set([...(notLevel.notLevelNamed ?? []), ...out.named])];
+      notLevel = {
+        notLevel: [...new Set([...(notLevel.notLevel ?? []), ...out.levels])],
+        ...(named.length > 0 ? { notLevelNamed: named } : {}),
+      };
+    }
+  };
+  takeLevelsOut();
   const takeLevels = () => {
     const found = understood.level ? undefined : eitherLevel(rest);
     if (!found) return;
@@ -799,6 +931,8 @@ export function readWish(
     if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   }
   // "Senior or staff engineer in Seattle", "engineer, mid or senior, Seattle": once the place is out.
+  // "Not senior data engineer in Seattle", once the place is out.
+  takeLevelsOut();
   takeLevels();
   if (pay) {
     const minPay = pay.minPay(at?.place.country ?? home[0]);
@@ -811,14 +945,27 @@ export function readWish(
   // #916: "remote jobs" names no work: what the person saved says which. "Jobs" alone says nothing.
   const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
   const namesNone =
-    words.every((word) => NO_WORK.has(word.toLowerCase())) || isAnyTechJob(rest.trim(), home);
-  if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
-  const either = eitherJob(rest);
-  const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };
+    // "New Boston", a town we don't know, is not Boston.
+    (words.every((word) => NO_WORK.has(word.toLowerCase())) &&
+      !/^new$/i.test(words.at(-1) ?? '')) ||
+    isAnyTechJob(rest.trim(), home);
+  if (namesNone && !notLevel.notLevel && Object.keys(understood).length === 0)
+    return { call: { query: typed } };
+  const bySkill = namesNone ? undefined : eitherSkill(rest);
+  const either = bySkill ? undefined : eitherJob(rest);
+  const work = namesNone
+    ? {}
+    : bySkill
+      ? { query: rest, queries: bySkill.queries }
+      : either
+        ? { titles: either.titles }
+        : { query: rest };
   // A title is matched without its level.
-  if (either?.isSenior && !understood.level) understood.level = 'senior';
+  if ((either?.isSenior || bySkill?.isSenior) && !understood.level) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
-    if (either) return { call: work };
+    // What they saved says nothing of a level they rule out.
+    if (notLevel.notLevel) return { call: { ...work, ...notLevel, ignoreSaved: ['levels'] } };
+    if (either || bySkill) return { call: work };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
     return { call: { query: isAsTyped ? typed : rest } };
   }
@@ -826,6 +973,7 @@ export function readWish(
   const ignoreSaved: SearchCall['ignoreSaved'] = [
     // The country typed, whole: not the saved places in it.
     ...(at ? (['places'] as const) : []),
+    ...(notLevel.notLevel ? (['levels'] as const) : []),
     ...(filters.workplace ? (['workplace'] as const) : []),
     ...(filters.employmentType ? (['employmentTypes'] as const) : []),
   ];
@@ -833,6 +981,7 @@ export function readWish(
     call: {
       ...work,
       ...filters,
+      ...notLevel,
       ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
       ...(at ? { country: at.place.country } : {}),
       // A country alone is the search's own input, not a place in it.

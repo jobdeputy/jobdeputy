@@ -843,3 +843,39 @@ describe('words that name no work, alone (#963)', () => {
       expect(widened(employer, ['US'])).toBeUndefined();
   });
 });
+
+describe('a line that asks for no more than the newest jobs (#1040)', () => {
+  it.each([
+    'posted today',
+    'jobs posted today',
+    'jobs today',
+    'new jobs today',
+    'jobs posted this week',
+    'jobs posted in the last 24 hours',
+    'recently posted jobs',
+    'fresh jobs',
+    'week old jobs',
+    'jobs last 3 days',
+    'jobs from the past week',
+  ])('reads "%s" as any job', (line) => {
+    expect(aloneWords(line, ['US'])).toBe('');
+  });
+
+  it('keeps the place', () => {
+    expect(aloneWords('jobs posted today in Seattle', ['US'])).toBe('jobs in Seattle');
+    expect(aloneWords('jobs posted in the last week in Austin', ['US'])).toBe('jobs in Austin');
+  });
+
+  it.each([
+    'USA Today',
+    'today',
+    'new',
+    'new grad jobs',
+    'java jobs today',
+    '4 day week jobs',
+    '4 day week jobs in Seattle',
+    '6 month roles',
+  ])('leaves "%s" to the search', (line) => {
+    expect(aloneWords(line, ['US'])).toBeUndefined();
+  });
+});

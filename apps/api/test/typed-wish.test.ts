@@ -593,7 +593,6 @@ describe('readWish (#890)', () => {
     'software engineer not remote',
     'software engineer non-remote',
     'software engineer not fully remote',
-    'software engineer not entry level',
     'software engineer not in Seattle',
     // One thing or another: neither half alone.
     'software engineer in Seattle or remote',
@@ -1037,7 +1036,6 @@ describe('two levels in one line (#1035)', () => {
     'product lead or senior product manager',
     'senior data engineer or staff data scientist',
     'not senior or staff engineer',
-    'software engineer, not senior or staff',
     'tech lead or principal',
     'senior or staff engineering manager',
     'senior or staff lead engineer',
@@ -1046,4 +1044,201 @@ describe('two levels in one line (#1035)', () => {
   ])('leaves "%s" as it is', (line) => {
     expect(read(line)).toEqual({ query: line });
   });
+});
+
+describe('the newest jobs (#1040)', () => {
+  it.each([
+    ['new software engineer jobs', 'software engineer jobs'],
+    ['new data analyst jobs today', 'data analyst jobs'],
+    ['recently posted data engineer', 'data engineer'],
+    ['newly added data engineer jobs', 'data engineer jobs'],
+    ['new senior level data engineer jobs', 'senior data engineer jobs'],
+  ])('reads "%s" as "%s"', (line, query) => {
+    expect(readWish(line, ['US']).call).toEqual({ query });
+  });
+
+  it('reads the other words beside it', () => {
+    expect(readWish('new remote data analyst jobs in Austin', ['US']).call).toMatchObject({
+      query: 'data analyst jobs',
+      remote: true,
+      place: ['Austin'],
+    });
+    expect(readWish('new mid level data analyst jobs', ['US']).call).toEqual({
+      query: 'data analyst jobs',
+      level: 'mid',
+    });
+    expect(readWish('new senior or staff data analyst jobs', ['US']).call).toEqual({
+      query: 'data analyst jobs',
+      level: ['senior', 'lead'],
+    });
+    // No kind of work is left: what the person saved says which.
+    expect(readWish('new remote jobs posted today', ['US']).call).toEqual({ remote: true });
+  });
+
+  it('keeps the "New" of a town we do not know', () => {
+    for (const line of ['New Boston', 'jobs in New Boston', 'New Philadelphia'])
+      expect(readWish(line, ['US']).call.query).toMatch(/new/i);
+  });
+
+  it.each(['new grad software engineer jobs', 'new business development jobs', 'new relic jobs'])(
+    'leaves "%s" as it is',
+    (line) => {
+      expect(readWish(line, ['US']).call).toEqual({ query: line });
+    },
+  );
+});
+
+describe('skills to choose from (#1044)', () => {
+  const read = (line: string) => readWish(line, ['US']).call;
+
+  it.each([
+    ['react or angular developer', ['react developer', 'angular developer']],
+    ['cloud engineer aws or azure', ['cloud engineer aws', 'cloud engineer azure']],
+    [
+      'cloud engineer aws, azure or gcp',
+      ['cloud engineer aws', 'cloud engineer azure', 'cloud engineer gcp'],
+    ],
+    ['java, kotlin, or scala engineer', ['java engineer', 'kotlin engineer', 'scala engineer']],
+    ['python aws or gcp developer', ['python aws developer', 'python gcp developer']],
+    ['python developer, aws or gcp', ['python developer aws', 'python developer gcp']],
+    ['power bi or tableau developer', ['power bi developer', 'tableau developer']],
+    ['python or java', ['python', 'java']],
+    ['developer with go or python', ['developer with golang', 'developer with python']],
+    ['engineer using node or java', ['engineer using nodejs', 'engineer using java']],
+    ['java or go backend engineer', ['java backend engineer', 'golang backend engineer']],
+    ['java or node backend engineer', ['java backend engineer', 'nodejs backend engineer']],
+    [
+      'hadoop or spark data engineer',
+      ['hadoop data engineer', 'spark data engineer', 'apache spark data engineer'],
+    ],
+  ])('reads "%s"', (line, queries) => {
+    expect(read(line)).toEqual({ query: line, queries });
+  });
+
+  it('reads the other words beside them', () => {
+    expect(read('remote react or angular developer in Seattle')).toMatchObject({
+      query: 'react or angular developer',
+      queries: ['react developer', 'angular developer'],
+      remote: true,
+      place: ['Seattle'],
+    });
+  });
+
+  it('means a "senior" at the start for each', () => {
+    expect(read('senior java or go developer')).toEqual({
+      query: 'senior java or go developer',
+      queries: ['java developer', 'golang developer'],
+      level: 'senior',
+    });
+    // A senior manager of people is a manager to the catalog.
+    expect(read('senior java or python engineering manager')).toEqual({
+      query: 'senior java or python engineering manager',
+      queries: ['senior java engineering manager', 'senior python engineering manager'],
+    });
+  });
+
+  it.each([
+    'google or amazon',
+    'react or designer',
+    'backend, java or python engineer',
+    'data engineer, java or python developer',
+    'C/C++ developer',
+    'react and angular developer',
+    'java or',
+  ])('reads no choice of skills in "%s"', (line) => {
+    expect(read(line)).not.toHaveProperty('queries');
+  });
+});
+
+describe('a level ruled out (#1045)', () => {
+  const read = (line: string) => readWish(line, ['US']).call;
+  const ABOVE = ['lead', 'principal', 'manager', 'director', 'executive'];
+
+  it.each([
+    ['software engineer not senior', ['senior', ...ABOVE]],
+    ['not senior software engineer', ['senior', ...ABOVE]],
+    ['software engineer (non-senior)', ['senior', ...ABOVE]],
+    ['software engineer, no staff', ['lead', 'principal']],
+    ['software engineer, not staff or principal', ['lead', 'principal']],
+    ['software engineer not manager', ['manager', 'director', 'executive']],
+    ['software engineer not entry level', ['intern', 'junior']],
+    ['software engineer except internships', ['intern']],
+    [
+      'software engineer not junior, mid or senior',
+      ['intern', 'junior', 'mid', 'senior', ...ABOVE],
+    ],
+    ['software engineer, not junior, no mid level', ['intern', 'junior', 'mid']],
+  ])('reads "%s"', (line, notLevel) => {
+    const { notLevelNamed: _, ...call } = read(line);
+    expect(call).toEqual({ query: 'software engineer', notLevel, ignoreSaved: ['levels'] });
+  });
+
+  it('reads the other words beside it', () => {
+    expect(read('remote software engineer not senior in Seattle')).toMatchObject({
+      query: 'software engineer',
+      notLevel: ['senior', ...ABOVE],
+      remote: true,
+      place: ['Seattle'],
+      ignoreSaved: ['places', 'levels'],
+    });
+    expect(read('mid level engineer, not senior')).toMatchObject({
+      query: 'engineer',
+      level: 'mid',
+    });
+    expect(read('remote jobs not senior')).not.toHaveProperty('query');
+    expect(read('not senior data engineer in Seattle')).toMatchObject({
+      query: 'data engineer',
+      notLevel: ['senior', ...ABOVE],
+      place: ['Seattle'],
+    });
+    // The level after a comma is wanted.
+    expect(read('software engineer, not entry level, mid level')).toMatchObject({
+      query: 'software engineer',
+      level: 'mid',
+      notLevel: ['intern', 'junior'],
+    });
+    expect(read('not senior, junior software engineer')).toMatchObject({
+      query: 'software engineer',
+      level: 'junior',
+      notLevel: ['senior', ...ABOVE],
+    });
+    // Each time one is said.
+    expect(read('not senior software engineer, no entry level')).toEqual({
+      query: 'software engineer',
+      notLevel: ['intern', 'junior', 'senior', ...ABOVE],
+      ignoreSaved: ['levels'],
+    });
+    expect(read('software engineer not senior, remote, no interns')).toMatchObject({
+      query: 'software engineer',
+      remote: true,
+    });
+    expect(read('tech lead not senior')).toMatchObject({
+      query: 'tech lead',
+      notLevel: ['senior', 'manager', 'director', 'executive'],
+    });
+    // To the catalog a staff engineer and a tech lead are one level.
+    expect(read('tech lead not staff')).toMatchObject({
+      query: 'tech lead',
+      notLevel: [],
+    });
+    expect(read('software engineer intern, not entry level')).toMatchObject({
+      query: 'software engineer intern',
+      notLevel: ['junior'],
+    });
+    // What is named is told apart from what goes with it.
+    expect(read('remote jobs no managers')).toMatchObject({ notLevelNamed: ['manager'] });
+    expect(read('remote jobs not senior')).not.toHaveProperty('notLevelNamed');
+    // A manager is the work asked for.
+    expect(read('product manager not senior')).toMatchObject({
+      query: 'product manager',
+      notLevel: ['senior', 'lead', 'principal'],
+    });
+  });
+
+  it.each(['sales no lead generation', 'not senior or staff engineer', 'no management consulting'])(
+    'leaves "%s" as it is',
+    (line) => {
+      expect(read(line)).toEqual({ query: line });
+    },
+  );
 });

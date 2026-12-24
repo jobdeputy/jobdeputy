@@ -3,10 +3,12 @@
  * what a call leaves out; what the call gives wins; the answer names the saved ones used. The
  * rules themselves are the relevance filter's (`@jobdeputy/catalog/filter`), as for Matches.
  */
+
 import type { FilterPlace, FilterProfile, FilterRole } from '@jobdeputy/catalog/filter';
 import { type HttpResponse, type JobLevel, money, type SearchInput } from '@jobdeputy/shared';
 import { z } from 'zod';
 import { type CatalogSearch, countryOf, SEARCH_LEVELS } from './catalog-search.js';
+import { withoutLevelsOf } from './not-level.js';
 
 /** The saved filters, as an answer names them (`savedFilters`) and `ignoreSaved` turns them off. */
 export const SAVED_FILTERS = [
@@ -81,6 +83,8 @@ export type SearchCall = z.infer<z.ZodObject<typeof SAVED_SEARCH_INPUT>> &
   Pick<
     CatalogSearch,
     | 'skillsInText'
+    | 'queries'
+    | 'notLevel'
     | 'family'
     | 'remote'
     | 'workplace'
@@ -88,7 +92,10 @@ export type SearchCall = z.infer<z.ZodObject<typeof SAVED_SEARCH_INPUT>> &
     | 'sponsor'
     | 'offset'
     | 'limit'
-  >;
+  > & {
+    /** #1045: those of `notLevel` that were named, not only implied by one that was. */
+    notLevelNamed?: readonly JobLevel[];
+  };
 
 /** What the person saved: their settings, and their active target roles. */
 export interface SavedWants {
@@ -170,7 +177,15 @@ export function searchWith(
   call: SearchCall,
   saved: SavedWants | undefined,
 ): { search?: CatalogSearch; savedFilters?: SavedFilters } {
-  const { titles, minPay, excludeWords, ignoreSaved = [], country, ...rest } = call;
+  const {
+    titles,
+    minPay,
+    excludeWords,
+    ignoreSaved = [],
+    country,
+    notLevelNamed = [],
+    ...rest
+  } = call;
   const off = new Set<string>(ignoreSaved);
   /** The saved settings when this filter comes from them: not given in the call, nor ignored. */
   const from = (filter: SavedFilter, given: unknown) =>
@@ -259,6 +274,16 @@ export function searchWith(
   return {
     search: {
       ...rest,
+      // #1045: "remote jobs not senior", for someone who saved "Engineering Manager".
+      ...(call.notLevel
+        ? {
+            notLevel: withoutLevelsOf(
+              call.notLevel,
+              notLevelNamed,
+              savedRoles.flatMap((role) => [role.title, ...role.altTitles]).join(' '),
+            ),
+          }
+        : {}),
       country: countries.length === 1 ? (countries[0] as string) : countries,
       ...(sponsorsOnly ? { sponsor: 'sponsors' as const } : {}),
       ...(asks ? { wanted } : {}),
