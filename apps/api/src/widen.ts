@@ -671,13 +671,14 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .replace(TIER, ' \n ')
     // "Tier 1 and 3 month contract": the word that joined them.
     .replace(/\n +(?:and|&|or) (?=\d)/gi, ' ')
+    // "L2 support or L3". "Portland OR tier 1" is a place, as is "tier 1 help desk portland or".
+    .replace(/^ *\n +(?:or|and) | (?:or|and) +\n *$/g, ' ')
     .split(/\s+/)
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
     .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
     .replace(/ with(?: an?)? experience\b/i, '')
-    // "L2 support or L3". "Portland OR" is a place.
-    .replace(/^(?:or|and) | (?:or|and)$/g, '')
+    .replace(/(?: (?:with|for|in|as|at|of)){1,3}$/i, '')
     .trim();
   // First without what no job lists, or "support 5 years experience" would end as any support. This
   // reads "Seattle desktop support" too.
@@ -706,7 +707,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     // "Onsite support" may say more once it is "onsite IT support", never less.
     return (
       (was?.remote ?? is?.remote) === is?.remote &&
-      (was?.workplace ?? is?.workplace) === is?.workplace
+      (was?.workplace ?? is?.workplace) === is?.workplace &&
+      (!was?.place || JSON.stringify(was.place) === JSON.stringify(is?.place))
     );
   };
   const [where = ''] = WORKPLACE.exec(named) ?? [];

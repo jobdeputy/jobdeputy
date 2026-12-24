@@ -870,6 +870,9 @@ describe('a support job without its tier (#1091)', () => {
     ['senior L2 support', 'senior IT support'],
     ['L2 support vacancies', 'IT support vacancies'],
     ['L2-support', 'IT support'],
+    ['tier 1 help desk portland or', 'help desk portland or'],
+    ['support jobs with tier 1 and tier 2', 'IT support jobs'],
+    ['support for L2', 'IT support'],
     ['jobs in L2 support', 'jobs in IT support'],
     ['L2 support job openings', 'IT support job openings'],
     ['SOC L1 job openings', 'SOC analyst job openings'],
@@ -975,7 +978,10 @@ describe('a support job without its tier (#1091)', () => {
   );
 });
 
-it('never ends as any support, nor loses another wish, however a tier is typed (#1091)', () => {
+// As `typed-combinations.test.ts`: a loaded CI runner takes many times a laptop's time.
+it('never ends as any support, nor loses another wish, however a tier is typed (#1091)', {
+  timeout: 60_000,
+}, () => {
   const starts = ['', 'looking for ', 'jobs in ', 'senior ', 'remote ', 'contract ', 'Austin '];
   const tiers = ['L1', 'tier 2', 'L1/L2', 'tier 1-3', '2nd line', 'L2+'];
   const jobs = ['support', 'help desk', 'support engineer', 'desktop support', 'SOC'];
@@ -993,7 +999,7 @@ it('never ends as any support, nor loses another wish, however a tier is typed (
     workplace,
     employmentType,
     minPay,
-    isPlaced: place !== undefined,
+    place,
   });
   let tried = 0;
   for (const start of starts)
@@ -1012,7 +1018,7 @@ it('never ends as any support, nor loses another wish, however a tier is typed (
             expect({ typed, ...wishes(is) }).toEqual({
               typed,
               ...wishes(was),
-              isPlaced: was.place !== undefined || is.place !== undefined,
+              place: was.place ?? is.place,
             });
           }
   expect(tried).toBeGreaterThan(2_000);
