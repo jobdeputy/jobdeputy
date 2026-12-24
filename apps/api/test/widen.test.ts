@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
 import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from '../src/widen.js';
 
+type Call = ReturnType<typeof readWish>['call'];
+
 describe('widened (#925)', () => {
   it.each([
     ['software engineer 5 years experience', 'software engineer'],
@@ -868,6 +870,20 @@ describe('a support job without its tier (#1091)', () => {
     ['senior L2 support', 'senior IT support'],
     ['L2 support vacancies', 'IT support vacancies'],
     ['L2-support', 'IT support'],
+    ['support L1 5 years experience', 'IT support'],
+    ['L2 support 5 years experience', 'IT support'],
+    ['L2 support no degree', 'IT support'],
+    ['L2 support W2', 'IT support'],
+    ['L1 support fresher', 'IT support entry level'],
+    ['L2 support C2C', 'IT support contract'],
+    ['get me L2 support', 'IT support'],
+    ['please find me L2 support', 'IT support'],
+    ['we need L2 support', 'IT support'],
+    ['looking for any SOC L1', 'SOC analyst'],
+    ['help desk tier 1, 3 pm to 11 pm', 'help desk, 3 pm to 11 pm'],
+    ['help desk tier 1, 2 to 11 pm', 'help desk, 2 to 11 pm'],
+    ['help desk tier 1, 4:30', 'help desk, 4:30'],
+    ['help desk tier 1 and 3 month contract', 'help desk contract'],
     ['help desk L2+', 'help desk'],
     ['help desk tier 2+, remote', 'help desk, remote'],
     ['looking for tier 1 helpdesk', 'helpdesk'],
@@ -923,6 +939,7 @@ describe('a support job without its tier (#1091)', () => {
     'L3Harris help desk',
     'L3-Harris help desk',
     'L1 support and L2 support',
+    'L2 support, L3 support',
     'technical support engineer C++',
     'help desk level 2+ years',
     'L1 support/network engineer',
@@ -947,6 +964,49 @@ describe('a support job without its tier (#1091)', () => {
       expect(withoutTier(typed, ['US'])).toBeUndefined();
     },
   );
+});
+
+it('never ends as any support, nor loses another wish, however a tier is typed (#1091)', () => {
+  const starts = ['', 'looking for ', 'senior ', 'remote ', 'contract ', 'Austin '];
+  const tiers = ['L1', 'tier 2', 'L1/L2', 'tier 1-3', '2nd line', 'L2+'];
+  const jobs = ['support', 'help desk', 'support engineer', 'desktop support', 'SOC'];
+  const ends = [
+    '',
+    ' in Austin',
+    ', hybrid',
+    ' 5 years experience',
+    ' no degree',
+    ' $25/hr',
+    ' jobs',
+  ];
+  const wishes = ({ remote, workplace, employmentType, minPay, place }: Call) => ({
+    remote,
+    workplace,
+    employmentType,
+    minPay,
+    isPlaced: place !== undefined,
+  });
+  let tried = 0;
+  for (const start of starts)
+    for (const tier of tiers)
+      for (const job of jobs)
+        for (const end of ends)
+          for (const typed of [`${start}${tier} ${job}${end}`, `${start}${job} ${tier}${end}`]) {
+            const left = withoutTier(typed, ['US']);
+            if (left === undefined) continue;
+            tried += 1;
+            const [was, is] = [typed, left].map((line) => readWish(line, ['US']).call) as [
+              Call,
+              Call,
+            ];
+            expect(is.query, typed).not.toMatch(/^(?:support|soc)$/i);
+            expect({ typed, ...wishes(is) }).toEqual({
+              typed,
+              ...wishes(was),
+              isPlaced: was.place !== undefined || is.place !== undefined,
+            });
+          }
+  expect(tried).toBeGreaterThan(2_000);
 });
 
 it.each([

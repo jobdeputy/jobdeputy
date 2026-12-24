@@ -630,10 +630,10 @@ const TIER = (() => {
   // "LI" is Long Island.
   const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
-    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
+    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
   const count =
-    '(?!-\\d|/\\d\\d|[ -]?(?:weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:to|or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
+    '(?!:|-\\d|/\\d\\d| to \\d|[ -]?(?:am|pm|on-?site|openings?|weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
   const nth = '(?:1st|2nd|3rd|first|second|third)';
   const named = '[ -](?:line|level|tier)';
   const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]${count}|i{2,3})${end}){0,3}`;
@@ -648,13 +648,13 @@ const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
-  /^(?:(?:i['’]?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
+  /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|search|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
 /** Where the work is done, as people say it. */
 const WORKPLACE =
   /\b(?:(?:fully|100%)[ -])?(?:remote|hybrid|on[ -]?site|in[ -](?:office|person)|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
 /** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
 const TWO_JOBS =
-  /(?:^| )or |\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
+  /(?:^| )or |\bsupport, support\b|\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
 
 /**
  * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
@@ -667,8 +667,10 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .trim();
   if (line.search(TIER) < 0 || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
-  const job = line
-    .replace(TIER, ' ')
+  const left = line
+    .replace(TIER, ' \n ')
+    // "Tier 1 and 3 month contract": the word that joined them.
+    .replace(/\n +(?:and|&|or) (?=\d)/gi, ' ')
     .split(/\s+/)
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
@@ -676,36 +678,37 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     // "L2 support or L3". "Portland OR" is a place.
     .replace(/^(?:or|and) | (?:or|and)$/g, '')
     .trim();
+  // First without what no job lists, or "support 5 years experience" would end as any support. This
+  // reads "Seattle desktop support" too.
+  const asked = left.replace(OPENING, '');
+  const job = widened(asked, home) ?? asked;
   // Of the work alone, as `withoutSkills`: a place may have its own "or".
   const work = (readWish(job, home).call.query ?? '')
-    .replace(OPENING, '')
     .replace(
       /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level|remote|hybrid|on-?site) /i,
       '',
     )
     .replace(/ (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
-  const left = /^soc$/i.test(work)
+  const named = /^soc$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
     : /^support$/i.test(work)
       ? job.replace(/\bsupport\b/i, 'IT support')
       : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
         ? job
         : undefined;
-  if (left === undefined) return undefined;
+  if (named === undefined) return undefined;
   // "Remote desktop support" and "onsite support" are kinds of work: the wish then goes last.
   const isKept = (one: string) => {
     const [was, is] = [line, one].map((said) => readWish(said, home).call);
     return was?.remote === is?.remote && was?.workplace === is?.workplace;
   };
-  const [where = ''] = WORKPLACE.exec(left) ?? [];
-  const last = `${left.replace(WORKPLACE, ' ')} ${where.replace(',', '')}`
+  const [where = ''] = WORKPLACE.exec(named) ?? [];
+  const last = `${named.replace(WORKPLACE, ' ')} ${where.replace(',', '')}`
     .split(/\s+/)
     .join(' ')
     .trim();
-  const kept = [left, last].find(isKept)?.replace(OPENING, '');
-  // "Seattle desktop support": its place, as `widened` reads it.
-  return kept && (widened(kept, home) ?? kept);
+  return [named, last].find(isKept);
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
