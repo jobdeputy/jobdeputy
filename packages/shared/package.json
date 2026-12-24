@@ -44,6 +44,7 @@
     "./resume-checks": "./src/resume-checks.ts",
     "./resume-findings": "./src/resume-findings.ts",
     "./resume-rules": "./src/resume-rules.ts",
+    "./search-counts": "./src/search-counts.ts",
     "./skill-answers": "./src/skill-answers.ts",
     "./tailoring": "./src/tailoring.ts",
     "./text": "./src/text.ts",

@@ -73,7 +73,8 @@ import {
 } from '@jobdeputy/shared/questions';
 import { createReportInput, REPORTS_PER_DAY } from '@jobdeputy/shared/reports';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
-import { type SkillAnswers, skillAnswersInput } from '@jobdeputy/shared/skill-answers';
+import type { SearchCounts } from '@jobdeputy/shared/search-counts';
+import { holdsSkill, type SkillAnswers, skillAnswersInput } from '@jobdeputy/shared/skill-answers';
 import {
   createTailoringInput,
   editStructuredBody,
@@ -1737,12 +1738,12 @@ export function createFakeApi({
           '/me/roles',
         );
         const title = mine[0]?.title;
+        if (!title) return { jobs: [] } as T;
+        // #855: nobody is hiring lighthouse keepers.
+        const isFound = !/lighthouse/i.test(title);
         return {
-          // #855: nobody is hiring lighthouse keepers.
-          jobs:
-            title && !/lighthouse/i.test(title)
-              ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) }))
-              : [],
+          jobs: isFound ? FIRST_JOBS.map((job) => ({ ...job, title: job.title(title) })) : [],
+          counts: firstJobsCounts(isFound, (saved?.skills ?? []) as string[]),
         } as T;
       }
       if (path.startsWith('/me/open-jobs?') && method === 'GET') {
@@ -2342,6 +2343,37 @@ const FIRST_JOBS = [
     firstSeenAt: '2026-12-15T00:00:00.000Z',
   },
 ];
+
+/**
+ * #1025: how many open jobs the saved search finds (made-up numbers): the three listed can be added
+ * with one click, five more can't. `held`: the profile's skills.
+ */
+function firstJobsCounts(isFound: boolean, held: string[]): SearchCounts {
+  const has = holdsSkill(held);
+  const counted = (total: number, addedThisWeek: number, skills: [string, number][]) => ({
+    total: isFound ? total : 0,
+    addedThisWeek: isFound ? addedThisWeek : 0,
+    namingSkills: isFound ? (skills[0]?.[1] ?? 0) : 0,
+    topSkills: (isFound ? skills : []).map(([skill, jobs]) => ({
+      skill,
+      jobs,
+      inProfile: has(skill),
+    })),
+  });
+  return {
+    matching: counted(8, 4, [
+      ['Python', 4],
+      ['TypeScript', 3],
+      ['Kubernetes', 2],
+    ]),
+    addable: counted(3, 3, [
+      ['TypeScript', 2],
+      ['Python', 1],
+    ]),
+    countries: ['US'],
+    countedOn: new Date(OPEN_JOBS_TODAY).toISOString().slice(0, 10),
+  };
+}
 
 type FakePlace = { city?: string; region?: string; country: string };
 

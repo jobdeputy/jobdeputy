@@ -34,10 +34,12 @@ import {
   type JobSponsorship,
   jobSponsorship,
   passesSponsorFilter,
+  type SearchCounts,
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
+import { searchCounter } from './search-counts.js';
 
 const logger = createLogger('api-catalog-search');
 
@@ -132,6 +134,8 @@ export interface CatalogSearch {
   needsSponsorshipIn?: readonly string[] | undefined;
   /** #548: only jobs whose link this accepts (one that a search of that link can bring in). */
   link?: ((jobUrl: string) => boolean) | undefined;
+  /** #1025: count the jobs found too, with those `link` refuses. */
+  counts?: true | undefined;
   offset?: number | undefined;
   limit?: number | undefined;
 }
@@ -205,6 +209,8 @@ export interface CatalogSearchAnswer {
   countries: string[];
   /** #1036: jobs that fit all else and only this filter left out; no filter that left out none. */
   leftOut?: LeftOut;
+  /** #1025: when asked for (`counts`), and the catalog can say. */
+  counts?: SearchCounts;
   /** Some files could not be read: there may be more jobs than these. */
   partial?: true;
 }
@@ -237,6 +243,8 @@ interface Kept {
   adapter: string;
   /** #909: as the catalog names them, clearances too (#918); never given out. */
   skills: readonly string[];
+  /** #1025: without the clearances; the same list when it has none. */
+  namedSkills: readonly string[];
   title: string[];
   text: string[];
   /** Its title's words in each of the filter's `SPELLINGS`, where they are others. */
@@ -828,7 +836,8 @@ function kept(line: SnapshotLine): Kept | undefined {
       ...(line.source.credit ? { credit: line.source.credit } : {}),
     },
     adapter: line.source.adapter,
-    skills: [...skills, ...clearances, ...(clearances.length > 0 ? [ANY_CLEARANCE] : [])],
+    skills: clearances.length > 0 ? [...skills, ...clearances, ANY_CLEARANCE] : skills,
+    namedSkills: skills,
     title,
     text: [...title, ...company],
     ...(plain.join(' ') === title.join(' ') && sameCompany
@@ -1181,8 +1190,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         anytime?.isOpen(have.title) !== false &&
         hasWords(have) &&
         (isRemoteToo || inPlace(have)) &&
-        !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? []) &&
-        (search.link === undefined || search.link(job.jobUrl))
+        !textRefusesSponsorship(facts, search.needsSponsorshipIn ?? [])
       );
     };
 
@@ -1197,12 +1205,16 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     };
     const seen = new Set<string>();
     const seenOut = new Set<string>();
+    const seenCounted = new Set<string>();
+    const counter = search.counts ? searchCounter(deps.now()) : undefined;
+    const published = new Set<string>();
     const leftOut: LeftOut = {};
     const { fields } = switches.launched;
     const reads = wantedCountries.flatMap((country) => fields.map((field) => ({ country, field })));
     for (const { country, field } of reads) {
       const stored = await deps.store.get(manifestKey(country.toLowerCase(), field));
       if (stored === undefined) continue;
+      published.add(country);
       const { families } = readManifest(stored.text);
       for (const [name, family] of Object.entries(families)) {
         if (search.family !== undefined && name !== search.family) continue;
@@ -1220,12 +1232,21 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         }
         for (const entry of jobs) {
           if (!matches(entry)) continue;
+          const isLinked = search.link === undefined || search.link(entry.job.jobUrl);
+          if (!isLinked && !counter) continue;
           // Last: it reads the most of a job.
           const verdict = judge?.({ ...entry.job, ...entry.facts });
           if (verdict?.state === 'not_relevant') {
             const filter = onlyFilter(verdict.reasons);
-            if (filter && isNew(seenOut, entry)) leftOut[filter] = (leftOut[filter] ?? 0) + 1;
-          } else if (isNew(seen, entry)) found.push(entry);
+            if (filter && isLinked && isNew(seenOut, entry))
+              leftOut[filter] = (leftOut[filter] ?? 0) + 1;
+            continue;
+          }
+          if (counter && isNew(seenCounted, entry)) {
+            const { firstSeenAt } = entry.job;
+            counter.add({ firstSeenAt, skills: entry.namedSkills, isAddable: isLinked });
+          }
+          if (isLinked && isNew(seen, entry)) found.push(entry);
         }
       }
     }
@@ -1293,6 +1314,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       ({ entry: { job } }) =>
         job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
     );
+    const counts = counter?.counts([...published], partial);
     const offset = search.offset ?? 0;
     const end = offset + Math.min(search.limit ?? SEARCH_PAGE, SEARCH_PAGE_MAX);
     return {
@@ -1305,6 +1327,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       ...(end < ranked.length ? { nextOffset: end } : {}),
       countries,
       ...(Object.keys(leftOut).length > 0 ? { leftOut } : {}),
+      ...(counts ? { counts } : {}),
       ...(partial ? { partial: true as const } : {}),
     };
   };

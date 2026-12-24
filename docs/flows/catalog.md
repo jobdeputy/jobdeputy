@@ -381,11 +381,17 @@ sequenceDiagram
   W->>F: GET /me/first-jobs
   F->>D: roles, search settings, profile, right-to-work answers
   F->>S: the country's manifest and files (kept 5 minutes)
-  F-->>W: up to 5 jobs, a different company each while there is one
+  F-->>W: up to 5 jobs, a different company each while there is one, and the counts (#1025)
   W->>W: Keep this job: POST /me/crawls with the job's link
 ```
 
 - **Which jobs:** those Matches' own filter keeps for the saved roles and settings (`searchWith`, as `search_jobs`). With no saved place, the profile's whole country, since the set-up asks for no place. A job whose text refuses sponsorship is left out in the countries where the person needs it. Only jobs whose link names that one posting on a job board the crawl reads (`addable`): an employer's own page may embed its whole board, and a site only the catalog reads can't be read from a link.
+- **The counts (#1025):** `counts` says how many open jobs the saved search finds, counted in the same pass over the jobs in memory (`apps/api/src/search-counts.ts`): no more reads, nothing stored. No screen shows them yet.
+  - `matching` is every job that fits the saved roles and settings; `addable` is the part Keep this job can bring in. Each has its `total`, `addedThisWeek`, `namingSkills` and `topSkills`.
+  - `addedThisWeek`: first seen by JobDeputy (`firstSeenAt`) today or in the six UTC days before. Not the posting's own date, which many lack; a job posted again keeps its first day.
+  - `topSkills`: the eight skills most of the jobs name, one skill under one name ("K8s" is "Kubernetes"), each with how many jobs name it and `inProfile`. Many jobs name none, so `namingSkills` says how many do. A clearance is not a skill here.
+  - `countries` and `countedOn` (the UTC day) say what was counted; `partial` when a file could not be read (every number is then "at least").
+  - Absent while the catalog is off, without a role or a country, and where nothing is published for the countries searched. When the profile can't be read, only `inProfile` is left out, unless its country is needed: then the call fails, as before.
 - **None:** for a person who has applied to a job (their Matches may be empty for that reason), without a target role, a known country or a launched one, and while the catalog is off. The tab then looks as it did before.
 - **Also on Today (#855):** in the room its New jobs that fit has left (five in all), less the jobs in Matches or in Applications.
 - **It saves nothing.** Keep this job starts an ordinary search of that one job, which counts as one of the day's; when the free AI runs are used up, the job is added without a fit score. The list goes away once Matches has a job.

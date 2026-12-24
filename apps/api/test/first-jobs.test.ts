@@ -1,4 +1,5 @@
 import type { CallCount } from '@jobdeputy/db';
+import { type SearchCounts, searchCountsSchema } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -35,18 +36,21 @@ function person({
   needsSponsorship = [] as string[],
   jobs = [found('1')],
   count = { ok: true } as CallCount,
+  counts = undefined as SearchCounts | undefined,
+  skills = [] as string[],
 } = {}) {
   const search = vi.fn(
     async (_: CatalogSearch): Promise<CatalogSearchAnswer> => ({
       jobs,
       total: jobs.length,
       countries: ['US'],
+      ...(counts ? { counts } : {}),
     }),
   );
   const countSearch = vi.fn(async () => count);
   const deps = {
     preferences: { getSearch: async () => settings, listRoles: async () => roles },
-    profiles: { get: async () => (country ? { location: { country } } : undefined) },
+    profiles: { get: async () => (country ? { location: { country }, skills } : undefined) },
     applicants: {
       get: async () => ({
         workAuthorization: needsSponsorship.map((c) => ({ country: c, needsSponsorship: true })),
@@ -152,6 +156,72 @@ describe('GET /me/first-jobs (#548)', () => {
     const { deps, search } = person();
     await route(event(), deps);
     expect(search.mock.calls[0]?.[0].link?.(link)).toBe(offered);
+  });
+
+  describe('how many open jobs match (#1025)', () => {
+    const jobs = {
+      total: 2,
+      addedThisWeek: 1,
+      namingSkills: 2,
+      topSkills: [
+        { skill: 'Kubernetes', jobs: 2 },
+        { skill: 'Rust', jobs: 1 },
+      ],
+    };
+    const counts: SearchCounts = {
+      matching: { ...jobs, total: 9 },
+      addable: jobs,
+      countries: ['US'],
+      countedOn: '2026-12-24',
+    };
+    const countsOf = (res: { body?: string | undefined }) => JSON.parse(res.body ?? '{}').counts;
+    const settings = { locations: [{ city: 'Seattle', country: 'US' }] };
+
+    it('asks for the counts in the one search, and says which skills the profile has', async () => {
+      const { deps, search } = person({ counts, skills: ['K8s'] });
+      const got = searchCountsSchema.parse(countsOf(await route(event(), deps)));
+      expect(search).toHaveBeenCalledTimes(1);
+      expect(search.mock.calls[0]?.[0].counts).toBe(true);
+      const marked = [
+        { skill: 'Kubernetes', jobs: 2, inProfile: true },
+        { skill: 'Rust', jobs: 1, inProfile: false },
+      ];
+      expect(got).toEqual({
+        ...counts,
+        matching: { ...counts.matching, topSkills: marked },
+        addable: { ...counts.addable, topSkills: marked },
+      });
+    });
+
+    it('answers as before while the catalog can’t say, and with no saved search', async () => {
+      const off = JSON.parse((await route(event(), person().deps)).body ?? '{}');
+      expect(off).toEqual({ jobs: [found('1')] });
+      const none = await route(event(), person({ counts, roles: [] }).deps);
+      expect(JSON.parse(none.body ?? '{}')).toEqual({ jobs: [] });
+    });
+
+    it('drops only what the profile says when it can’t be read', async () => {
+      const { deps } = person({ counts, settings });
+      const get = vi.fn().mockRejectedValue(new Error('throttled'));
+      const res = await route(event(), { ...deps, profiles: { get } });
+      expect(jobsOf(res)).toEqual([found('1')]);
+      expect(countsOf(res)).toEqual(counts);
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails when the unread profile’s country was needed, never as "no jobs"', async () => {
+      const { deps, search } = person({ counts });
+      const get = vi.fn().mockRejectedValue(new Error('throttled'));
+      await expect(route(event(), { ...deps, profiles: { get } })).rejects.toThrow('throttled');
+      expect(search).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing for typed words', async () => {
+      const { deps, search } = person();
+      const typed = event('GET /me/open-jobs');
+      await route(Object.assign(typed, { queryStringParameters: { query: 'engineer' } }), deps);
+      expect(search.mock.calls[0]?.[0].counts).toBeUndefined();
+    });
   });
 
   it('counts no search: nothing was typed', async () => {
