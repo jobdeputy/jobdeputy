@@ -155,6 +155,12 @@ const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
   [/^(?:network|systems?|security|database)$/i, /^administrator$/i],
   [/^(?:product|project|program)$/i, /^manager$/i],
   [/^(?:ux|ui|product)$/i, /^designer$/i],
+  [
+    /^(?:cloud|data|software|security|network|infrastructure|platform|solutions?)$/i,
+    /^architect$/i,
+  ],
+  [/^(?:data|ml|ai|machine learning|research)$/i, /^(?:scientist|researcher)$/i],
+  [/^(?:qa|software|test|automation)$/i, /^tester$/i],
 ];
 /** Who does a job typed without it. `after` are the jobs after it in the list. */
 function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string | undefined {
@@ -163,26 +169,26 @@ function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string
     // "Help desk or IT support manager". Not "help desk or data scientist".
     const said = after.find((job) => job.isSupport && job.who)?.who;
     // As employers call them: every "technical support" title in the US files is an engineer's.
-    return said ?? (/^tech/i.test(field) ? 'engineer' : 'technician');
+    if (/^tech/i.test(field)) return said && !/^technician$/i.test(said) ? said : 'engineer';
+    return said ?? 'technician';
   }
   // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
-  const isShared = last?.who && !(last.isSupport && /^technician$/i.test(last.who));
-  if (isShared) return last.who;
-  if (IS_ENGINEERS.test(field)) return 'engineer';
-  // "Data or SRE": who does both is an engineer.
-  if (last?.short) return 'engineer';
-  // Said before the last, where the two go together: "data, business or product analyst or QA". Not
-  // "data or product manager or QA", which stays as typed.
+  const isTechnicians = last?.isSupport && /^technician$/i.test(last.who ?? '');
+  if (last?.who && !isTechnicians) return last.who;
+  // Said before the last, where the two go together: "data, business or product analyst or QA".
   const next = after.find((job) => job.who && !job.isSupport)?.who;
-  if (next && !/^engineer$/i.test(next))
-    return GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next))
-      ? next
-      : undefined;
-  if (last?.isSupport && last.who) return last.who;
+  if (next && GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next)))
+    return next;
+  // "Data or SRE": who does both is an engineer.
+  if (last?.short || IS_ENGINEERS.test(field)) return 'engineer';
+  const mayBe = MAY_BE_ENGINEERS.test(field);
+  // "Data or software engineer or help desk". "Data or product manager or QA" stays as typed.
+  if (next) return mayBe && /^engineer$/i.test(next) ? 'engineer' : undefined;
+  // "Network or IT support technician", "data or IT support technician".
+  if (isTechnicians)
+    return mayBe && !/^(?:network|hardware|systems?)$/i.test(field) ? 'engineer' : last?.who;
   // "Security or DevOps". Not "UX or QA".
-  return last && !last.isSupport && IS_ENGINEERS.test(last.field) && MAY_BE_ENGINEERS.test(field)
-    ? 'engineer'
-    : undefined;
+  return mayBe && last && !last.isSupport && IS_ENGINEERS.test(last.field) ? 'engineer' : undefined;
 }
 
 /**
