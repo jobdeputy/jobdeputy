@@ -1444,6 +1444,10 @@ describe('the catalog search (#608)', () => {
           line('14', { title: 'Machine Learning Platform Engineer' }),
           line('15', { title: 'Help Desk Lead' }),
           line('16', { title: 'IT Support Technician' }),
+          line('17', { title: 'NOC Engineer' }),
+          line('18', { title: 'Network Operations Engineer' }),
+          line('19', { title: 'Network Operations Technician' }),
+          line('20', { title: 'NOC Technician' }),
         ],
       }),
     );
@@ -1455,7 +1459,7 @@ describe('the catalog search (#608)', () => {
     // The title with the word itself first.
     expect((await found('cybersecurity'))[0]).toBe('3');
     expect(await found('senior cybersecurity')).toEqual(['2']);
-    expect((await found('networking')).sort()).toEqual(['5', '6']);
+    expect((await found('networking')).sort()).toEqual(['18', '5', '6']);
     expect(await found('ui/ux')).toEqual(['7']);
     expect((await found('mobile')).sort()).toEqual(['8', '9']);
     expect(await found('networking jobs at Databricks')).toEqual(['5']);
@@ -1469,6 +1473,13 @@ describe('the catalog search (#608)', () => {
       expect((await found(query)).sort(), query).toEqual(['15', '16']);
     expect(await found('IT help desk')).toEqual(['16']);
     expect(await found('service desk')).toEqual(['16']);
+    // #1010: both names of a network operations center.
+    for (const query of ['noc', 'NOC jobs', 'network operations', 'network operations center'])
+      expect((await found(query)).sort(), query).toEqual(['17', '18', '19', '20']);
+    for (const name of ['noc', 'network operations', 'network operations center']) {
+      expect((await found(`${name} engineer`)).sort(), name).toEqual(['17', '18']);
+      expect((await found(`${name} technician`)).sort(), name).toEqual(['19', '20']);
+    }
     // Another word beside it asks for that.
     expect(await found('networking specialist')).toEqual(['6']);
     expect(await found('mobile marketing')).toEqual(['9']);
