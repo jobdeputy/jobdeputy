@@ -10,6 +10,7 @@ import {
   fromNewerFile,
   indexSponsors,
   isSponsorMap,
+  matchBoard,
   matchSponsor,
   normalizeEmployer,
   SPONSOR_UNREAD,
@@ -652,6 +653,30 @@ describe('boards whose name does not say the employer (#623)', () => {
     ]) {
       expect(boardNameSaid(name)).toBe(name);
     }
+  });
+
+  it('finds an employer by the name of either year’s file (#1065)', () => {
+    const year = (...employers: string[]) =>
+      indexSponsors(
+        buildUscisMap(csv(...employers), '2026-12-24'),
+        SPONSOR_ALIASES,
+        SPONSOR_BOARDS,
+      );
+    const older = year('TRIPACTIONS INC', 'ZIPLINE INTL INC');
+    const newer = year(
+      'NAVAN INC',
+      'ZIPLINE INTERNATIONAL INC',
+      'OPENAI OPCO LLC',
+      'ELISE A I TECHNOLOGIES CORP D B A ELISEAI',
+    );
+    const found = (index: typeof older, key: string) => matchBoard(index, key, key)?.record.name;
+    expect(found(older, 'greenhouse:tripactions')).toBe('TRIPACTIONS INC');
+    expect(found(newer, 'greenhouse:tripactions')).toBe('NAVAN INC');
+    expect(found(older, 'greenhouse:flyzipline')).toBe('ZIPLINE INTL INC');
+    expect(found(newer, 'greenhouse:flyzipline')).toBe('ZIPLINE INTERNATIONAL INC');
+    expect(found(newer, 'ashby:openai')).toBe('OPENAI OPCO LLC');
+    expect(found(older, 'ashby:openai')).toBeUndefined();
+    expect(found(newer, 'ashby:eliseai')).toBe('ELISEAI');
   });
 
   it('holds board keys as stored, each with a name', () => {
