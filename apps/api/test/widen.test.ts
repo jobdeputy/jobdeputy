@@ -819,6 +819,19 @@ describe('a job without its skills, the last try (#958)', () => {
     ['soc analyst tier 1 dallas', 'soc analyst dallas'],
     ['noc l1', 'noc'],
     ['application support L2', 'application support'],
+    ['L1/L2 support', 'first line support'],
+    ['IT support tier 1/2', 'first line support'],
+    ['tier 1 tech support', 'first line support'],
+    ['tech support tier 1', 'first line support'],
+    ['IT support specialist tier 1', 'first line support'],
+    ['tier 2 technical help desk', 'technical help desk'],
+    ['help desk support specialist tier 1', 'help desk support specialist'],
+    ['NOC support engineer L1', 'NOC support engineer'],
+    ['help desk tier 1/2/3', 'help desk'],
+    ['help desk tier 1-2', 'help desk'],
+    ['help desk tier 1 or 2 in Austin', 'help desk in Austin'],
+    ['L1/L2 help desk', 'help desk'],
+    ['help desk tier 1 and 2 years experience', 'help desk and 2 years experience'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(inSupportLines(typed)).toBe(left);
   });
@@ -828,7 +841,9 @@ describe('a job without its skills, the last try (#958)', () => {
     'SoC design engineer L2',
     'customer support tier 1',
     'IT support level 3',
-    'help desk tier 1/2/3',
+    'customer technical support tier 1',
+    'product technical support engineer L2',
+    'tier 1 customer support',
     'help desk',
   ])('leaves "%s": a grade, other work, or no line', (typed) => {
     expect(inSupportLines(typed)).toBeUndefined();
