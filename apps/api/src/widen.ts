@@ -664,13 +664,14 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .split(/\s+/)
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
-    .replace(/^, |,$/g, '')
+    .replace(/^[-–/&+:, ]{1,9}|[-–/&+:, ]{1,9}$/g, '')
     .trim();
   if (job === line || L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   // Of the work alone, as `withoutSkills`: a place may have its own "or".
   const work = (readWish(job, home).call.query ?? '')
     .replace(OPENING, '')
-    .replace(/ (?:jobs?|roles?|positions?|work)$/i, '');
+    .replace(/^(?:senior|junior|lead|mid[ -]level|entry[ -]level) /i, '')
+    .replace(/ (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   if (/^soc$/i.test(work)) return job.replace(/\bsoc\b/i, 'SOC analyst');
   if (/^support$/i.test(work)) return job.replace(/\bsupport\b/i, 'IT support');
