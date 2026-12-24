@@ -149,6 +149,15 @@ const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VI
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
+/** #994: the UK's other names for that year. */
+const YEAR_IN_WORK =
+  /\b(?:(?:sandwich|industrial|placement) )?year in (?:an? )?industry\b(?: placements?\b)?|\b(?:sandwich|industrial) (?:years?|placements?|courses?)(?: (?:years?|placements?|students?))?\b(?! (?:officers?|coordinators?|managers?|advis[eo]rs?|administrators?|tutors?|leads?)\b)/gi;
+/** #994: how India's new graduates say it: "2026 batch", "off campus drive", "0-1 years". */
+const NEW_IN_INDIA =
+  /,? ?\b(?:(?:20[2-4]\d )?(?:batch|pass(?:ed)?[ -]?outs?) (?:of )?20[2-4]\d|20[2-4]\d (?:batch|pass(?:ed)?[ -]?outs?)|(?:off|on|pool)[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)(?: of)?(?: (?:work )?(?:experience|exp))?)\b/gi;
+/** A degree, which no title says. */
+const DEGREE_IN_INDIA =
+  /,? ?\b(?:(?:for|with) )?(?:b\.? ?tech|m\.? ?tech|b\.e|bca|mca|b\.?sc|m\.?sc)\b\.?(?: (?:degree|graduates?|students?|candidates?))?(?! [\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\b)/gi;
 /** #942: a field of study, or what is done all day, for the job itself. */
 const STUDY = '(?:computer science|comp sci|cs)';
 const CODING = '(?:computer )?(?:coding|programming)';
@@ -378,13 +387,25 @@ export function widened(query: string, home: readonly string[] = []): string | u
   line = line.replace(FOR_MONTHS, '');
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
+  const isNewInIndia = take(NEW_IN_INDIA);
+  // The degree alone, or with "jobs" and a place: who has just taken it.
+  const isNewByDegree =
+    home[0] === 'IN' && take(DEGREE_IN_INDIA) && /^\s*(?:jobs?|in|near|$)(?:\s|$)/i.test(line);
+  if (isNewByDegree) line = line.replace(/^\s*(?=(?:in|near)\s)/i, 'jobs ');
+  line = line.replace(YEAR_IN_WORK, 'internship');
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
   take(RULED_OUT);
   take(EITHER);
   for (const [words, left] of SAID_TWICE) line = line.replace(words, left);
   line = line.replace(ONLY, '$1');
-  const isNew = [isScheme, take(NO_EXPERIENCE), takeAsked(STARTER, /./)].includes(true);
+  const isNew = [
+    isScheme,
+    isNewInIndia,
+    isNewByDegree,
+    take(NO_EXPERIENCE),
+    takeAsked(STARTER, /./),
+  ].includes(true);
   const isContract = takeAsked(HIRED_AS, ON_CONTRACT) || (isNotPermanent && !CONTRACT.test(line));
   if (!OTHER_TRADE.test(line)) {
     line = line.replace(
