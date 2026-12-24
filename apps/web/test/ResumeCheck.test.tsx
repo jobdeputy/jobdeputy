@@ -53,10 +53,26 @@ const point = { entryIndex: 0, bulletIndex: 1 } as const;
 /** Every finding, as the rules give it, and what it says. */
 const SAMPLES: Record<ResumeFindingId, Sample> = {
   'resume-empty': { section: 'resume', says: 'No words were found' },
-  'contact-name-missing': { section: 'contact', says: 'Your name isn’t in' },
-  'contact-email-missing': { section: 'contact', says: 'have no email address' },
-  'contact-email-invalid': { section: 'contact', says: '“sam@example” in your contact details' },
-  'contact-phone-missing': { section: 'contact', says: 'have no phone number' },
+  'contact-name-missing': {
+    section: 'contact',
+    where: { field: 'name' },
+    says: 'Your name isn’t in',
+  },
+  'contact-email-missing': {
+    section: 'contact',
+    where: { field: 'email' },
+    says: 'have no email address',
+  },
+  'contact-email-invalid': {
+    section: 'contact',
+    where: { field: 'email' },
+    says: '“sam@example” in your contact details',
+  },
+  'contact-phone-missing': {
+    section: 'contact',
+    where: { field: 'phone' },
+    says: 'have no phone number',
+  },
   'link-invalid': {
     section: 'contact',
     where: { field: 'links', entryIndex: 0 },
@@ -69,12 +85,20 @@ const SAMPLES: Record<ResumeFindingId, Sample> = {
     says: 'Clerk at Sample Bank has no dates.',
   },
   'dates-reversed': {
-    section: 'education',
-    where: { entryIndex: 0, field: 'end' },
-    says: 'BSc at State University ends before it starts.',
+    section: 'experience',
+    where: { entryIndex: 1, field: 'end' },
+    says: 'Clerk at Sample Bank ends before it starts.',
   },
-  'contact-phone-unclear': { section: 'contact', says: 'The phone number “555 01”' },
-  'contact-location-missing': { section: 'contact', says: 'don’t say where you are' },
+  'contact-phone-unclear': {
+    section: 'contact',
+    where: { field: 'phone' },
+    says: 'The phone number “555 01”',
+  },
+  'contact-location-missing': {
+    section: 'contact',
+    where: { field: 'location' },
+    says: 'don’t say where you are',
+  },
   'summary-missing': { section: 'summary', says: 'There is no summary.' },
   'summary-long': {
     section: 'summary',
@@ -157,7 +181,7 @@ const SAMPLES: Record<ResumeFindingId, Sample> = {
     data: { words: 1300, limit: 1200 },
     says: 'has 1,300 words in all. Up to 1,200',
   },
-  'contact-links-missing': { section: 'contact', says: 'have no links' },
+  'contact-links-missing': { section: 'contact', where: { field: 'links' }, says: 'have no links' },
   'skills-not-shown': {
     section: 'skills',
     where: { entryIndex: 0, bulletIndex: 0, field: 'items' },
@@ -192,25 +216,44 @@ const sample = (id: ResumeFindingId, change: Partial<ResumeFinding> = {}): Resum
 /** The findings no field of the editor can clear. */
 const IN_FILE: ResumeFindingId[] = [
   'resume-empty',
-  'contact-name-missing',
-  'contact-email-missing',
-  'contact-email-invalid',
-  'contact-phone-missing',
-  'link-invalid',
-  'experience-dates-missing',
-  'dates-reversed',
-  'contact-phone-unclear',
-  'contact-location-missing',
   'experience-empty',
-  'experience-dates-partial',
-  'date-unclear',
-  'date-in-future',
-  'contact-links-missing',
+  // Its advice is a line about the gap, not another date.
   'employment-gap',
-  'employment-overlap',
   'education-empty',
   'education-dates-missing',
 ];
+/** The rest, each with its button. A new finding is in neither until someone chooses. */
+const IN_EDITOR: Partial<Record<ResumeFindingId, string>> = {
+  'contact-name-missing': 'Edit contact details',
+  'contact-email-missing': 'Edit contact details',
+  'contact-email-invalid': 'Edit contact details',
+  'contact-phone-missing': 'Edit contact details',
+  'contact-phone-unclear': 'Edit contact details',
+  'contact-location-missing': 'Edit contact details',
+  'contact-links-missing': 'Edit contact details',
+  'link-invalid': 'Edit contact details',
+  'summary-missing': 'Edit summary',
+  'summary-long': 'Edit summary',
+  cliche: 'Edit summary',
+  'skills-empty': 'Edit skills',
+  'skills-not-listed': 'Edit skills',
+  'skills-not-shown': 'Edit skills',
+  'experience-dates-missing': 'Edit dates',
+  'experience-dates-partial': 'Edit dates',
+  'dates-reversed': 'Edit dates',
+  'date-unclear': 'Edit dates',
+  'date-in-future': 'Edit dates',
+  'employment-overlap': 'Edit dates',
+  'bullets-missing': 'Edit points',
+  'bullets-many': 'Edit points',
+  'bullets-without-number': 'Edit points',
+  'bullets-repeated-opening': 'Edit points',
+  'bullet-long': 'Edit point 2',
+  'bullet-weak-opening': 'Edit point 2',
+  'first-person': 'Edit point 2',
+  'length-short': 'Edit résumé',
+  'length-long': 'Edit résumé',
+};
 
 describe('a finding’s words (#1022)', () => {
   it.each(IDS)('%s says what and where', (id) => {
@@ -262,9 +305,17 @@ describe('a finding’s words (#1022)', () => {
 
 describe('where a finding is changed', () => {
   it('opens the editor only for what the editor can change', () => {
-    expect(IDS.filter((id) => editFor(sample(id), RESUME) === null).sort()).toEqual(
-      [...IN_FILE].sort(),
-    );
+    // Every finding is in one of the two lists, and in one only.
+    expect([...IN_FILE, ...Object.keys(IN_EDITOR)].sort()).toEqual([...IDS].sort());
+    for (const id of IDS) {
+      expect(editFor(sample(id), RESUME)?.label ?? null, id).toBe(IN_EDITOR[id] ?? null);
+    }
+  });
+
+  it('leaves a school’s dates to the person’s own file', () => {
+    const school = { section: 'education', where: { entryIndex: 0, field: 'end' } } as const;
+    expect(editFor(sample('dates-reversed', school), RESUME)).toBeNull();
+    expect(editFor(sample('date-unclear', school), RESUME)).toBeNull();
   });
 
   it('opens it at the place', () => {
@@ -274,6 +325,22 @@ describe('where a finding is changed', () => {
       label: 'Edit point 2',
       of: 'under Trail Finder',
       at: { part: 'projects', entry: 0, point: 1 },
+    });
+    expect(editFor(sample('link-invalid'), RESUME)).toEqual({
+      label: 'Edit contact details',
+      of: 'at your links',
+      at: { part: 'contact', entry: 0, field: 'links' },
+    });
+    expect(editFor(sample('experience-dates-missing'), RESUME)).toEqual({
+      label: 'Edit dates',
+      of: 'of Clerk at Sample Bank',
+      at: { part: 'experience', entry: 1, field: 'start' },
+    });
+    const link = { section: 'projects', where: { entryIndex: 0, field: 'link' } } as const;
+    expect(editFor(sample('link-invalid', link), RESUME)).toEqual({
+      label: 'Edit link',
+      of: 'of Trail Finder',
+      at: { part: 'projects', entry: 0, field: 'link' },
     });
     expect(editFor(sample('length-short'), RESUME)).toEqual({ label: 'Edit résumé' });
   });
@@ -298,17 +365,34 @@ describe('the list', () => {
 
   it('groups the findings under real headings, with where each is changed', () => {
     const onEdit = vi.fn();
-    render(<Findings resume={RESUME} onEdit={onEdit} />);
+    // A school whose dates are the wrong way round: nothing in the editor changes those.
+    const [school] = RESUME.education;
+    if (!school) throw new Error('no school');
+    const resume = {
+      ...RESUME,
+      education: [
+        school,
+        { ...school, id: 'd2', school: 'City College', start: '2018', end: '2015' },
+      ],
+    };
+    render(<Findings resume={resume} onEdit={onEdit} />);
     expect(groups()).toEqual(['To fix', 'Could be better', 'Worth a look']);
     const fix = within(screen.getByRole('list', { name: 'To fix' }));
     const email = fix.getByText(/doesn’t look like one full email/).closest('li');
-    expect(email?.textContent).toContain('Change this in your own file.');
-    expect(email?.querySelector('button')).toBeNull();
+    expect(email?.textContent).not.toContain('own file');
+    within(email as HTMLElement).getByRole('button', {
+      name: 'Edit contact details at your email',
+    });
+    const dates = fix.getByText('BSc at City College ends before it starts. Check both dates.');
+    expect(dates.closest('li')?.textContent).toContain('Change this in your own file.');
+    expect(dates.closest('li')?.querySelector('button')).toBeNull();
     // What is often fine as it is isn't told to change.
     const note = within(screen.getByRole('list', { name: 'Worth a look' }));
     note.getByText('If you want to change this, do it in your own file.');
     expect(note.queryByText('Change this in your own file.')).toBeNull();
-    screen.getByText(/^Edit changes your summary, skills and points\./);
+    screen.getByText(
+      /^Edit changes your contact details, summary, skills and points, your job dates and your links\./,
+    );
     const open = screen.getAllByRole('button', {
       name: 'Edit points under Map Editor at Example Maps',
     })[0] as HTMLElement;
@@ -421,6 +505,35 @@ describe('the check on the Résumés page', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(section.getByRole('heading', { name: 'Check' })),
     );
+  });
+
+  it('clears a contact finding and a dates finding, each from its own button', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    // A made-up draft: no phone number, and a job with no end date.
+    await upload(api, 'First_Draft.pdf');
+    renderPage(api);
+    const section = await check();
+    fireEvent.click(await section.findByRole('button', { name: /^Show \d+ more$/ }));
+    for (const [says, button, input, typed] of [
+      [
+        'Your contact details have no phone number.',
+        /^Edit contact details at your phone/,
+        'Phone',
+        '206 555 0100',
+      ],
+      [/has a start date but no end date/, /^Edit dates of Web Developer/, 'End date', 'Present'],
+    ] as const) {
+      await section.findByText(says);
+      fireEvent.click(section.getByRole('button', { name: button }));
+      const dialog = within(await screen.findByRole('dialog'));
+      await dialog.findByRole('textbox', { name: 'Phone' });
+      const field = document.activeElement as HTMLInputElement;
+      expect(field.labels?.[0]?.textContent).toBe(input);
+      fireEvent.change(field, { target: { value: typed } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(section.queryByText(says)).toBeNull();
+    }
   });
 
   it('gives the focus back to the finding when the editor closes unsaved', async () => {

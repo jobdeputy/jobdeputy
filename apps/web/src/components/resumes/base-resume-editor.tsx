@@ -31,7 +31,8 @@ const text = copy.resumesPage.edit;
 
 /**
  * #124: Edit on a ready résumé (Résumés): the sections tailoring reads from it (its structured
- * copy, made on its first Tailor) in the same section form as a tailored version's, saved with
+ * copy, made on its first Tailor) in the same section form as a tailored version's, with its own
+ * facts too (#1039: contact details, links, dates), saved with
  * `PUT /me/documents/{id}/structured`. The uploaded file stays as it is. What was typed is kept
  * when the dialog closes unsaved, until it is saved. Its opener is the caller's (#1022: the row's
  * Edit, or a finding of the check, which opens it `at` its place).
@@ -220,6 +221,7 @@ function BaseBody({
           onDraft={(draft) => onDraft({ savedAt: data.savedAt, draft })}
           saveLabel={text.save}
           startAt={at}
+          facts
           submit={(resume) => submit(data, resume)}
           onDone={onDone}
         />

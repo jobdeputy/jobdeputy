@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
-import { resumeCheck, SCREENS, showScreen, toResumes } from './screens.ts';
+import { resumeCheck, SCREENS, showScreen, toOtherDefault, toResumes } from './screens.ts';
 import { press } from './still.ts';
 
 // #1022: the check of the default résumé, on the Résumés page.
@@ -37,7 +37,52 @@ test('a finding opens the editor at its place, and the saved edit clears it', as
   await expect(check.getByRole('heading', { name: 'Check', exact: true })).toBeFocused();
 });
 
-for (const name of ['resumes-check', 'resumes-check-clear', 'resumes-check-not-read']) {
+test('a contact finding and a dates finding are each fixed in the app', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Get started free', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await toOtherDefault(page, 'First_Draft');
+  const check = resumeCheck(page);
+  const dialog = page.getByRole('dialog', { name: 'Edit First_Draft' });
+  const fix = async (finding: string, button: string, field: string, typed: string) => {
+    await expect(check.getByText(finding)).toBeVisible();
+    await press(check.getByRole('button', { name: button, exact: true }));
+    const input = dialog.locator(':focus');
+    await expect(input).toHaveAccessibleName(field);
+    await expect(input).toBeInViewport();
+    await input.fill(typed);
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(check.getByText(finding)).toHaveCount(0);
+  };
+
+  await fix(
+    'Your contact details have no phone number.',
+    'Edit contact details at your phone number',
+    'Phone',
+    '+1 206 555 0100',
+  );
+  await press(check.getByRole('button', { name: /^Show \d+ more$/ }).first());
+  await fix(
+    'Web Developer at Example Maps has a start date but no end date.',
+    'Edit dates of Web Developer at Example Maps',
+    'End date',
+    'Present',
+  );
+});
+
+for (const name of [
+  'resumes-check',
+  'resumes-check-clear',
+  'resumes-check-not-read',
+  'resumes-edit-contact',
+  'resumes-edit-dates',
+]) {
   test(`${name} has no accessibility violations and fits a phone`, async ({ page }) => {
     test.setTimeout(120_000);
     const screen = SCREENS.find((each) => each.name === name);
@@ -85,14 +130,18 @@ function linesOf(words: Locator) {
   );
 }
 
-/** Nothing in the check reaches past its card. */
+/** Nothing in the editor, where it is open, or else in the check reaches past its card. */
 async function expectInside(page: Page) {
-  const past = await resumeCheck(page).evaluate((card) => {
+  const dialog = page.getByRole('dialog');
+  const card = (await dialog.count()) > 0 ? dialog : resumeCheck(page);
+  const past = await card.evaluate((card) => {
     const right = card.getBoundingClientRect().right;
-    return Array.from(card.querySelectorAll('button, a, p, h2, h3, li, span'))
+    return Array.from(
+      card.querySelectorAll('button, a, p, h2, h3, h4, li, span, label, input, textarea'),
+    )
       .filter((el) => el.getClientRects().length > 0 && !el.closest('.sr-only'))
       .filter((el) => el.getBoundingClientRect().right > right + 1)
-      .map((el) => el.textContent);
+      .map((el) => el.textContent || el.tagName);
   });
-  expect(past, 'wider than the check').toEqual([]);
+  expect(past, 'wider than its card').toEqual([]);
 }
