@@ -1576,13 +1576,15 @@ describe('the catalog search (#608)', () => {
         software: [
           line('1', { title: 'Principal IT Engineer, Microsoft 365' }),
           line('2', { title: 'Office Administrator' }),
-          line('3', { title: 'Azure Engineer' }),
+          line('3', { title: 'Microsoft Dynamics 365 Consultant' }),
+          line('4', { title: 'M365 Administrator' }),
+          line('5', { title: 'Office 365 Engineer' }),
         ],
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query }));
-    for (const query of ['Office 365', 'O365 admin', 'm365 jobs', 'Microsoft 365 administrator'])
-      expect(await found(query), query).toEqual(['1']);
+    for (const query of ['Office 365', 'O365 admin', 'm365 jobs', 'Office365 administrator'])
+      expect((await found(query)).sort(), query).toEqual(['1', '4', '5']);
   });
 
   it('reads a certificate or a field by the name its jobs have (#1114)', async () => {

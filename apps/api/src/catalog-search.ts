@@ -521,10 +521,10 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   ],
   // #1114
   [/^cc(?:na|np|ie)$/, ['network engineer']],
-  // #1125: no title says its older names, nor "administrator" beside it.
+  // #1125: one product by all its names, which stand side by side in a title (`IS_365`).
   [
-    /^(?:(?:microsoft|ms|office|ms office|microsoft office) 365|[om]365)(?: (?:administrators?|admins?|engineers?))?$/,
-    ['microsoft 365'],
+    /^(?:(?:microsoft|ms|office|ms office|microsoft office) ?365|[om]365)(?: (?:administrators?|admins?|engineers?))?$/,
+    ['microsoft 365', 'office 365', 'm365', 'o365'],
   ],
   [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
   [
@@ -620,6 +620,8 @@ function undated(
       states(title, isYear) === true && (!hasSeason || states(title, isSeason) === true),
   };
 }
+/** Not "Microsoft Dynamics 365", which is other work. */
+const IS_365 = /(?:(?:microsoft|office) |\b[mo])365$/;
 /** The other searches read beside this one: who does the work, and the jobs of a field alone. */
 function alsoRead(query: string): string[] {
   const doer = whoDoes(query);
@@ -1073,7 +1075,13 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       };
       // #840: "data science" is a data scientist's too: that search is read as well.
       const others = alsoRead(typed);
-      const doing = others.map(reader);
+      const doing = others.map((other): ReturnType<typeof reader> => {
+        const read = reader(other);
+        const name = IS_365.exec(other)?.[0].split(' ');
+        return name
+          ? { ...read, hasWords: (have) => inARow(have.title, name) && read.hasWords(have) }
+          : read;
+      });
       const isAlsoCalled = [typed, ...others].flatMap(
         (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
       );

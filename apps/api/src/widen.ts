@@ -380,7 +380,7 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
     )
     // #1125: "jobs IT" as "IT jobs".
     .replace(
-      /^(jobs|roles|positions|openings|vacancies) (it|information technology|tech|technology)(?= (?:in|near) |$)/i,
+      /^(jobs|roles|positions|openings|vacancies),? (it|information technology|tech|technology)(?= (?:in|near) |$)/i,
       '$2 $1',
     );
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line) || isLately(line)) return '';

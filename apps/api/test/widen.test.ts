@@ -1257,7 +1257,7 @@ describe('"jobs IT" as "IT jobs" (#1125)', () => {
   it.each([
     ['jobs IT', 'IT jobs'],
     ['jobs IT in Pune', 'IT jobs in Pune'],
-    ['jobs tech', 'tech jobs'],
+    ['jobs, tech', 'tech jobs'],
     ['openings technology in Pune', 'technology openings in Pune'],
   ])('reads "%s"', (line, usual) => {
     expect(aloneWords(line, ['IN'])).toBe(aloneWords(usual, ['IN']));
