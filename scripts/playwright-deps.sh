@@ -56,10 +56,11 @@ for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com
 done
 echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' |
   sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
-# Fails when any list could not be read. Without the option apt-get only warns, and exits 0.
+# Fails when any list could not be read. Without the option apt-get only warns, and exits 0. A
+# mirror that takes over a minute for its lists is a slow one: the whole step takes 40 s.
 updated=""
 update_lists() {
-  sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q && updated=1
+  sudo timeout 60 apt-get -o APT::Update::Error-Mode=any update -q && updated=1
 }
 switched=0
 switch_mirror() {
@@ -73,7 +74,11 @@ switch_mirror() {
   # went back to the same slow mirror). The list itself is rewritten to the one mirror.
   # No other mirror left: stay on this one.
   local mirror=${others[$switched]:-}
-  [ -n "$mirror" ] || return 0
+  if [ -z "$mirror" ]; then
+    # A later try takes them in turn again: one that did not answer may be back by then.
+    switched=0
+    return 0
+  fi
   switched=$((switched + 1))
   echo "Switching the Ubuntu mirror to $mirror"
   for list in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
@@ -120,7 +125,6 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
       # No mirror answered: the kept packages can still be checked against the runner's own lists.
       # The first try is on its own mirror then, and the later ones take the others in turn.
       restore_sources
-      switched=0
     elif [ -n "$first" ]; then
       # The runner's own may be back by the second try. For that one: then the one that answered.
       others+=("${first%/}" "${others[$((switched - 1))]}")

@@ -397,9 +397,9 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     it('is left too when it cannot be reached, which apt-get alone calls a success', () => {
       kept('libav', '1.0');
       run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1' });
-      expect(noted().match(/sudo timeout 120 apt-get .*/g)).toEqual([
-        'sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q',
-        'sudo timeout 120 apt-get -o APT::Update::Error-Mode=any update -q',
+      expect(noted().match(/sudo timeout 60 apt-get .*/g)).toEqual([
+        'sudo timeout 60 apt-get -o APT::Update::Error-Mode=any update -q',
+        'sudo timeout 60 apt-get -o APT::Update::Error-Mode=any update -q',
       ]);
     });
 
@@ -451,6 +451,15 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
         'Switching the Ubuntu mirror to http://us-east-1.ec2.archive.ubuntu.com/ubuntu',
         `Switching the Ubuntu mirror to ${MAIN}`,
       ]);
+    });
+
+    it('gives the second and third tries different mirrors, also when none answers', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { out } = run({ FAIL_UPDATES: '2', FAIL_TRIES: '2' });
+      const azure = 'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu';
+      const main = `Switching the Ubuntu mirror to ${MAIN}`;
+      // Both stall after the first try; Azure's is back for the third.
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([azure, main, azure]);
     });
 
     it('names a saved set after its run too, so a later run can replace it', () => {
