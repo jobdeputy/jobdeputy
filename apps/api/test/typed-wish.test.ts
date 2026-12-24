@@ -214,6 +214,24 @@ describe('readWish (#890)', () => {
     ['cloud infrastructure or DevOps', ['cloud infrastructure engineer', 'DevOps engineer']],
     ['data platform or help desk', ['data platform engineer', 'help desk technician']],
     ['data, product manager or SRE', ['data engineer', 'product manager', 'SRE']],
+    [
+      'data, business or product analyst or QA',
+      ['data analyst', 'business analyst', 'product analyst', 'QA engineer'],
+    ],
+    [
+      'web, ios or android developer or DevOps',
+      ['web developer', 'ios developer', 'android developer', 'DevOps engineer'],
+    ],
+    [
+      'network or systems administrator or DevOps',
+      ['network administrator', 'systems administrator', 'DevOps engineer'],
+    ],
+    ['systems or business analyst or QA', ['systems analyst', 'business analyst', 'QA engineer']],
+    ['UX or UI designer or help desk', ['UX designer', 'UI designer', 'help desk technician']],
+    [
+      'help desk or IT support manager or QA',
+      ['help desk manager', 'IT support manager', 'QA engineer'],
+    ],
     ['QA or DevOps', ['QA engineer', 'DevOps engineer']],
     ['data analyst or QA', ['data analyst', 'QA engineer']],
     [
@@ -577,6 +595,9 @@ describe('readWish (#890)', () => {
     'data analyst or engineer',
     'data or help desk',
     'UX or QA',
+    'AI / ML',
+    'Cloud / Infrastructure',
+    'data or product manager or QA',
     'product or QA',
     'business or DevOps',
     'data analyst or security',

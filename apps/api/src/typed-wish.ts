@@ -147,17 +147,23 @@ function oneJob(part: string): OneJob | undefined {
   return { short, field, who, isSupport: support !== null, isSenior: senior !== undefined };
 }
 const GO_TOGETHER: readonly (readonly [RegExp, RegExp])[] = [
-  [/^(?:data|business|product|security|cyber ?security|research)$/i, /^(?:analyst|scientist)$/i],
+  [
+    /^(?:data|business|product|systems?|security|cyber ?security|research)$/i,
+    /^(?:analyst|scientist)$/i,
+  ],
   [/^(?:web|mobile|ios|android|java|javascript|python|react|golang)$/i, /^dev(?:eloper)?$/i],
+  [/^(?:network|systems?|security|database)$/i, /^administrator$/i],
+  [/^(?:product|project|program)$/i, /^manager$/i],
+  [/^(?:ux|ui|product)$/i, /^designer$/i],
 ];
 /** Who does a job typed without it. `after` are the jobs after it in the list. */
 function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string | undefined {
   const last = after.at(-1);
   if (isSupport) {
     // "Help desk or IT support manager". Not "help desk or data scientist".
-    if (last?.isSupport && last.who) return last.who;
+    const said = after.find((job) => job.isSupport && job.who)?.who;
     // As employers call them: every "technical support" title in the US files is an engineer's.
-    return /^tech/i.test(field) ? 'engineer' : 'technician';
+    return said ?? (/^tech/i.test(field) ? 'engineer' : 'technician');
   }
   // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
   const isShared = last?.who && !(last.isSupport && /^technician$/i.test(last.who));
@@ -165,10 +171,13 @@ function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string
   if (IS_ENGINEERS.test(field)) return 'engineer';
   // "Data or SRE": who does both is an engineer.
   if (last?.short) return 'engineer';
-  // Said by the next, where the two go together: "data or business analyst or QA", "web or mobile
-  // developer or DevOps". Not "data or product manager or QA".
-  const next = after[0]?.who ?? '';
-  if (GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next))) return next;
+  // Said before the last, where the two go together: "data, business or product analyst or QA". Not
+  // "data or product manager or QA", which stays as typed.
+  const next = after.find((job) => job.who && !job.isSupport)?.who;
+  if (next && !/^engineer$/i.test(next))
+    return GO_TOGETHER.some(([fields, who]) => fields.test(field) && who.test(next))
+      ? next
+      : undefined;
   if (last?.isSupport && last.who) return last.who;
   // "Security or DevOps". Not "UX or QA".
   return last && !last.isSupport && IS_ENGINEERS.test(last.field) && MAY_BE_ENGINEERS.test(field)
@@ -189,6 +198,9 @@ function eitherJob(line: string): { titles: string[]; isSenior: boolean } | unde
   if (parts.length < 2 || parts.length > 5) return undefined;
   const jobs = parts.filter((part) => part !== undefined);
   if (jobs.length < parts.length) return undefined;
+  // "AI / ML" is one field, whoever works in it.
+  if (!/ or /i.test(line) && !jobs.some(({ who, short, isSupport }) => who || short || isSupport))
+    return undefined;
   const titles = jobs.flatMap((job, at) => {
     if (job.short) return [job.short];
     const who = job.who ?? whoDoes(job, jobs.slice(at + 1))?.replace(/^dev$/i, 'developer');
