@@ -938,6 +938,8 @@ describe('"jobs senior" (#1124)', () => {
     ['roles sr. in Austin, TX', 'sr. roles in Austin, TX'],
     ['jobs senior in the UK', 'senior jobs in the UK'],
     ['jobs senior in PA', 'senior jobs in PA'],
+    ['jobs senior CA', 'senior jobs CA'],
+    ['jobs senior ny or nj', 'senior jobs ny or nj'],
     ['jobs senior in the Bay Area', 'senior jobs in the Bay Area'],
   ])('reads "%s"', (last, first) => {
     expect(readWish(last, ['US'])).toEqual(readWish(first, ['US']));
@@ -954,12 +956,14 @@ describe('"jobs senior" (#1124)', () => {
     expect(readWish(line, ['US'])).toEqual(readWish(job, ['US']));
   });
 
-  it.each(['job developer', 'jobs marketing', 'careers consultant'])(
-    'keeps "%s" as typed',
-    (line) => {
-      expect(readWish(line, ['US']).call.query).toBe(line);
-    },
-  );
+  it.each([
+    'job developer',
+    'jobs marketing',
+    'careers consultant',
+    'jobs at Databricks data engineer',
+  ])('keeps "%s" as typed', (line) => {
+    expect(readWish(line, ['US']).call.query).toBe(line);
+  });
 });
 
 describe('a place before the rest of the line (#1122)', () => {

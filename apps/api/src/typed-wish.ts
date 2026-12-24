@@ -963,8 +963,9 @@ const JOBS_FIRST = /^(jobs|roles|positions|openings|vacancies),? (?:(senior|sr\.
  */
 function jobsFirst(line: string, home: readonly string[]): string {
   const [, jobs, level, after = ''] = JOBS_FIRST.exec(line) ?? [];
-  if (!jobs) return line;
-  const isPlace = () => endingPlaces(codesLast(`x ${after}`, home), home)?.rest === 'x';
+  // "Jobs at Databricks data engineer" keeps the employer's "at" after a word.
+  if (!jobs || /^(?:at|with|for|of|from|by) /i.test(after)) return line;
+  const isPlace = () => endingPlaces(codesLast(`jobs ${after}`, home), home)?.rest === 'jobs';
   if (level && (!after || isPlace())) return spaced(`${level} ${jobs} ${after}`);
   const job = endingPlaces(codesLast(after, home), home)?.rest ?? after;
   const isJob =
