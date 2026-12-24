@@ -41,8 +41,7 @@ const notStructured = (error: unknown) =>
  * #1022: the check of the default résumé: what to fix, what could be better and what is worth a
  * look, by rules on its sections (`resumeFindings`), in the browser. No AI, nothing sent or
  * stored, and no score. It reads the same copy as Edit, so a saved edit is checked at once and what
- * it cleared is gone. What the editor can change opens it at the place; the rest says where to
- * change it.
+ * it cleared is gone. Each finding's button opens the editor at its place.
  */
 export function ResumeCheck({
   document,
@@ -137,12 +136,7 @@ export function Findings({
   const beyond = counts.fix + counts.improve + counts.note - findings.length;
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <p className="m-0 text-[0.9375rem] font-[650] text-ink">{countsLine(counts)}</p>
-        {findings.some((finding) => !editFor(finding, resume)) && (
-          <p className="m-0 max-w-[65ch] text-sm text-muted-foreground">{text.inFileNote}</p>
-        )}
-      </div>
+      <p className="m-0 text-[0.9375rem] font-[650] text-ink">{countsLine(counts)}</p>
       {SEVERITIES.map((severity) => (
         <FindingGroup
           key={severity}
@@ -193,27 +187,18 @@ function FindingGroup({
               data-finding={finding.id}
               className="grid min-w-0 gap-2 border-b border-line-soft py-[13px] last:border-b-0 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center @lg:gap-x-[21px]"
             >
-              <span className="grid min-w-0 gap-1">
-                <span className="text-[0.9375rem] wrap-anywhere text-ink">
-                  {findingWords(finding, resume)}
-                </span>
-                {!edit && (
-                  <span className="text-sm text-muted-foreground">
-                    {severity === 'note' ? text.inFileMaybe : text.inFile}
-                  </span>
-                )}
+              <span className="min-w-0 text-[0.9375rem] wrap-anywhere text-ink">
+                {findingWords(finding, resume)}
               </span>
-              {edit && (
-                <Button
-                  variant="outline"
-                  aria-haspopup="dialog"
-                  className="justify-self-start"
-                  onClick={(event) => onEdit(event.currentTarget, edit.at)}
-                >
-                  {edit.label}
-                  {edit.of && <span className="sr-only"> {edit.of}</span>}
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                aria-haspopup="dialog"
+                className="justify-self-start"
+                onClick={(event) => onEdit(event.currentTarget, edit.at)}
+              >
+                {edit.label}
+                {edit.of && <span className="sr-only"> {edit.of}</span>}
+              </Button>
             </li>
           );
         })}

@@ -3994,29 +3994,57 @@ export const en = {
           'dates-reversed': 'This is before the start date. Check both.',
         },
         /** What is not edited here. */
-        rest: 'Everything else, such as your job titles, employers and degrees, stays as it is.',
+        rest: 'Anything in your résumé that isn’t shown here stays as it is.',
       },
       /**
-       * #1022, #1039: education and certifications. A degree and a certification's name count as
-       * proof of skills when a résumé is tailored, so they are not typed here.
+       * #1022, #1039: jobs and projects. A title counts as proof of skills when a résumé is
+       * tailored, as one in the person's file does, so the form says what it is used for.
        */
+      experience: {
+        uses: 'Your deputy tailors résumés from what you write here, so it should be true. A job you add goes above the ones that started before it.',
+        title: 'Job title',
+        employer: 'Employer',
+        employerHint: 'For freelance work, you can write Self-employed.',
+        location: 'Job location',
+        locationHint: 'You can leave this out.',
+        /** The API takes no job without both, and no project without its name. */
+        titleNeeded: 'A job needs its title: write it, or remove the job.',
+        employerNeeded: 'A job needs its employer: write it, or remove the job.',
+        add: 'Add a job',
+        newEntry: 'New job {n}',
+        removeEntry: 'Remove {entry}',
+        projectName: 'Project name',
+        projectNeeded: 'A project needs its name: write it, or remove the project.',
+        addProject: 'Add a project',
+        newProject: 'New project {n}',
+      },
+      /** #1022, #1039: education and certifications, which count as proof of skills too. */
       education: {
         education: 'Education',
-        degreeStays:
-          'A degree stays as your file says it, because it counts as proof of your skills. To add or change one, use your own file.',
+        /** Said once for both. As a title: proof of a skill when a résumé is tailored. */
+        uses: 'Your deputy tailors résumés from your degrees and certifications too, so they should be true.',
         school: 'School or university',
         schoolNeeded: 'Write the school’s name, or remove this entry.',
+        degree: 'Degree',
+        degreeHint: 'Such as BSc or Master of Arts. You can leave this out.',
+        field: 'Field of study',
+        fieldHint: 'Such as Geography. You can leave this out.',
         start: 'Start date',
         startHint: 'You can leave this out.',
         end: 'End date',
         endHint: 'The year is enough. Still studying? Write when you expect to finish.',
+        /** What the résumé says under a school: honours, a thesis, courses. */
+        detail: 'Detail {n} for {entry}',
+        addDetail: 'Add a detail',
+        addDetailTo: 'Add a detail to {entry}',
+        removeDetail: 'Remove detail {n} from {entry}',
         add: 'Add a school',
         newEntry: 'New school {n}',
-        remove: 'Remove',
-        removeEntry: 'Remove {entry}',
         certifications: 'Certifications',
-        nameStays:
-          'A certification’s name stays as your file says it, because it counts as proof of your skills. To add one, or bring back one you removed, use your own file.',
+        certificationName: 'Certification',
+        certificationNeeded: 'A certification needs its name: write it, or remove the entry.',
+        addCertification: 'Add a certification',
+        newCertification: 'New certification {n}',
         issuer: 'Issued by',
         date: 'Date',
         dateHint: 'The year is enough.',
@@ -4053,12 +4081,6 @@ export const en = {
         one: '{count} more isn’t listed. It shows here once some of these are cleared.',
         other: '{count} more aren’t listed. They show here once some of these are cleared.',
       },
-      /** What the editor has no field for, and what the person can do instead. */
-      inFileNote:
-        'Edit changes your contact details, summary, skills and points, your job dates, your schools and their dates, and your links. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
-      inFile: 'Change this in your own file.',
-      /** The same for what is often fine as it is (Worth a look). */
-      inFileMaybe: 'If you want to change this, do it in your own file.',
       /** What opens the editor at the place; `{of}` is read out after it, not shown. */
       open: {
         summary: 'Edit summary',
@@ -4081,6 +4103,9 @@ export const en = {
         ofEntry: 'of {place}',
         education: 'Edit education',
         forEntry: 'for {place}',
+        experience: 'Edit experience',
+        /** A gap: before the later of its two jobs. */
+        before: 'before {place}',
       },
       /** A finding's place, in the résumé's own words. */
       place: {
@@ -4159,7 +4184,7 @@ export const en = {
           other: 'Your skills section lists {names}, but no job or project mentions them.',
         },
         'employment-gap':
-          'There are {count} months between {other} and {place}. Many people add a line about them.',
+          'There are {count} months between {other} and {place}. If you did something then, such as freelance work or study, you can add it. It’s fine as it is, too.',
         'employment-overlap':
           '{other} and {place} overlap by {count} months. That’s fine if you held both; if not, check the dates.',
         'education-empty': 'No education is listed. That’s fine if you left it out on purpose.',

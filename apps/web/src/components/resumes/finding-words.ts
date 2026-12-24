@@ -1,6 +1,7 @@
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import type { ResumeFinding } from '@jobdeputy/shared/resume-findings';
-import { distinct, type EditorPlace, schoolNames } from '@/components/jobs/resume-editor.tsx';
+import { type EditorPlace, schoolNames } from '@/components/jobs/resume-editor.tsx';
+import { distinct } from '@/components/jobs/resume-entries.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 
 // #1022: a finding (packages/shared resume-findings.ts gives only its ID, place and numbers) in
@@ -93,13 +94,25 @@ export interface FindingEdit {
 }
 
 /**
- * How the editor can clear a finding, or null where it can't: it changes the contact details, the
- * summary, the skills, the jobs' points and dates, the schools and their dates, and the projects'
- * points and links (`resumeOf` in resume-editor.tsx).
+ * Where the editor can clear a finding: it has a field for everything the rules look at (`resumeOf`
+ * in resume-editor.tsx). One that says no place opens it at its start.
  */
-export function editFor(finding: ResumeFinding, resume: StructuredResume): FindingEdit | null {
+export function editFor(finding: ResumeFinding, resume: StructuredResume): FindingEdit {
   const { id, section, where } = finding;
-  if (id === 'length-short' || id === 'length-long') return { label: text.open.resume };
+  const start: FindingEdit = { label: text.open.resume };
+  // Nothing in it yet: at its first field.
+  if (id === 'resume-empty') return { ...start, at: { part: 'contact', field: 'name' } };
+  if (id === 'experience-empty') {
+    return { label: text.open.experience, at: { part: 'experience', field: 'add' } };
+  }
+  // A gap is cleared by what belongs in it, never by a changed date.
+  if (id === 'employment-gap') {
+    return {
+      label: text.open.experience,
+      of: fill(text.open.before, { place: placeName(finding, resume) }),
+      at: { part: 'experience', entry: where?.entryIndex, field: 'add' },
+    };
+  }
   if (section === 'summary') return { label: text.open.summary, at: { part: 'summary' } };
   if (section === 'skills') {
     return { label: text.open.skills, at: { part: 'skills', entry: where?.entryIndex } };
@@ -107,7 +120,7 @@ export function editFor(finding: ResumeFinding, resume: StructuredResume): Findi
   const field = where?.field;
   if (section === 'contact') {
     // A contact finding always names its field.
-    if (!field || !(field in text.open.contactField)) return null;
+    if (!field || !(field in text.open.contactField)) return start;
     const at = field as keyof typeof text.open.contactField;
     return {
       label: text.open.contact,
@@ -117,17 +130,15 @@ export function editFor(finding: ResumeFinding, resume: StructuredResume): Findi
   }
   if (section === 'education') {
     if (id === 'education-empty') return { label: text.open.education, at: { part: 'education' } };
-    if (field !== 'start' && field !== 'end') return null;
+    if (field !== 'start' && field !== 'end') return start;
     return {
       label: text.open.education,
       of: fill(text.open.forEntry, { place: placeName(finding, resume) }),
       at: { part: 'education', entry: where?.entryIndex, field },
     };
   }
-  if (section !== 'experience' && section !== 'projects') return null;
+  if (section !== 'experience' && section !== 'projects') return start;
   if (field === 'start' || field === 'end' || field === 'link') {
-    // What a gap asks for is a line about it, which has no field: never a changed date.
-    if (id === 'employment-gap') return null;
     return {
       label: field === 'link' ? text.open.link : text.open.dates,
       of: fill(text.open.ofEntry, { place: placeName(finding, resume) }),
@@ -135,7 +146,7 @@ export function editFor(finding: ResumeFinding, resume: StructuredResume): Findi
     };
   }
   const point = where?.bulletIndex;
-  if (point === undefined && field !== 'bullets') return null;
+  if (point === undefined && field !== 'bullets') return start;
   return {
     label: point === undefined ? text.open.points : fill(text.open.point, { n: number(point + 1) }),
     of: fill(text.open.of, { place: placeName(finding, resume) }),

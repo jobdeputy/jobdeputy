@@ -1154,6 +1154,20 @@ export const SCREENS: Screen[] = [
     steps: (page) =>
       toFindingField(page, 'Edit dates of Web Developer at Example Maps', 'End date'),
   },
+  // #1022: a job added, at its title, once Save has asked for its employer.
+  {
+    name: 'resumes-edit-job',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      const job = await toAdded(page, 'Add a job', 'New job 1');
+      await job.getByRole('textbox', { name: 'Job title' }).fill('Park Guide');
+      await press(page.getByRole('dialog').getByRole('button', { name: 'Save changes' }));
+      await job.getByText(/^A job needs its employer/).waitFor();
+      await scrolledTo(job.getByRole('textbox', { name: 'Job title' }));
+    },
+  },
   // #1039: at a school's date, with one added below it.
   {
     name: 'resumes-edit-education',
@@ -1167,6 +1181,19 @@ export const SCREENS: Screen[] = [
       await dialog.getByRole('group', { name: 'New school 1' }).waitFor();
       const school = dialog.getByRole('group', { name: 'BSc at State University' });
       await scrolledTo(school.getByRole('textbox', { name: 'End date' }));
+    },
+  },
+  // #1022: a certification added below the résumé's own.
+  {
+    name: 'resumes-edit-certification',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      const added = await toAdded(page, 'Add a certification', 'New certification 1');
+      const name = added.getByRole('textbox', { name: 'Certification' });
+      await name.fill('Example Mapping Certificate');
+      await scrolledTo(name);
     },
   },
   // Adding on the Résumés page: one in, being checked; one not added (not a PDF or DOCX).
@@ -1742,6 +1769,17 @@ async function toFindingField(page: Page, button: string, field: string) {
   const input = page.getByRole('dialog').getByRole('textbox', { name: field, exact: true });
   await input.first().waitFor();
   await scrolledTo(input.first());
+}
+
+/** #1022: the first draft's editor with an entry added, and that entry. */
+async function toAdded(page: Page, add: string, name: string) {
+  await toOtherDefault(page, 'First_Draft');
+  await press(page.getByRole('button', { name: 'Edit First_Draft' }));
+  const dialog = page.getByRole('dialog');
+  await press(dialog.getByRole('button', { name: add, exact: true }));
+  const added = dialog.getByRole('group', { name, exact: true });
+  await added.waitFor();
+  return added;
 }
 
 async function toProfileRoles(page: Page) {
