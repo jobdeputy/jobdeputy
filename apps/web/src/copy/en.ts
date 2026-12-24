@@ -3001,6 +3001,24 @@ export const en = {
       /** #121: a long posting shows its first lines until asked. */
       postingMore: 'Show the whole posting',
       postingLess: 'Show less',
+      /** #1024: a long section shows its first lines until asked; `{section}` is its heading. */
+      sectionMore: 'Show more',
+      sectionLess: 'Show less',
+      sectionOf: 'of “{section}”',
+      /**
+       * #1024: names for text the posting put under no heading of its own (else the employer's
+       * heading is the name). They say what the text is about, never that something is required.
+       */
+      sectionNames: {
+        start: 'How the posting starts',
+        duties: 'The work',
+        mustHave: 'What they look for',
+        niceToHave: 'Good to have',
+        benefits: 'Pay and benefits',
+        company: 'About the company',
+        legal: 'Equal opportunity statement',
+        other: 'More from the posting',
+      },
       loading: 'Loading the posting',
       loadFailed: 'The posting didn’t load.',
       /** The job was taken down since the list was read. */

@@ -9,6 +9,7 @@ export function Folded({
   title,
   note,
   plain = false,
+  open = false,
   children,
 }: {
   /** Its heading (kept in the summary, so it names the section open or closed). */
@@ -16,10 +17,13 @@ export function Folded({
   note?: ReactNode;
   /** Without a box of its own: inside another one. */
   plain?: boolean;
+  /** Starts open (#1024); the person opens and closes it from there. */
+  open?: boolean;
   children: ReactNode;
 }) {
   return (
     <details
+      open={open}
       className={cn('group/folded min-w-0', plain ? '-my-1' : 'rounded-[14px] border border-line')}
     >
       <summary

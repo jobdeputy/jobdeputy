@@ -138,6 +138,63 @@ test('with a résumé scored for the job, only what it lacks is said, not the pr
   await expect(fit.getByText(/^You have |skills it names|Skills this job names/)).toHaveCount(0);
 });
 
+test('a posting reads in sections, opened and closed by keyboard, all of it one press away (#1024)', async ({
+  page,
+}) => {
+  await open(page, 'matches-posting-sections');
+  const sheet = pane(page);
+  const section = (name: string) =>
+    sheet.locator('details').filter({ has: page.getByRole('heading', { level: 5, name }) });
+  // The work and what they look for start open; the rest is closed under its name, the company last.
+  await expect(sheet.locator('details h5')).toHaveText([
+    "What you'll do",
+    'What we look for',
+    'Nice to have',
+    'Pay and perks',
+    'About Example Maps',
+    'Equal opportunity statement',
+  ]);
+  await expect(section('What we look for').getByText('Clear writing')).toBeVisible();
+  const story = section('About Example Maps');
+  const words = story.getByText(/^Example Maps draws walking maps/);
+  await expect(words).toBeHidden();
+  await story.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(words).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(words).toBeHidden();
+  // A long section has the rest of its own lines behind its own button.
+  const last = section("What you'll do").getByText('Visit a town twice a year');
+  await expect(last).toHaveCount(0);
+  await press(sheet.getByRole('button', { name: "Show more of “What you'll do”" }));
+  await expect(last).toBeVisible();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect
+      .poll(() => sheet.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(0);
+  }
+  // The whole posting as it was written, and back.
+  await press(sheet.getByRole('button', { name: 'Show the whole posting' }));
+  await expect(
+    sheet.getByText(/^Backend Engineer\s+About Example Maps[\s\S]*who applies\.$/),
+  ).toBeVisible();
+  await expect(sheet.locator('h5')).toHaveCount(0);
+  await press(sheet.getByRole('button', { name: 'Show less', exact: true }));
+  await expect(section('What we look for').getByText('Clear writing')).toBeVisible();
+});
+
+test('a heading we don’t know keeps its name and its lines (#1024)', async ({ page }) => {
+  await open(page, 'matches-posting-unknown-heading');
+  const fold = pane(page)
+    .locator('details')
+    .filter({ has: page.getByRole('heading', { level: 5, name: 'Your first ninety days' }) });
+  const line = fold.getByRole('listitem').filter({ hasText: 'Ship a small fix' });
+  await expect(line).toBeHidden();
+  await press(fold.locator('summary'));
+  await expect(line).toBeVisible();
+});
+
 test('the pane opened from an application goes back to Applications', async ({ page }) => {
   await open(page, 'applications-job');
   await expect(page).toHaveURL(/\/applications\/[^/]+$/);

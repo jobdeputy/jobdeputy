@@ -430,6 +430,21 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toFitNoScore,
   },
+  // #1024: a posting in sections under its own headings, then one with a heading no rule knows.
+  {
+    name: 'matches-posting-sections',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: (page) => toPosting(page, POSTING_IN_SECTIONS),
+  },
+  {
+    name: 'matches-posting-unknown-heading',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: (page) => toPosting(page, POSTING_UNKNOWN_HEADING),
+  },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
   {
     name: 'jobs-apply-ask',
@@ -2304,6 +2319,61 @@ async function toBroughtPreview(page: Page) {
   await toBrought(page);
   await page.getByRole('link', { name: 'Open the job' }).click();
   await serverWork(page, page.getByText(/^Matched to “Backend Engineer” at Acme/));
+}
+
+/** #1024: made-up postings, pasted by the person, open in the job's pane. */
+const POSTING_IN_SECTIONS = `Backend Engineer
+
+About Example Maps
+Example Maps draws walking maps for small towns. We started at a kitchen table and still argue about footpaths.
+
+What you'll do
+You will own the service that turns survey notes into maps. You will work with two surveyors and a designer.
+- Design and run the map service
+- Keep the nightly build under ten minutes
+- Fix what walkers report
+- Write down how things work
+- Share the on-call week with three others
+- Review your teammates' changes
+- Help choose what we build next
+- Visit a town twice a year
+
+What we look for
+- Five years building backend systems
+- TypeScript and SQL
+- Clear writing
+
+Nice to have
+- You have drawn a map
+
+Pay and perks
+- $120,000 to $140,000 a year
+- 25 days off
+
+Example Maps is an equal opportunity employer and welcomes everyone who applies.`;
+
+const POSTING_UNKNOWN_HEADING = `Backend Engineer
+
+What you'll do
+- Run the map service
+- Fix what walkers report
+
+Your first ninety days
+- Walk one of our routes with a surveyor
+- Ship a small fix in your first week
+
+Requirements
+- TypeScript and SQL`;
+
+async function toPosting(page: Page, posting: string) {
+  await toSearch(page);
+  await findBox(page).fill(posting);
+  await page.getByText(/^Looks like a job’s text/).waitFor();
+  await page.getByLabel('Company', { exact: true }).fill('Example Maps');
+  await page.getByRole('button', { name: 'Add the job' }).click();
+  await serverWork(page, page.getByText('Saved “Backend Engineer”. It’s in Jobs for you.'));
+  await page.getByRole('link', { name: 'Open the job' }).click();
+  await page.getByRole('heading', { level: 5, name: "What you'll do" }).waitFor();
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */
