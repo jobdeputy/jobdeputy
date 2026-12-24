@@ -317,6 +317,9 @@ describe('who asks, and of what employer (#999)', () => {
     ['data internship paid summer 2027', 'data internship summer 2027'],
     ['data internship paid or unpaid', 'data internship'],
     ['software engineer with equity remote', 'software engineer remote'],
+    ['software engineer faang good benefits', 'software engineer'],
+    ['software engineer 5 years experience good benefits', 'software engineer'],
+    ['data internship at a startup paid', 'data internship'],
     ['software engineer good benefits remote', 'software engineer remote'],
     ['software engineer with good benefits Seattle', 'software engineer Seattle'],
   ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));

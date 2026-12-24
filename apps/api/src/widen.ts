@@ -522,7 +522,7 @@ export function widened(
     const after = whole.slice(at + said.length).trim();
     return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
   });
-  for (const words of UNLISTED) line = line.replace(words, ' ');
+  for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
