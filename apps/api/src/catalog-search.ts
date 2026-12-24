@@ -519,6 +519,13 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
     /^(?=.*\b(?:ios|objective c)\b)(?=.*\b(?:swift|objective c)\b)(?:(?:ios|swift|objective c|mobile|app|developers?|engineers?)(?: |$)){1,6}$/,
     ['ios developer'],
   ],
+  // #1114
+  [/^cc(?:na|np|ie)$/, ['network engineer']],
+  [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
+  [
+    /^(?:autonomous (?:vehicles?|cars?)|self driving(?: (?:cars?|vehicles?))?)(?: engineers?)?$/,
+    ['autonomous driving'],
+  ],
   [/^cloud computing$/, ['cloud engineer']],
   // #1048
   [/^(?:qa automation|automation qa|automated testing)$/, ['qa automation engineer']],

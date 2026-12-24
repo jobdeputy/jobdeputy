@@ -1570,6 +1570,27 @@ describe('the catalog search (#608)', () => {
     expect(await found('iOS Swift designer')).toEqual([]);
   });
 
+  it('reads a certificate or a field by the name its jobs have (#1114)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Network Engineer' }),
+          line('2', { title: 'Java Engineer, Security' }),
+          line('3', { title: 'Perception Engineer, Autonomous Driving' }),
+          line('4', { title: 'Engineer, Autonomous Systems' }),
+          line('5', { title: 'JavaScript Developer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['CCNA', 'ccnp jobs']) expect(await found(query), query).toEqual(['1']);
+    for (const query of ['java microservices', 'Java microservices developer'])
+      expect(await found(query), query).toEqual(['2']);
+    // Not every autonomous system is a car.
+    for (const query of ['autonomous vehicles', 'self-driving cars', 'autonomous vehicle engineer'])
+      expect(await found(query), query).toEqual(['3']);
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({
