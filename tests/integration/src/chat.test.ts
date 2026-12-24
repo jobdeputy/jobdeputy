@@ -245,7 +245,8 @@ describe('the chat endpoint (#857, deployed)', () => {
     expect(last).toMatchObject({ type: 'done' });
     expect(text).toContain('No card was shown, and nothing was changed. Not found');
     expect(text).not.toContain('Not Yours');
-    expect(changes).toEqual([
+    // One reply's tools run at once, so either card may be the first.
+    expect(changes.toSorted((a, b) => b.kind.localeCompare(a.kind))).toEqual([
       {
         kind: 'stage',
         jobId: mine,
