@@ -65,9 +65,14 @@ const KINDS_OF_EMPLOYER = new RegExp(
  */
 const BENEFIT =
   '(?:(?:(?:good|great|best|full) )?benefits|unlimited (?:pto|vacation)|equity|stock options)';
-const BENEFITS_SAID = `${BENEFIT}(?:(?:,? and |, ?| )${BENEFIT}){0,2}(?=\\s*$| (?:in|near)\\b)`;
+const BENEFITS_SAID = `${BENEFIT}(?:(?:,? and |, ?| )${BENEFIT}){0,2}\\b`;
 const BENEFITS = new RegExp(
-  `,? with ${BENEFITS_SAID}|(?<=\\b(?:engineer|developer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|job|role|remote|intern|internship)s?),? ${BENEFITS_SAID}`,
+  `,? with ${BENEFITS_SAID}(?! (?:admin\\w*|analy\\w*|manage\\w*|research\\w*|experience|knowledge|and)\\b)|(?<=\\b(?:engineer|developer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|job|role|remote|intern|internship)s?),? ${BENEFITS_SAID}(?=\\s*(?:,|$)| (?:in|near|${PLAIN_FILTER})\\b)`,
+  'gi',
+);
+/** As before one, above: "internship paid or unpaid", but not "intern paid social". */
+const PAID_AFTER = new RegExp(
+  `(?<=\\bintern(?:s|ships?)?),? (?:unpaid(?: or | ?/ ?)${PAID}|${PAID}(?:(?: or | ?/ ?)unpaid)?)\\b`,
   'gi',
 );
 /** What a person says of themselves or the employer, which no job lists. */
@@ -94,7 +99,7 @@ const UNLISTED = [
   // #999: who is asking. Not the work of a "veteran affairs analyst".
   /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b(?!['’]| (?:affairs|health\w*|services?|benefits)\b)/gi,
   BENEFITS,
-  /(?<=\bintern(?:s|ships?)?),? paid\b/gi,
+  PAID_AFTER,
   UNSAID_OF_INTERNSHIPS,
 ];
 /** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
