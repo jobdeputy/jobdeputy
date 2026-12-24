@@ -1,4 +1,5 @@
 import type { JobSponsorship } from '@jobdeputy/shared/catalog-job';
+import type { SearchCounts } from '@jobdeputy/shared/search-counts';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchPreferences } from './answers.ts';
 import { useApi } from './index.ts';
@@ -19,6 +20,16 @@ export interface FirstJob {
   credit?: string;
 }
 
+/** What `GET /me/first-jobs` answers. */
+export interface FirstJobsReply {
+  jobs: FirstJob[];
+  /**
+   * #1025: how many open jobs the saved search finds. Absent when nobody can say (the catalog is
+   * off, or there is no job title or country to search by): say nothing then, never "0".
+   */
+  counts?: SearchCounts;
+}
+
 /**
  * The first jobs, for the job titles, settings and profile as they are now: another list once one
  * of them changes, and read again each time the page opens (the right-to-work answers count too).
@@ -32,7 +43,7 @@ export function useFirstJobs(wanted: boolean) {
   const titles = roles?.map((role) => `${role.roleId}:${role.version}`);
   return useQuery({
     queryKey: ['first-jobs', titles, search?.version, profile?.version],
-    queryFn: async () => (await api.request<{ jobs: FirstJob[] }>('GET', '/me/first-jobs')).jobs,
+    queryFn: async () => (await api.request<FirstJobsReply>('GET', '/me/first-jobs')).jobs,
     enabled: wanted && titles !== undefined && titles.length > 0 && !!search && !!profile,
     staleTime: 0,
     refetchOnWindowFocus: false,

@@ -19,6 +19,7 @@ import {
   type HttpResponse,
   json,
   problem,
+  type SearchCounts,
   setRequestKeys,
   type Tier,
   validationProblem,
@@ -38,6 +39,7 @@ import {
 } from './catalog-search.js';
 import { placesRespelled, respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
+import { withProfileSkills } from './search-counts.js';
 import { readWish, type Understood } from './typed-wish.js';
 import { aloneWords, inSupportLines, widened, withoutSkills } from './widen.js';
 
@@ -50,7 +52,8 @@ export const FIRST_JOBS = 5;
  * #548 (docs/flows/catalog.md, "The first jobs"): `GET /me/first-jobs`, what Matches shows before
  * the person has any: a few open jobs the shared catalog already holds that Matches' own filter
  * would keep for their target roles and settings. It only reads: nothing is saved, no employer's
- * site is asked and no model is called.
+ * site is asked and no model is called. #1025: with how many open jobs the saved search finds,
+ * counted in the same pass.
  */
 export interface FirstJobsDeps {
   preferences: Pick<PreferencesRepository, 'getSearch' | 'listRoles'>;
@@ -139,7 +142,8 @@ export function firstSearch(
 ): CatalogSearch | undefined {
   // With no role every IT job would "fit".
   if (saved.roles.length === 0) return undefined;
-  return savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn).search;
+  const { search } = savedSearch({ limit: SEARCH_PAGE_MAX }, saved, country, needsSponsorshipIn);
+  return search && { ...search, counts: true };
 }
 
 /**
@@ -240,11 +244,30 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
   try {
     switch (event.routeKey) {
       case 'GET /me/first-jobs': {
-        const { saved, country, needsSponsorshipIn } = await readPerson(userId, deps);
+        let unread: unknown;
+        const { saved, country, needsSponsorshipIn, skills } = await readPerson(userId, {
+          ...deps,
+          profiles: {
+            get: (id) =>
+              deps.profiles.get(id).catch((error: unknown) => {
+                unread = error;
+                return undefined;
+              }),
+          },
+        });
+        if (unread) {
+          // With no saved place the profile's country says where to look: no answer without it.
+          if (saved.search.locations.length === 0) throw unread;
+          logger.warn('Profile not read: counts say nothing of its skills', { error: unread });
+        }
         const search = firstSearch(saved, country, needsSponsorshipIn);
         if (!search) return json(200, { jobs: [] });
-        const { jobs } = await deps.search(search);
-        return json(200, { jobs: spread(jobs, FIRST_JOBS) });
+        const { jobs, counts } = await deps.search(search);
+        const reply: { jobs: FoundJob[]; counts?: SearchCounts } = {
+          jobs: spread(jobs, FIRST_JOBS),
+          ...(counts ? { counts: unread ? counts : withProfileSkills(counts, skills) } : {}),
+        };
+        return json(200, reply);
       }
       case 'GET /me/open-jobs': {
         const asked = openJobsQuery.safeParse(event.queryStringParameters ?? {});
@@ -358,6 +381,7 @@ async function readPerson(userId: string, deps: FirstJobsDeps) {
   return {
     saved,
     country: profile?.location?.country,
+    skills: profile?.skills ?? [],
     needsSponsorshipIn: (applicant?.workAuthorization ?? [])
       .filter((w) => w.needsSponsorship)
       .map((w) => w.country),

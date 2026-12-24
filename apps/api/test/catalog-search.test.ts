@@ -1,6 +1,6 @@
 import { manifestKey, type SnapshotLine, shardKey, shardText } from '@jobdeputy/catalog';
 import { type FilterProfile, jobFilter } from '@jobdeputy/catalog/filter';
-import { type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
+import { type CatalogSwitches, catalogSwitches, searchCountsSchema } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { IT_FAMILIES } from '../../../packages/catalog/src/classify/packs/it.js';
 import {
@@ -1928,6 +1928,113 @@ describe('the catalog search (#608)', () => {
     const answer = await search({ country: ['US', 'GB'], wanted });
     expect(ids(answer)).toEqual(['3']);
     expect(answer.leftOut).toEqual({ minPay: 1, excludeWords: 1 });
+  });
+
+  describe('the counts (#1025)', () => {
+    const NOW = Date.parse('2026-12-24T15:00:00Z');
+    const isAddable = (url: string) => !url.includes('/x');
+
+    it('counts every job that matches and those the link accepts, with no more reads', async () => {
+      const jobs = [
+        line('1', { facets: { skills: ['Python'] }, firstSeenAt: '2026-12-20T00:00:00.000Z' }),
+        line('x2', { facets: { skills: ['Python'] } }),
+        line('3', { title: 'Office Manager' }),
+      ];
+      const plain = searcher(published({ software: jobs }));
+      const counting = searcher(published({ software: jobs }));
+      plain.state.now = NOW;
+      counting.state.now = NOW;
+      const asked = { country: 'US', wanted: wants({}, ['Backend Engineer']), link: isAddable };
+      const { counts, ...answer } = await counting.search({ ...asked, counts: true });
+      // The same answer as without them, from the same files.
+      expect(await plain.search(asked)).toEqual(answer);
+      expect(counting.get.mock.calls).toEqual(plain.get.mock.calls);
+      expect(answer.total).toBe(1);
+      expect(searchCountsSchema.parse(counts)).toEqual({
+        matching: {
+          total: 2,
+          addedThisWeek: 1,
+          namingSkills: 2,
+          topSkills: [{ skill: 'Python', jobs: 2 }],
+        },
+        addable: {
+          total: 1,
+          addedThisWeek: 1,
+          namingSkills: 1,
+          topSkills: [{ skill: 'Python', jobs: 1 }],
+        },
+        countries: ['US'],
+        countedOn: '2026-12-24',
+      });
+      // A second count, from the container's memory: the manifest alone is read.
+      counting.get.mockClear();
+      await counting.search({ ...asked, counts: true });
+      expect(counting.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts by the saved filters, the three that leave jobs out too', async () => {
+      const salary = { max: 200_000, currency: 'USD', period: 'year' as const };
+      const good = { salary, postedAt: '2026-12-22T00:00:00Z' };
+      const jobs = [
+        line('1', good),
+        line('x1', good),
+        line('2', { ...good, companyName: 'Example, Inc.' }),
+        line('x2', { ...good, companyName: 'Example, Inc.' }),
+        line('3', { ...good, postedAt: '2026-11-01T00:00:00Z' }),
+        line('4', { postedAt: good.postedAt }),
+      ];
+      const { search, state } = searcher(published({ software: jobs }));
+      state.now = NOW;
+      const wanted = wants(
+        { excludeCompanies: ['Example'], postedWithin: 'week', payStatedOnly: true },
+        ['Backend Engineer'],
+      );
+      const answer = await search({ country: 'US', wanted, link: isAddable, counts: true });
+      expect(answer.counts?.matching.total).toBe(2);
+      expect(answer.counts?.addable.total).toBe(answer.total);
+      // Still only of the jobs the link accepts.
+      expect(answer.leftOut).toEqual({ excludeCompanies: 1, postedWithin: 1, payStatedOnly: 1 });
+    });
+
+    it('counts a job of two countries once, and names only the countries with jobs', async () => {
+      const both = line('x1', { countries: ['US', 'GB'] });
+      const files = new Map([
+        ...published({ software: [both] }),
+        ...published({ software: [both, line('2')] }, 'gb'),
+      ]);
+      const asked = { link: isAddable, counts: true as const };
+      const two = await searcher(files).search({ country: ['US', 'GB'], ...asked });
+      expect(two.counts).toMatchObject({
+        matching: { total: 2 },
+        addable: { total: 1 },
+        countries: ['US', 'GB'],
+      });
+      const one = await searcher(published({ software: [both] })).search({
+        country: ['US', 'GB'],
+        ...asked,
+      });
+      expect(one.counts?.countries).toEqual(['US']);
+    });
+
+    it('leaves clearances out of the skills', async () => {
+      const facets = { skills: ['Python'], clearances: ['Secret clearance'] };
+      const { search } = searcher(published({ software: [line('1', { facets })] }));
+      const { counts } = await search({ country: 'US', counts: true });
+      expect(counts?.matching.topSkills).toEqual([{ skill: 'Python', jobs: 1 }]);
+    });
+
+    it('says when a file could not be read, and nothing when the catalog can’t say', async () => {
+      const files = published({ software: [line('1')], data: [line('2')] });
+      files.delete(shardKey({ country: 'us', field: 'it', family: 'data' }, '1-0'));
+      const { search, state } = searcher(files);
+      const asked = { country: 'US', counts: true as const };
+      expect((await search(asked)).counts).toMatchObject({ matching: { total: 1 }, partial: true });
+      // Nothing published there; not asked for; the catalog off.
+      expect(await search({ ...asked, country: 'GB' })).not.toHaveProperty('counts');
+      expect(await search({ country: 'US' })).not.toHaveProperty('counts');
+      state.switches = catalogSwitches.parse({ ...ON, enabled: false });
+      expect(await search(asked)).not.toHaveProperty('counts');
+    });
   });
 
   it('searches several countries, a job of two of them once (#619)', async () => {

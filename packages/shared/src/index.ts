@@ -30,6 +30,7 @@ export * from './reports.js';
 export * from './resume.js';
 export * from './resume-checks.js';
 export * from './resume-findings.js';
+export * from './search-counts.js';
 export * from './skill-answers.js';
 export * from './tailoring.js';
 export * from './text.js';

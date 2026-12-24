@@ -1,8 +1,10 @@
+import { searchCountsSchema } from '@jobdeputy/shared/search-counts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchesPage } from '../src/components/jobs/matches-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
+import type { FirstJobsReply } from '../src/lib/api/first-jobs.ts';
 import { ApiContext, ApiError } from '../src/lib/api/index.ts';
 
 afterEach(() => {
@@ -55,6 +57,16 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     expect(
       jobs.getByText('Tailspin Toys · United States · Remote · Posted Dec 16, 2026'),
     ).toBeTruthy();
+  });
+
+  it('comes with the counts of the saved search in the test build, as the API gives them (#1025)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    expect(await api.request('GET', '/me/first-jobs')).toEqual({ jobs: [] });
+    await api.request('POST', '/me/roles', { title: 'Backend engineer' });
+    const { jobs, counts } = await api.request<FirstJobsReply>('GET', '/me/first-jobs');
+    const { matching, addable } = searchCountsSchema.parse(counts);
+    expect(addable.total).toBe(jobs.length);
+    expect(matching.total).toBeGreaterThan(addable.total);
   });
 
   it('adds one with a search of that job alone, and gives way to Matches', async () => {
