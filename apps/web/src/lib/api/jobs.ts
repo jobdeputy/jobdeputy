@@ -9,6 +9,7 @@ import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
 import type { CatalogSalary, JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
+import type { FitLines } from '@jobdeputy/shared/fit-lines';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -112,7 +113,13 @@ export interface Job extends JobSummary {
   externalId?: string;
   /** #1020: what the catalog says of a job a search found (absent when it can't say). */
   level?: string;
+  /** The skills the posting names: the catalog's, else (#1023) those found in its own text. */
   skills?: string[];
+  /**
+   * #1023: its skills and level next to what the person saved, only the lines both sides can
+   * back; absent when there is none. No screen shows it yet.
+   */
+  fitLines?: FitLines;
   description?: string;
   descriptionTruncated?: boolean;
   /**

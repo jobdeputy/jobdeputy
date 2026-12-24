@@ -151,6 +151,16 @@ Each task call is its own transaction: the crawl stores `relevance.calls` and `r
 
 One delivery scores a crawl at a time. The one that starts the run holds it for 6 minutes (`relevance.leaseUntil`, longer than the worker runs); a duplicate delivery of the same crawl arriving meanwhile skips. A retry after a failed attempt comes after the queue's 30-minute visibility timeout, finds the lease passed, and takes the run over. Each delivery stores its calls, changes the jobs, and ends the run only while it still holds its lease (`relevance.leaseId`, random per delivery); one that finds it lost stops quietly.
 
+## Why a job fits, in lines (#1023)
+
+When one job opens, `GET /me/jobs/{jobId}` also answers `fitLines` (`packages/shared/src/fit-lines.ts`): what the posting says next to what the person saved. Rules only: no AI, nothing stored, and the score is neither read nor changed. No screen shows them yet.
+
+- **Skills:** the skills the posting names, sorted into in the profile, not in the profile yet, learning, and not for me. The names come from the catalog's facts of a found job, else from the job's own text (`readItFacts`, in code). They are compared as the match score compares them (`holdsSkill`, `skillKey`). The list can't tell a must-have from a nice-to-have, so it is "skills it names". A count comes with 3 names or more (`MIN_WORD_LIST_SKILLS`).
+- **Level:** the catalog's level of a found job, next to the levels the person asked for: those of the role it fits best, else of every role its title matched, else the search's. It is what they want, not what they are.
+- **A line needs both sides.** No skill in the profile, no level on the job, or a role that takes any level: that line is left out. A brought job gets no level, since its match may be wrong.
+- The person's side is read at the same time as the catalog's. If any of those reads fails, the job is shown without its lines.
+- Only the web app's own token gets them: never a list, the extension, or an assistant.
+
 ## What a job's state can be
 
 ```mermaid

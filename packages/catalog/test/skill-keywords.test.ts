@@ -1,6 +1,11 @@
 import { JOB_KEYWORDS_PROMPT, matchScore } from '@jobdeputy/shared/match-score';
 import { describe, expect, it } from 'vitest';
-import { draftKeywords, MIN_WORD_LIST_SKILLS, wordListKeywords } from '../src/skill-keywords.js';
+import {
+  draftKeywords,
+  MIN_WORD_LIST_SKILLS,
+  wordListKeywords,
+  wordListSkills,
+} from '../src/skill-keywords.js';
 
 const POSTING =
   'Backend engineer. You will build services in Golang on Kubernetes and AWS, with PostgreSQL. Nice to have: Kafka.';
@@ -21,6 +26,12 @@ describe('wordListKeywords (#611)', () => {
     expect(wordListKeywords('Registered nurse. Java and Python a plus.')).toBeUndefined();
     expect(wordListKeywords('Java, Python and SQL.')).toHaveLength(3);
     expect(wordListKeywords('')).toBeUndefined();
+  });
+
+  it('names the skills alone, under the floor too (#1023)', () => {
+    expect(wordListSkills('Registered nurse. Java and Python a plus.')).toEqual(['Java', 'Python']);
+    expect(wordListSkills('ASP.NET services in C#.')).toEqual(['C#']);
+    expect(wordListSkills('')).toEqual([]);
   });
 
   it('keeps only names the score code finds in the posting, so the résumé is matched alike', () => {

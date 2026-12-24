@@ -70,6 +70,11 @@ export type KeywordSource = (typeof KEYWORD_SOURCES)[number];
  * aliases, or matching change, so scores made by different code are never compared.
  */
 export const MATCH_SCORE_VERSION = 3;
+/**
+ * Fewer skills found in code than this give no score (#611), and no count beside a job (#1023):
+ * with one or two, a single skill moves the share by 50 points or more, which says nothing.
+ */
+export const MIN_WORD_LIST_SKILLS = 3;
 /** At most this many keywords are kept per job. */
 export const MAX_JOB_KEYWORDS = 30;
 /** Longer "keywords" are sentences, not keywords. */

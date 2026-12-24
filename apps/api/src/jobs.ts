@@ -19,7 +19,10 @@ import {
   type Job,
   JobRepository,
   type JobSummaryItem,
+  PreferencesRepository,
+  ProfileRepository,
   type SentResult,
+  SkillAnswersRepository,
   ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
@@ -38,6 +41,7 @@ import {
   companyLimitFor,
   compareRank,
   createLogger,
+  fitLines,
   fitScore,
   followUpBody,
   type HttpResponse,
@@ -77,6 +81,7 @@ import { autoApplyStageItem } from './auto-apply.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
 import { employerLinksPage, employerLinksQuery } from './employer-links.js';
 import { concurrentUpdateProblem } from './errors.js';
+import { type FitReads, fitPerson, ownSkills } from './fit-lines.js';
 
 const logger = createLogger('api-jobs');
 
@@ -108,6 +113,8 @@ export interface JobsDeps {
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #554: where the person needs visa sponsorship (Matches puts known sponsors first there). */
   applicants: Pick<ApplicantRepository, 'get'>;
+  /** #1023: the person's side of one job's fit lines, read-only (their own app alone). */
+  fitReads: FitReads;
   /** #551: the person's daily top 3 (`usage` `PICKS#`), read-only. */
   dailyPicks: Pick<DailyPicksRepository, 'latest'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -172,6 +179,11 @@ export function defaultDeps(): JobsDeps {
     }),
     companies: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
+    fitReads: {
+      profiles: new ProfileRepository(client, USERS_TABLE_NAME),
+      skillAnswers: new SkillAnswersRepository(client, USERS_TABLE_NAME),
+      preferences: new PreferencesRepository(client, PREFERENCES_TABLE_NAME),
+    },
     dailyPicks: new DailyPicksRepository(client, {
       usage: USAGE_TABLE_NAME,
       jobs: JOBS_TABLE_NAME,
@@ -423,6 +435,29 @@ async function catalogFacts(job: Job, deps: JobsDeps) {
     ...(!job.workplace && found.workplace ? { workplace: found.workplace } : {}),
     ...(found.level ? { level: found.level } : {}),
     ...(Array.isArray(skills) && skills.length > 0 ? { skills: skills as string[] } : {}),
+  };
+}
+
+/**
+ * #1023: the skills one job names (the catalog's, else those its own text names) and its fit
+ * lines: they, and its level, next to what the person saved. `facts` is the catalog's word, read
+ * at the same time as the person's side; a brought job has none (its match may be wrong).
+ */
+async function skillsAndFit(
+  job: Job,
+  facts: Promise<{ level?: string; skills?: string[] }> | undefined,
+  deps: JobsDeps,
+) {
+  const own = ownSkills(job);
+  const [found, person] = await Promise.all([
+    facts,
+    fitPerson(job, { skills: !!facts || own.length > 0, level: !!facts }, deps.fitReads),
+  ]);
+  const skills = found?.skills ?? own;
+  const lines = fitLines({ skills, level: found?.level }, person);
+  return {
+    ...(skills.length > 0 ? { skills } : {}),
+    ...(lines ? { fitLines: lines } : {}),
   };
 }
 
@@ -814,12 +849,17 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       // The extension's view has no apply page: no catalog reads, never a write.
       if (!caller.webScope) return json(200, toView(job));
       if (!isBrought(job)) {
-        return json(200, { ...jobView(job), ...(await catalogFacts(job, deps)) });
+        const facts = job.catalogRef ? catalogFacts(job, deps) : undefined;
+        const fit = await skillsAndFit(job, facts, deps);
+        return json(200, { ...jobView(job), ...(await facts), ...fit });
       }
       // #385: a brought job whose match is gone carries no apply page from it: hidden now, and,
       // when the posting itself is gone for good (not a board paused for now), removed from the
       // job so every list shows it without (best effort; no sweep).
-      const { final, ...match } = await catalogMatch(job, deps);
+      const [{ final, ...match }, fit] = await Promise.all([
+        catalogMatch(job, deps),
+        skillsAndFit(job, undefined, deps),
+      ]);
       const gone = match.catalogMatch !== undefined && 'gone' in match.catalogMatch;
       // Not checkable now (catalog off or unreadable): its apply page is hidden too, kept.
       const unread = match.catalogMatch !== undefined && 'unread' in match.catalogMatch;
@@ -830,7 +870,11 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
             logger.warn('Gone match apply page not removed', { error: error as Error });
           });
       }
-      return json(200, { ...jobView(gone || unread ? withoutApply(job) : job), ...match });
+      return json(200, {
+        ...jobView(gone || unread ? withoutApply(job) : job),
+        ...match,
+        ...fit,
+      });
     }
     case 'DELETE /me/jobs/{jobId}/catalog-ref': {
       // #385: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
