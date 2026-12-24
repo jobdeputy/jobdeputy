@@ -119,6 +119,15 @@ describe('a moved file (integration.yml asks git for both of its paths)', () => 
   });
 });
 
+it('Integration counts only the PR’s own changes, not what main got since (#1051)', () => {
+  const text = workflow('integration.yml');
+  expect(text).toContain('fork=$(git merge-base "$BASE" "$HEAD_SHA")');
+  // BASE, main as it is now, is used for nothing else.
+  expect(text.match(/\$\{?BASE\b/g)).toHaveLength(1);
+  expect(text).toContain('if deploys_nothing "$fork" "$HEAD_SHA"; then');
+  expect(text).toMatch(/FORK: \$\{\{ steps\.changes\.outputs\.fork \}\}/);
+});
+
 it('no workflow leaves an integration test file out of a run (JD_SKIP is gone)', () => {
   for (const name of readdirSync(join(ROOT, '.github', 'workflows'))) {
     expect(workflow(name), name).not.toContain('JD_SKIP');

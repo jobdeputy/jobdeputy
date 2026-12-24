@@ -167,8 +167,13 @@ jobs:
             fi
           fi
 
+          # #1051: BASE is main as it is now. The PR's own changes start where its branch left main,
+          # or what main got since would count as the PR's.
+          fork=$(git merge-base "$BASE" "$HEAD_SHA")
+          echo "fork=$fork" >> "$GITHUB_OUTPUT"
+
           # 1. Nothing the stack deploys changed in the whole PR: nothing to test.
-          if deploys_nothing "$BASE" "$HEAD_SHA"; then
+          if deploys_nothing "$fork" "$HEAD_SHA"; then
             echo "This PR changes nothing a stack deploys or the integration tests read: no deploy needed."
             echo "code=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -190,7 +195,7 @@ jobs:
 
           # #232: the account-deletion test runs nightly (it makes a new login), and also here
           # when this PR changes the deletion path, so a break there can't merge untested.
-          if git diff --name-only --no-renames "$BASE" "$HEAD_SHA" | grep -qE \
+          if git diff --name-only --no-renames "$fork" "$HEAD_SHA" | grep -qE \
             '^(apps/worker/src/deletion-worker\.ts|apps/api/src/me\.ts|packages/db/src/(account-repository|user-files)\.ts|tests/integration/src/account-deletion\.test\.ts)$'; then
             echo "This PR changes account deletion: running its test too."
             echo "deletion=true" >> "$GITHUB_OUTPUT"
@@ -219,11 +224,11 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          FORK: ${{ steps.changes.outputs.fork }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if ! git diff --name-only --no-renames "$BASE" "$HEAD_SHA" \
+          if ! git diff --name-only --no-renames "$FORK" "$HEAD_SHA" \
                | grep -qE '^packages/llm/(src/|eval/|package\.json$)|^packages/shared/src/ai\.ts$'; then
             echo "No LLM change in this PR: eval skipped."; exit 0
           fi
