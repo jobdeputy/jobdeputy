@@ -174,13 +174,13 @@ function whoDoes({ field, isSupport }: OneJob, after: readonly OneJob[]): string
     const said = after.find((job) => job.who || job.short);
     const who =
       said && (said.isSupport || /^(?:it|support|it support)$/i.test(said.field)) ? said.who : '';
-    // As employers call them: every "technical support" title in the US files is an engineer's, and
-    // no help desk has engineers or architects.
+    // As employers call them: every "technical support" title in the US files is an engineer's.
     if (/^tech/i.test(field)) return who && !/^technician$/i.test(who) ? who : 'engineer';
-    const has = /help/i.test(field)
-      ? /^(?:technician|analyst|specialist|manager)$/i
-      : /^(?:technician|analyst|specialist|manager|engineer)$/i;
-    return has.test(who ?? '') ? who : 'technician';
+    // No help desk has engineers, and "IT administrator" is no support job's word.
+    const isShared =
+      !(/help/i.test(field) && /^(?:engineer|architect)$/i.test(who ?? '')) &&
+      (said?.isSupport || /^(?:technician|analyst|specialist|manager|engineer)$/i.test(who ?? ''));
+    return who && isShared ? who : 'technician';
   }
   // "Frontend or mobile developer". "Backend or help desk technician" has no backend technician.
   const isTechnicians = last?.isSupport && /^technician$/i.test(last.who ?? '');

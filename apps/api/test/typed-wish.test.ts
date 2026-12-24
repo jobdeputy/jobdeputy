@@ -285,6 +285,11 @@ describe('readWish (#890)', () => {
       'service desk or technical support engineer',
       ['service desk engineer', 'technical support engineer'],
     ],
+    [
+      'IT support or desktop support consultant',
+      ['IT support consultant', 'desktop support consultant'],
+    ],
+    ['IT support or support engineer', ['IT support engineer', 'support engineer']],
     ['QA or DevOps', ['QA engineer', 'DevOps engineer']],
     ['data analyst or QA', ['data analyst', 'QA engineer']],
     [
