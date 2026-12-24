@@ -45,6 +45,8 @@ sequenceDiagram
   M->>M: log: userId, tool, outcome, ms (never values)
 ```
 
+A token that fails the check (malformed, expired, another client's, or signed by another issuer: its `iss` is compared with this pool's first, #1100) answers 401, as no token does. Only a check that can't run (Cognito's signing keys can't be fetched) is ours: 503 with `Retry-After`, which the API's 5xx alarm counts.
+
 The read tools' names, words and answers are in `apps/api/src/read-tools.ts`, which the in-app chat shares ([0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md)). The MCP server registers each one behind the grant check below; the shared file checks no grant itself.
 
 ## The grant check, before every tool (#237, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md))
