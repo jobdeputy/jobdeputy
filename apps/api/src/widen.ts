@@ -696,6 +696,11 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   const line = typed
     .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
     .replace(/\band ?\/ ?or\b/gi, 'or')
+    // "Tier 1, 2 or 3 years experience" is one tier. No job lists the years.
+    .replace(
+      /,? ?\b\d{1,2} or (?:more|\d{1,2})\+? ?(?:years?|yrs?)\b(?: of)?(?: experience)?/gi,
+      ' ',
+    )
     .split(/\s+/)
     .join(' ')
     .trim();
@@ -728,7 +733,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     // "Support for L2 in Austin".
     .replace(
       /(?<=\b(?:support|(?:help|service)?desk|noc|soc|analyst|engineer|technician|specialist)s?(?: jobs?| roles?)?)(?: (?:with|for|in|as|at|of)){1,3} +(?=\n)/gi,
-      ' ',
+      (words) => (/ IN\b/.test(words) && /[a-z]/.test(line) ? words : ' '),
     )
     .replace(/(?: (?:with|for|in|as|at|of)){1,3} +\n *$/, '')
     // "Tier 1 and 3 month contract": the word that joined them.
@@ -768,15 +773,16 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     return (
       (was?.remote ?? is?.remote) === is?.remote &&
       (was?.workplace ?? is?.workplace) === is?.workplace &&
+      (!was?.employmentType || is?.employmentType !== undefined) &&
       (!was?.place || JSON.stringify(was.place) === JSON.stringify(is?.place))
     );
   };
-  const [where = ''] = WORKPLACE.exec(named) ?? [];
-  const last = `${named.replace(WORKPLACE, ' ')} ${where.replace(',', '')}`
-    .split(/\s+/)
-    .join(' ')
-    .trim();
-  return [named, last].find(isKept);
+  const wishLast = (wish: RegExp) => {
+    const [said = ''] = wish.exec(named) ?? [];
+    return `${named.replace(wish, ' ')} ${said.replace(',', '')}`.split(/\s+/).join(' ').trim();
+  };
+  // "Contract operations" is work too.
+  return [named, wishLast(WORKPLACE), wishLast(/\bcontract\b,?/i)].find(isKept);
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
