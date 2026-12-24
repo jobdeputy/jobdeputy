@@ -836,7 +836,11 @@ function leadingPlace(
       (isToolJob(plain, rest) && !isOtherWork(typed, plain)) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
-    if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
+    // "Seattle jobs", "senior Seattle jobs", "Seattle senior jobs".
+    const isJobs =
+      /^(?:(?:senior|sr\.?) )?$/i.test(levels) &&
+      JUST_JOBS.test(rest.replace(/^(?:senior|sr\.?) /i, ''));
+    if (!isJob && !isJobs) continue;
     if (IS_FIELD.test(typed)) continue;
     const at = codes ?? (isCountry(typed) ? typed : undefined);
     const place = endingPlaces(at ? `x in ${at}` : `x ${typed}`, home);
@@ -854,11 +858,17 @@ const WHO_OR_JOBS = new RegExp(`^(?:${JOBS}|(?:${WHO}|intern)s?|${LEVEL})$`, 'i'
 /** Those that alone may be an employer's: "Georgia Power". One of the others has to be there. */
 const VAGUE_WORD =
   /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
+/** Wherever they are said. "Contract" only last: "contract management" is work. */
+const FILTERS =
+  /(?:^| )(?:(?:with )?(?:(?:visa|h-?1b) )?sponsorship|h-?1b(?: visa)?|(?:full|part)[- ]time|contract(?=$))(?= |$)/gi;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
  */
-export function placeLast(line: string, home: readonly string[]): string | undefined {
+export function placeLast(typed: string, home: readonly string[]): string | undefined {
+  // #1122: other filters go last: "Seattle H1B data engineering".
+  const filters = (typed.match(FILTERS) ?? []).map((said) => ` ${said.trim()}`).join('');
+  const line = spaced(typed.replace(FILTERS, ''));
   if (IS_SCHOOL.test(line)) return undefined;
   // "Remote Seattle data science": what is said before the place stays before the work.
   const [first] =
@@ -878,7 +888,7 @@ export function placeLast(line: string, home: readonly string[]): string | undef
     const named = work.filter((word) => !WHO_OR_JOBS.test(word));
     if (named.length === 1 && VAGUE_WORD.test(named[0] ?? '')) continue;
     if (placeAlone(said, home))
-      return `${first}${words.slice(n).join(' ')} ${near} ${inCodes(said, home) ?? said}`;
+      return `${first}${words.slice(n).join(' ')} ${near} ${inCodes(said, home) ?? said}${filters}`;
   }
   return undefined;
 }

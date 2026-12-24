@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readWish } from '../src/typed-wish.js';
+import { placeLast, readWish } from '../src/typed-wish.js';
 
 describe('readWish (#890)', () => {
   it.each([
@@ -926,6 +926,32 @@ describe('a place first (#950)', () => {
     'qa engineer',
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
+});
+
+describe('a place before the rest of the line (#1122)', () => {
+  it.each([
+    ['senior seattle jobs', 'senior jobs seattle'],
+    ['seattle jobs senior', 'senior jobs seattle'],
+    ['sr NYC tech jobs', 'sr tech jobs NYC'],
+    ['seattle senior jobs', 'senior jobs seattle'],
+  ])('reads "%s"', (first, last) => {
+    expect(readWish(first, ['US'])).toEqual(readWish(last, ['US']));
+  });
+
+  it.each([
+    ['Seattle data engineering visa sponsorship', 'data engineering in Seattle visa sponsorship'],
+    ['seattle data engineering h1b', 'data engineering in seattle h1b'],
+    ['seattle h1b data engineering', 'data engineering in seattle h1b'],
+    ['visa sponsorship seattle data science', 'data science in seattle visa sponsorship'],
+    ['remote seattle full time data science', 'remote data science in seattle full time'],
+    ['seattle data science contract', 'data science in seattle contract'],
+  ])('puts the place of "%s" behind the work', (line, moved) => {
+    expect(placeLast(line, ['US'])).toBe(moved);
+  });
+
+  it.each(['staff seattle jobs', 'senior boston scientific jobs'])('reads none in "%s"', (line) => {
+    expect(readWish(line, ['US']).understood).toBeUndefined();
   });
 });
 
