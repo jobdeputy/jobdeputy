@@ -37,7 +37,7 @@ import {
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
  * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
  */
-export const CLASSIFIER_VERSION = 10;
+export const CLASSIFIER_VERSION = 11;
 
 /** How the occupation was found: the step that decided. */
 export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
@@ -118,6 +118,7 @@ interface Pack {
     phrase?: string[];
     all: string[];
     none: string[];
+    noneOf: string[][];
     onet?: string;
     isco?: string;
   }[];
@@ -210,6 +211,10 @@ export function createClassifier(
         }
       }
     }
+    for (const phrase of pack.rules.flatMap((rule) => rule.noneOf ?? [])) {
+      // No word is in every title: such a phrase would switch its rule off.
+      if (words(phrase).length === 0) throw wrong(`the phrase "${phrase}" of a rule has no word`);
+    }
     for (const hint of pack.hints ?? []) {
       if (words(hint.phrase).length === 0) throw wrong(`the hint "${hint.phrase}" has no word`);
     }
@@ -225,6 +230,7 @@ export function createClassifier(
         ...(rule.phrase !== undefined ? { phrase: words(rule.phrase) } : {}),
         all: (rule.all ?? []).flatMap(words),
         none: (rule.none ?? []).flatMap(words),
+        noneOf: (rule.noneOf ?? []).map(words),
         ...(rule.onet !== undefined ? { onet: rule.onet } : {}),
         ...(rule.isco !== undefined ? { isco: rule.isco } : {}),
       })),
@@ -300,6 +306,7 @@ export function createClassifier(
         if (!rule.all.every((word) => says(part, word))) continue;
         // A word the rule excludes counts wherever the title has it ("Recruiter - Backend").
         if (rule.none.some((word) => says(title, word))) continue;
+        if (rule.noneOf.some((phrase) => has(title, phrase))) continue;
         // The rule's own codes. A rule that names none takes the table's for this title, when
         // they are the pack's: its codes are never mixed with a looser match's.
         const own = rule.onet !== undefined || rule.isco !== undefined;

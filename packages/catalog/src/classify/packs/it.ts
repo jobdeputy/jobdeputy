@@ -286,7 +286,14 @@ const NOT_SOFTWARE_ENGINEERING = [
   ...['photonic', 'photonics', 'propulsion', 'aircraft', 'aviation', 'powertrain', 'chassis'],
   ...['battery', 'solar', 'wind', 'renewable', 'fluid', 'structure', 'mep', 'food'],
   ...['beverage', 'pharma', 'hospital', 'shift'],
+  // #1004: titles on dev's boards.
+  ...['weld', 'welding', 'cable', 'substation', 'material', 'materials'],
 ];
+
+/** #1004: a building's fire safety. "Fire" alone is a product's name too ("Fire TV"). */
+const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'].map(
+  (what) => `fire ${what}`,
+);
 
 /** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
 type Codes = Pick<TitleRule, 'onet' | 'isco'>;
@@ -626,7 +633,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network support', none: NOT_DATA_NETWORKS },
       { phrase: 'network technician', none: NOT_DATA_NETWORKS },
       { phrase: 'network operation center' },
-      { all: ['noc'] },
+      // #1004: a nurse's "NOC" is the night shift.
+      { all: ['noc'], none: ['nurse', 'nursing', 'lpn', 'lvn', 'rn', 'cna', 'caregiver', 'carer'] },
     ),
     ...coded(
       SYSTEMS_ADMINISTRATOR,
@@ -797,7 +805,7 @@ const IT_RULES: readonly TitleRule[] = [
     ...coded(
       IT_MANAGER,
       ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING }),
+        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING, noneOf: FIRE_SAFETY }),
       ),
     ),
   ),
