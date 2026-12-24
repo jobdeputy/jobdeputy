@@ -43,7 +43,19 @@ export interface WebSite {
    * `noindex` (#734).
    */
   readonly searchable?: boolean;
+  /**
+   * #789: the token Glama gave for this site's API address. The cell publishes it as a TXT record
+   * at `_glama-claim.<apiDomainName>`. Left out, no record is made.
+   */
+  readonly glamaClaim?: string;
 }
+
+/**
+ * #789: proves to the Glama MCP directory that api.jobdeputy.com is ours. Public by design, not a
+ * secret: anyone can read it in DNS. It must stay published for the claim to hold
+ * (docs/runbooks/search-engines.md, "MCP directories").
+ */
+export const GLAMA_CLAIM = 'glama_claim_Cbuym8o8iiAmMAh6iXUDM6z59KDpyzeT';
 
 /**
  * #111 (decision 0021): managed login's own address for the site's cell, in the site's zone, so
@@ -83,6 +95,7 @@ export const WEB_SITES: Partial<Record<StageName, WebSite>> = {
     ],
     signInDomain: true,
     searchable: true,
+    glamaClaim: GLAMA_CLAIM,
   },
 };
 

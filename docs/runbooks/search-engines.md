@@ -57,10 +57,15 @@ People look for MCP servers in directories (#789). Ours is remote only (`https:/
 | Directory | How we are listed |
 |---|---|
 | [Official MCP Registry](https://registry.modelcontextprotocol.io) | As `io.github.jobdeputy/jobdeputy`, from `server.json` at the repository's root, published by the **MCP Registry** workflow |
-| Glama, PulseMCP | They read the official Registry; nothing to send |
-| mcpservers.org | Its web form |
+| Glama | At <https://glama.ai/mcp/connectors/io.github.jobdeputy/jobdeputy>, read from the official Registry. Claimed with a DNS record (below) |
+| PulseMCP | It reads the official Registry; nothing to send. It had not picked the entry up on 2026-12-23 |
+| mcpservers.org | At <https://mcpservers.org/servers/jobdeputy-com>, sent with its web form and approved on 2026-12-24 |
 | Claude's connector directory | The maintainer's own submission: [claude-directory-listing.md](claude-directory-listing.md) (#244) |
 
 Not used: `punkpeye/awesome-remote-mcp-servers` refuses invitation-only servers (send it once sign-up opens), and mcp.so lists for money only.
+
+**Glama's claim:** prod's cell stack makes a TXT record, `_glama-claim.api.jobdeputy.com`, which proves to Glama that the address is ours. Its value is `GLAMA_CLAIM` in `infra/config/web.ts`. The token is public by design, not a secret. Keep the record: once it is gone, the claim is lost after Glama's 7-day grace period. If Glama gives a new token, change that constant and the value in the test in `infra/test/cell-stack.test.ts`, and release to prod.
+
+**Glama says "Unhealthy"** until a test profile is added on its Admin page (**Test Profile**), because its health check can't sign in without one. Use a dedicated test account, never a real person's and never the monitor account (the same rule as in [claude-directory-listing.md](claude-directory-listing.md)).
 
 **To change the Registry entry:** a published version can never be changed, so edit `server.json` *and* give it a new `version` in the same pull request. Once it is on `main`, start the **MCP Registry** workflow from `main`: first as it is (it only checks the file), then with **Publish** ticked. The workflow signs in with GitHub's own token, which proves the `io.github.jobdeputy` namespace; there is no secret. `infra/test/mcp-registry.test.ts` keeps the entry on prod's address.

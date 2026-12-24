@@ -1654,3 +1654,38 @@ describe('the API at api.<site> (#359)', () => {
     }
   });
 });
+
+describe('the Glama claim (#789)', () => {
+  /** Every TXT record in every stack of the app, with the template it is in. */
+  const txtRecords = (app: App) =>
+    app.node
+      .findAll()
+      .filter((node): node is Stack => node instanceof Stack)
+      .flatMap((stack) => {
+        const t = Template.fromStack(stack);
+        const found = t.findResources('AWS::Route53::RecordSet', { Properties: { Type: 'TXT' } });
+        return Object.values(found).map((record) => ({ t, properties: record.Properties }));
+      });
+
+  it("prod publishes the token under the API's address, in the site's zone", () => {
+    const records = txtRecords(buildApp({ stage: 'prod', env: {} }));
+    expect(records).toHaveLength(1);
+    const [record] = records;
+    // Written out, not read from the config: Glama looks for exactly this name and value.
+    expect(record?.properties).toMatchObject({
+      Name: '_glama-claim.api.jobdeputy.com.',
+      ResourceRecords: ['"glama_claim_Cbuym8o8iiAmMAh6iXUDM6z59KDpyzeT"'],
+    });
+    const zoneParameter = record?.t.toJSON().Parameters[record.properties.HostedZoneId.Ref];
+    expect(zoneParameter.Default).toBe('/jobdeputy/web-zone/jobdeputy.com/id');
+  });
+
+  it.each([
+    ['the shared dev stack', undefined],
+    ['a PR stack', 'pr123'],
+    ['a personal stack', 'nava'],
+  ])('%s has no such record', (_name, owner) => {
+    const app = buildApp({ stage: 'dev', env: {}, ...(owner ? { owner } : {}) });
+    expect(txtRecords(app)).toEqual([]);
+  });
+});

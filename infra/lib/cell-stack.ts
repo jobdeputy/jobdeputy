@@ -76,7 +76,7 @@ import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, MetricFilter, QueryDefinition, QueryString } from 'aws-cdk-lib/aws-logs';
 
-import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
+import { ARecord, HostedZone, RecordTarget, TxtRecord } from 'aws-cdk-lib/aws-route53';
 import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -178,6 +178,8 @@ export interface CellStackProps extends StackProps {
     readonly name: string;
     readonly zoneName: string;
     readonly zoneIdParameter: string;
+    /** #789: published at `_glama-claim.<name>`; left out, no such record. */
+    readonly glamaClaim?: string;
   };
   /** Receive alarm emails. Come from JD_ALERT_EMAIL (comma-separated), never from the repository. */
   readonly alertEmails?: readonly string[];
@@ -1681,6 +1683,14 @@ export class CellStack extends Stack {
       // IPv4 only: a regional API Gateway domain serves no IPv6 unless made dual-stack, so an
       // AAAA record would point at nothing.
       new ARecord(this, 'ApiRecord', { zone, recordName: props.apiDomain.name, target });
+      // #789: claims our entry in the Glama MCP directory; removing it loses the claim.
+      if (props.apiDomain.glamaClaim) {
+        new TxtRecord(this, 'GlamaClaimRecord', {
+          zone,
+          recordName: `_glama-claim.${props.apiDomain.name}`,
+          values: [props.apiDomain.glamaClaim],
+        });
+      }
       apiEndpoint = `https://${props.apiDomain.name}`;
       // With a trailing slash (paths are joined onto it).
       apiUrl = `${apiEndpoint}/`;
