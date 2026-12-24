@@ -287,6 +287,103 @@ describe('in the industry (#992)', () => {
   });
 });
 
+describe('how students say it in the UK and India (#994)', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  it.each([
+    ['year in industry', 'internship'],
+    ['software engineer year in industry', 'software engineer internship'],
+    ['sandwich placement', 'internship'],
+    ['data analyst sandwich year in London', 'data analyst internship in London'],
+    ['industrial placement year', 'internship'],
+    ['2026 batch', 'jobs entry level'],
+    ['java developer 2027 passout', 'java developer entry level'],
+    ['software engineer batch of 2026', 'software engineer entry level'],
+    ['2025 or 2026 batch software engineer', 'software engineer entry level'],
+    ['java developer 2025/2026 passouts', 'java developer entry level'],
+    ['software engineer with a sandwich year in industry', 'software engineer internship'],
+    ['a placement year in industry', 'internship'],
+    ['sandwich placement year in industry', 'internship'],
+    ['2025 batch', 'jobs entry level'],
+    [
+      'java developer 2026 batch or python developer',
+      'java developer or python developer entry level',
+    ],
+    ['java developer 2026 batch or fresher in Pune', 'java developer in Pune entry level'],
+    ['java developer 2025 batch or 2026 batch', 'java developer entry level'],
+    ['java developer fresher or 2026 batch', 'java developer entry level'],
+    ['2026 batch/fresher data analyst', 'data analyst entry level'],
+    ['java developer 2024 to 2026 batch', 'java developer entry level'],
+    ['java developer 2026 batch passouts', 'java developer entry level'],
+    ['2021 batch java developer', 'java developer'],
+    ['java developer 2020 passout 5 years experience', 'java developer'],
+    ['data analyst 0-1 years experience required', 'data analyst entry level'],
+    ['data analyst 0-1 years of professional experience', 'data analyst entry level'],
+    ['0-1 years experience', 'jobs entry level'],
+    ['data analyst 0 to 1 year exp', 'data analyst entry level'],
+    ['data analyst 0-2 years', 'data analyst'],
+    ['placement year in industry', 'internship'],
+    ['software engineer placement year', 'software engineer internship'],
+  ])('%s is %s', (typed, asked) => expect(widened(typed, [], now)).toBe(asked));
+
+  it.each([
+    ['btech jobs', 'jobs entry level'],
+    ['B.Tech', 'jobs entry level'],
+    ['bca fresher', 'jobs entry level'],
+    ['btech 2026 batch', 'jobs entry level'],
+    ['btech jobs in Bangalore', 'jobs in Bangalore entry level'],
+    ['btech in Pune', 'jobs in Pune entry level'],
+    ['java developer btech or python developer', 'java developer or python developer'],
+    ['java developer btech or mca in Pune', 'java developer in Pune'],
+    ['btech openings', 'jobs entry level'],
+    ['btech job vacancy in Pune', 'jobs in Pune entry level'],
+    ['off campus drive', 'jobs entry level'],
+    ['software engineer off campus placement drive', 'software engineer entry level'],
+    ['pool campus recruitment drive 2026', '2026 entry level'],
+    ['off campus recruitment manager btech', 'off campus recruitment manager'],
+    ['off-campus hiring python developer', 'python developer entry level'],
+    ['data analyst no btech', 'data analyst'],
+    ['java developer without a btech degree', 'java developer'],
+    ['mca or java developer', 'java developer'],
+    ['btech/mtech jobs', 'jobs entry level'],
+    ['BE/BTech jobs', 'jobs entry level'],
+    ['java developer B.E/B.Tech/M.E', 'java developer'],
+    ['btech or be fresher', 'jobs entry level'],
+    ['java developer btech required', 'java developer'],
+    ['data analyst btech not required', 'data analyst'],
+    ['btech not required jobs in Pune', 'jobs in Pune'],
+    ['btech required jobs in Pune', 'jobs in Pune entry level'],
+    ['btech or mca jobs', 'jobs entry level'],
+    ['btech jobs remote', 'jobs remote entry level'],
+    ['data analyst bca or mca', 'data analyst'],
+    ['btech jobs senior data engineer', 'jobs senior data engineer'],
+    ['btech jobs 5 years experience', 'jobs'],
+    ['mca java developer', 'java developer'],
+    ['software engineer btech', 'software engineer'],
+  ])('%s in India is %s', (typed, asked) => expect(widened(typed, ['IN'], now)).toBe(asked));
+
+  it.each([
+    'mca sales',
+    'on campus it support manager',
+    'off campus drive',
+    'btech jobs',
+    'batch engineer',
+    'sandwich maker',
+    'industrial engineer',
+    'industrial placement consultant',
+    'sandwich placement coordinator',
+  ])('%s is searched as typed elsewhere', (typed) =>
+    expect(widened(typed, ['US'], now)).toBeUndefined(),
+  );
+
+  it.each([
+    'data analyst 2 year in industry',
+    'software engineer five year in industry',
+    'data analyst 1 year in the industry',
+  ])('%s asks for no internship', (typed) =>
+    expect(widened(typed, [], now) ?? typed).not.toMatch(/intern/),
+  );
+});
+
 describe('a field of study, and what a job is not (#942)', () => {
   it.each([
     ['computer science jobs', 'software developer'],
