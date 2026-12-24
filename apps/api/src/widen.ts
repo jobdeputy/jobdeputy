@@ -626,9 +626,9 @@ export function inSupportLines(line: string): string | undefined {
  */
 const TIER = (() => {
   const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&+] ?|, ?)';
-  const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )';
+  const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\bat )';
   // "LI" is Long Island.
-  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
+  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:levels?|tiers?)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
     '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
@@ -648,7 +648,7 @@ const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
 /** Before a job of one word, where the wish reader leaves them. */
 const OPENING =
-  /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|search|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
+  /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
 /** Where the work is done, as people say it. */
 const WORKPLACE =
   /\b(?:(?:fully|100%)[ -])?(?:remote|hybrid|on[ -]?site|in[ -](?:office|person)|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
@@ -675,6 +675,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
     .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
+    .replace(/ with(?: an?)? experience\b/i, '')
     // "L2 support or L3". "Portland OR" is a place.
     .replace(/^(?:or|and) | (?:or|and)$/g, '')
     .trim();
@@ -688,7 +689,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
       /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level|remote|hybrid|on-?site) /i,
       '',
     )
-    .replace(/ (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)$/i, '');
+    .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
+    .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   const named = /^soc$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
@@ -701,7 +703,11 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   // "Remote desktop support" and "onsite support" are kinds of work: the wish then goes last.
   const isKept = (one: string) => {
     const [was, is] = [line, one].map((said) => readWish(said, home).call);
-    return was?.remote === is?.remote && was?.workplace === is?.workplace;
+    // "Onsite support" may say more once it is "onsite IT support", never less.
+    return (
+      (was?.remote ?? is?.remote) === is?.remote &&
+      (was?.workplace ?? is?.workplace) === is?.workplace
+    );
   };
   const [where = ''] = WORKPLACE.exec(named) ?? [];
   const last = `${named.replace(WORKPLACE, ' ')} ${where.replace(',', '')}`
