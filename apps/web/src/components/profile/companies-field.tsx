@@ -11,7 +11,7 @@ const text = copy.profilePage.search.leaveOut;
 
 /**
  * #1036: the companies to leave out: a name is typed and added, and each one added is listed with
- * its own Remove. A form keeps it as one field (`companies.ts`): the names, and what is typed and
+ * its own ×. A form keeps it as one field (`companies.ts`): the names, and what is typed and
  * not added yet, which a save takes too, so a name typed is never dropped without a word.
  */
 export function CompaniesField({
@@ -121,17 +121,22 @@ export function CompaniesField({
           {names.map((company, at) => (
             <li
               key={company}
-              className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-[22px] border border-line bg-paper py-1 ps-3 pe-1 text-sm font-[650] text-ink"
+              // The prototype's `.profile-chip`; 22px corners are its pill at one line, and hold
+              // a name of several.
+              className="inline-flex min-h-11 max-w-full items-center gap-0.5 rounded-[22px] border border-line bg-surface ps-[15px] text-sm/[1.3] font-[650] text-ink"
             >
-              <span className="min-w-0 wrap-anywhere">{company}</span>
+              <span className="min-w-0 py-2 wrap-anywhere">{company}</span>
               <Button
                 type="button"
                 variant="outline"
+                size="icon"
+                // Over the chip's own edge, so the chip stays 44px.
+                className="-my-px -me-px size-11 border-transparent bg-transparent text-ink-soft hover:translate-y-0 hover:border-line hover:bg-paper-deep focus-visible:-outline-offset-2"
                 aria-label={fill(text.removeName, { company })}
                 aria-disabled={readOnly || undefined}
                 onClick={() => remove(at)}
               >
-                {text.remove}
+                {text.removeMark}
               </Button>
             </li>
           ))}

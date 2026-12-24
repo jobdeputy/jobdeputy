@@ -173,7 +173,7 @@ export function EducationFields({
           value: row[field],
           maxLength: field === 'school' ? MAX.school : MAX.date,
           autoComplete: 'off',
-          error: help.get(`education-${field}-${row.key}`) ?? null,
+          ...help.get(`education-${field}-${row.key}`),
           onChange: (event: { target: { value: string } }) => {
             const typed = event.target.value;
             onChange((was) =>

@@ -74,10 +74,10 @@ describe('the fit lines in one line (#1023)', () => {
 
 describe('the skills a job names, by name (#1023)', () => {
   const labels = {
-    have: 'In your profile:',
-    notInProfile: 'Not in your profile yet:',
-    learning: 'Learning:',
-    notForMe: 'Not for you:',
+    have: 'In your profile',
+    notInProfile: 'Not in your profile yet',
+    learning: 'Learning',
+    notForMe: 'Not for you',
   };
 
   it('are a list for each group, in words', () => {
@@ -95,10 +95,17 @@ describe('the skills a job names, by name (#1023)', () => {
       within(screen.getByRole('list', { name: list }))
         .getAllByRole('listitem')
         .map((each) => each.textContent);
-    expect(names(labels.have)).toEqual(['Go', 'AWS']);
+    expect(names(labels.have)).toEqual(['✓Go', '✓AWS']);
     expect(names(labels.notInProfile)).toEqual(['Kafka']);
     expect(names(labels.learning)).toEqual(['Terraform']);
     expect(names(labels.notForMe)).toEqual(['PHP']);
+    // The state is each list's label, in sight: the ✓ and the colour say it to nobody alone.
+    for (const label of Object.values(labels)) {
+      expect(screen.getByText(label).closest('.sr-only, [aria-hidden]')).toBeNull();
+    }
+    for (const mark of screen.getAllByText('✓')) {
+      expect(mark.getAttribute('aria-hidden')).toBe('true');
+    }
   });
 
   it.each(Object.entries(labels))('with only %s, says only that group', (group, label) => {
@@ -172,7 +179,7 @@ describe('the fit box, before a résumé is tailored (#1023)', () => {
     expect(line.closest('details')).toBeNull();
     const note = await box.findByText('4 skills to check');
     expect(note.closest('details')?.open).toBe(false);
-    expect(box.getByRole('list', { name: 'Not in your profile yet:' }).textContent).toBe(
+    expect(box.getByRole('list', { name: 'Not in your profile yet' }).textContent).toBe(
       'Node.jsPostgreSQLDockerTerraform',
     );
     expect(box.getByText('This job names Node.js. Do you have it?')).toBeTruthy();
@@ -198,16 +205,16 @@ describe('the fit box, before a résumé is tailored (#1023)', () => {
     const { box } = await open({ held: ['TypeScript', 'AWS', 'Node.js', 'PostgreSQL'] });
     await box.findByText('2 skills to check');
     press('I’ll learn it: Docker');
-    const learning = await box.findByRole('list', { name: 'Learning:' });
+    const learning = await box.findByRole('list', { name: 'Learning' });
     expect(learning.textContent).toBe('Docker');
     press('Not for me: Terraform');
-    expect((await box.findByRole('list', { name: 'Not for you:' })).textContent).toBe('Terraform');
+    expect((await box.findByRole('list', { name: 'Not for you' })).textContent).toBe('Terraform');
     expect(box.getByText('Terraform is marked as not for you.')).toBeTruthy();
     expect(box.getByText('That’s every skill to check for this job.')).toBeTruthy();
-    expect(box.queryByRole('list', { name: 'Not in your profile yet:' })).toBeNull();
+    expect(box.queryByRole('list', { name: 'Not in your profile yet' })).toBeNull();
     expect(box.getByText('You have 4 of the 6 skills it names.')).toBeTruthy();
     press('Undo: Terraform');
-    expect((await box.findByRole('list', { name: 'Not in your profile yet:' })).textContent).toBe(
+    expect((await box.findByRole('list', { name: 'Not in your profile yet' })).textContent).toBe(
       'Terraform',
     );
     expect(box.getByText('This job names Terraform. Do you have it?')).toBeTruthy();
@@ -247,7 +254,7 @@ describe('the fit box, before a résumé is tailored (#1023)', () => {
   });
 
   describe('says one skills story at a time, the level always', () => {
-    const PROFILE_STORY = /skills it names|Skills this job names|^In your profile:|^Not in your/;
+    const PROFILE_STORY = /skills it names|Skills this job names|^In your profile$|^Not in your/;
     const TAILORED_STORY = /^This job asks for|Raise your score/;
     const LEVEL = 'Senior: a level you asked for.';
     /** The pane with the résumés' read held; `read` answers it, with one scored for the job or none. */

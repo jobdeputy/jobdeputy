@@ -219,7 +219,7 @@ function FindingGroup({
         })}
       </ul>
       {findings.length > most && (
-        <div className="py-2">
+        <div className="flex">
           <MoreButton open={all} controls={`${id}-list`} onClick={() => setAll((was) => !was)}>
             {all ? text.showLess : plural(text.showMore, findings.length - most)}
           </MoreButton>

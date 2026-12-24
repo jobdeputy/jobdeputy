@@ -353,7 +353,9 @@ describe('education and certifications', () => {
       expect(
         document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent,
       ).toMatch(words);
-      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+      // Advice, not a mistake: only there, and never marked as an error.
+      expect(screen.getAllByText(words)).toHaveLength(1);
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
       save();
       expect((await sent(submit))?.education).toHaveLength(2);
     },
@@ -406,21 +408,26 @@ describe('the help in the form', () => {
     expect(field('Link 2').getAttribute('aria-invalid')).toBeNull();
   });
 
-  it.each<[string, () => HTMLElement, string, RegExp]>([
+  it.each<[string, () => HTMLElement, string, RegExp, 'wrong'?]>([
     ['a phone number', () => field('Phone'), '555 01', /^This looks too short/],
-    ['a link', () => field('Link 1'), 'my page', /^This doesn’t look like a web address/],
-    ['a project’s link', () => field('Link for Trail Finder'), 'my page', /a web address/],
+    ['a link', () => field('Link 1'), 'my page', /^This doesn’t look like a web address/, 'wrong'],
+    ['a project’s link', () => field('Link for Trail Finder'), 'my page', /a web address/, 'wrong'],
     ['an odd date', () => field('Start date', dates(CLERK)), '01/19', /more than one way/],
     ['a year to come', () => field('End date', dates(CLERK)), '2098', /in the future/],
     ['an end before its start', () => field('End date', dates(CLERK)), '2011', /before the start/],
-  ])('says what to look at in %s', (_, input, typed, words) => {
-    open();
-    type(input(), typed);
-    fireEvent.focus(field('Name'));
-    expect(described(input())).toMatch(words);
-    // Only there.
-    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
-  });
+  ])(
+    'says what to look at in %s, as an error only where it is wrong as written',
+    (_, input, typed, words, wrong) => {
+      open();
+      type(input(), typed);
+      fireEvent.focus(field('Name'));
+      // In place of the field's usual hint, and only there.
+      expect(described(input())).toMatch(words);
+      expect(screen.getAllByText(words)).toHaveLength(1);
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(wrong ? 1 : 0);
+      expect(input().getAttribute('aria-invalid')).toBe(wrong ? 'true' : null);
+    },
+  );
 
   it('asks for a name, which the API takes no résumé without', () => {
     const submit = open();
@@ -428,6 +435,7 @@ describe('the help in the form', () => {
     save();
     expect(screen.getByRole('alert').textContent).toMatch(/^Write your name/);
     expect(described(field('Name'))).toMatch(/^Write your name/);
+    expect(field('Name').getAttribute('aria-invalid')).toBe('true');
     expect(submit).not.toHaveBeenCalled();
   });
 

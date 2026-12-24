@@ -104,22 +104,26 @@ export function withFacts(
 
 const HELP: Partial<Record<ResumeFindingId, string>> = text.help;
 
+/** What is wrong as written, not only unclear: shown as an error, though it stops no save. */
+const WRONG: ReadonlySet<ResumeFindingId> = new Set(['contact-email-invalid', 'link-invalid']);
+
 /**
  * Words for the fields that need a look, by field (`email`, `contact-link-<key>`, `start-0`,
- * `education-end-<key>`, …).
+ * `education-end-<key>`, …), as `Field` takes them: an `error` is something wrong; a `hint` is
+ * advice, shown in place of the field's usual hint and never marked as an error.
  */
-export type Help = ReadonlyMap<string, string>;
+export type Help = ReadonlyMap<string, { error: string } | { hint: string }>;
 
 /**
  * What would read better in a field, by the check's own rules (`resumeFindings`), so the form and
- * the check never disagree. Help only: none of it stops a save, but a missing name (the person's or
- * a school's), which the API refuses.
+ * the check never disagree. None of it stops a save but a missing name (the person's or a
+ * school's), which the API refuses.
  */
 export function helpFor(original: StructuredResume, facts: Facts, now: Date): Help {
-  const help = new Map<string, string>();
-  if (nameMissing(original, facts)) help.set('name', text.nameNeeded);
+  const help = new Map<string, { error: string } | { hint: string }>();
+  if (nameMissing(original, facts)) help.set('name', { error: text.nameNeeded });
   for (const row of facts.schools) {
-    if (schoolMissing(row)) help.set(`education-school-${row.key}`, schoolNeeded);
+    if (schoolMissing(row)) help.set(`education-school-${row.key}`, { error: schoolNeeded });
   }
   const { links, ...contact } = facts.contact;
   const typed: StructuredResume = {
@@ -152,7 +156,7 @@ export function helpFor(original: StructuredResume, facts: Facts, now: Date): He
           : section === 'education'
             ? `education-${where.field}-${facts.schools[at]?.key}`
             : `${where.field}-${at}`;
-    if (!help.has(field)) help.set(field, words);
+    if (!help.has(field)) help.set(field, WRONG.has(id) ? { error: words } : { hint: words });
   }
   return help;
 }
@@ -179,7 +183,7 @@ export function ContactFields({
     label: text[field],
     value: contact[field],
     maxLength: MAX[field],
-    error: help.get(field) ?? null,
+    ...help.get(field),
     onChange: (event: { target: { value: string } }) => {
       const typed = event.target.value;
       onChange((was) => ({ ...was, contact: { ...was.contact, [field]: typed } }));
@@ -213,7 +217,7 @@ export function ContactFields({
           hint={text.linkHint}
           value={link.text}
           maxLength={MAX.link}
-          error={help.get(`contact-link-${link.key}`) ?? null}
+          {...help.get(`contact-link-${link.key}`)}
           {...WEB}
           onChange={(event) => {
             const typed = event.target.value;
@@ -273,7 +277,7 @@ export function DateFields({
     value: dates[field],
     maxLength: MAX.date,
     autoComplete: 'off',
-    error: help.get(`${field}-${index}`) ?? null,
+    ...help.get(`${field}-${index}`),
     onChange: (event: { target: { value: string } }) => {
       const typed = event.target.value;
       onChange((was) => ({
@@ -311,7 +315,7 @@ export function ProjectLinkField({
       hint={text.linkHint}
       value={facts.projectLinks[index] ?? ''}
       maxLength={MAX.link}
-      error={help.get(`link-${index}`) ?? null}
+      {...help.get(`link-${index}`)}
       {...WEB}
       onChange={(event) => {
         const typed = event.target.value;

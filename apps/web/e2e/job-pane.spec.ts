@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { serverWork } from './checks.ts';
-import { openTab, SCREENS, showScreen } from './screens.ts';
+import { expectTapTarget, serverWork } from './checks.ts';
+import { openTab, POSTING_IN_SECTIONS, SCREENS, showScreen, toPosting } from './screens.ts';
 import { press } from './still.ts';
 
 /**
@@ -104,9 +104,9 @@ test('before a résumé, the pane says why a job fits, and an answer changes the
   // Opened and answered from the keyboard.
   await why.locator('> summary').focus();
   await page.keyboard.press('Enter');
-  await expect(fit.getByRole('list', { name: 'Not in your profile yet:' })).toBeVisible();
+  await expect(fit.getByRole('list', { name: 'Not in your profile yet' })).toBeVisible();
   await expect(
-    fit.getByRole('list', { name: 'Not in your profile yet:' }).getByRole('listitem'),
+    fit.getByRole('list', { name: 'Not in your profile yet' }).getByRole('listitem'),
   ).toHaveText(['Docker', 'Terraform']);
   await expect(fit.getByText('This job names Docker. Do you have it?')).toBeVisible();
   for (const width of [390, 320]) {
@@ -120,7 +120,7 @@ test('before a résumé, the pane says why a job fits, and an answer changes the
   await expect(count(5)).toBeVisible();
   await expect(fit.getByText('This job names Terraform. Do you have it?')).toBeFocused();
   await press(fit.getByRole('button', { name: 'Not for me: Terraform' }));
-  await expect(fit.getByRole('list', { name: 'Not for you:' })).toHaveText('Terraform');
+  await expect(fit.getByRole('list', { name: 'Not for you' })).toHaveText('Terraform');
   await expect(count(5)).toBeVisible();
   // Never in the way: the one main button is the same.
   await expect(pane(page).locator('.bg-primary')).toHaveText(['Get my application ready']);
@@ -166,7 +166,10 @@ test('a posting reads in sections, opened and closed by keyboard, all of it one 
   // A long section has the rest of its own lines behind its own button.
   const last = section("What you'll do").getByText('Visit a town twice a year');
   await expect(last).toHaveCount(0);
-  await press(sheet.getByRole('button', { name: "Show more of “What you'll do”" }));
+  const more = sheet.getByRole('button', { name: "Show more of “What you'll do”" });
+  await expectTapTarget(more);
+  await expectTapTarget(sheet.getByRole('button', { name: 'Show the whole posting' }));
+  await press(more);
   await expect(last).toBeVisible();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 640 });
@@ -182,6 +185,23 @@ test('a posting reads in sections, opened and closed by keyboard, all of it one 
   await expect(sheet.locator('h5')).toHaveCount(0);
   await press(sheet.getByRole('button', { name: 'Show less', exact: true }));
   await expect(section('What we look for').getByText('Clear writing')).toBeVisible();
+});
+
+test('Show all, under a long list of skills, is tall enough to tap', async ({ page }) => {
+  test.setTimeout(120_000);
+  const many =
+    'TypeScript, Python, PostgreSQL, AWS, Docker, Terraform, Kubernetes, React and GraphQL';
+  await showScreen(page, {
+    name: 'many skills',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: () => toPosting(page, POSTING_IN_SECTIONS.replace('TypeScript and SQL', many)),
+  });
+  const all = pane(page).getByRole('button', { name: /^Show all \d+$/ });
+  await expectTapTarget(all);
+  await press(all);
+  await expectTapTarget(pane(page).getByRole('button', { name: 'Show fewer' }));
 });
 
 test('a heading we don’t know keeps its name and its lines (#1024)', async ({ page }) => {

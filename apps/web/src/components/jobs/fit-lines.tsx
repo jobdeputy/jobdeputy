@@ -1,6 +1,7 @@
 import type { FitLines } from '@jobdeputy/shared/fit-lines';
 import { useId } from 'react';
 import { copy, fill } from '@/copy/index.ts';
+import { cn } from '@/lib/utils.ts';
 
 const text = copy.jobsPage.preview.lines;
 
@@ -39,7 +40,11 @@ function levelText(level: FitLines['level']): string | undefined {
 
 const GROUPS = ['have', 'notInProfile', 'learning', 'notForMe'] as const;
 
-/** #1023: under Why?, the skills the job names, by where they stand with the person. */
+/**
+ * #1023: under Why?, the skills the job names, by where they stand with the person: the prototype's
+ * `.jobs-keyword-group`, a small label over status pills. The label says where they stand; the
+ * colour and the ✓ only repeat it.
+ */
 export function SkillsNamed({ skills }: { skills: FitLines['skills'] }) {
   const id = useId();
   const groups = GROUPS.filter((group) => skills?.[group].length);
@@ -50,14 +55,25 @@ export function SkillsNamed({ skills }: { skills: FitLines['skills'] }) {
         {text.skillsTitle}
       </h4>
       {groups.map((group) => (
-        <div key={group} className="text-sm text-ink-soft [overflow-wrap:anywhere]">
-          <span id={`${id}-${group}`} className="font-[650] text-ink">
+        <div key={group} className="grid min-w-0 gap-1.5">
+          <p id={`${id}-${group}`} className="m-0 text-xs font-[650] text-ink-soft">
             {text[group]}
-          </span>{' '}
-          <ul aria-labelledby={`${id}-${group}`} className="m-0 inline list-none p-0">
+          </p>
+          <ul
+            aria-labelledby={`${id}-${group}`}
+            className="m-0 flex min-w-0 list-none flex-wrap gap-1.5 p-0"
+          >
             {skills[group].map((skill) => (
-              <li key={skill} className="inline not-last:after:content-[',_']">
-                {skill}
+              <li
+                key={skill}
+                className={cn(
+                  // The outline is the pill's edge where forced colours drop its fill.
+                  'inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-[14px] px-[11px] py-1 text-xs font-[650] outline outline-transparent -outline-offset-1',
+                  group === 'have' ? 'bg-green-wash text-green-ink' : 'bg-paper-deep text-ink-soft',
+                )}
+              >
+                {group === 'have' && <span aria-hidden="true">✓</span>}
+                <span className="min-w-0 wrap-anywhere">{skill}</span>
               </li>
             ))}
           </ul>
