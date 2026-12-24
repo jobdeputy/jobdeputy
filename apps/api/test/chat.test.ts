@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
-import type { CallCount } from '@jobdeputy/db';
+import type { AiKey, CallCount } from '@jobdeputy/db';
+import type { ChatFailure } from '@jobdeputy/llm';
 import { type ChatEvent, chatEvent, DEFAULT_CRAWL_LIMITS, MONITOR_GROUP } from '@jobdeputy/shared';
 import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,12 +10,13 @@ import type { ReplyRequest, ReplyRunner } from '../src/chat-reply.js';
 vi.hoisted(() => {
   (globalThis as Record<string, unknown>).awslambda = { streamifyResponse: (fn: unknown) => fn };
 });
-const { answer, CHAT_TIME_LIMIT_MS } = await import('../src/chat.js');
-const { notReadyReply } = await import('../src/chat-reply.js');
+const { answer, CHAT_HAND_OVER_MS, CHAT_TIME_LIMIT_MS } = await import('../src/chat.js');
 type ChatDeps = Parameters<typeof answer>[2];
 
 const NOW = new Date('2026-12-23T10:00:20Z');
 const USER = '11111111-1111-4111-8111-111111111111';
+const KEY = { userId: USER, provider: 'openai', modelId: 'm', status: 'valid' } as AiKey;
+const COUNTED = [`minute ${USER}`, `day ${USER} 50`];
 
 /** What the browser gets: the status and headers, and each write. */
 class Sent {
@@ -77,9 +79,14 @@ function fake(over: Partial<ChatDeps> = {}) {
     origin: 'https://site.example',
     now: () => NOW,
     ...over,
-    count: async (userId, perDay, at) => {
-      calls.push(`count ${userId} ${perDay}`);
-      return over.count ? over.count(userId, perDay, at) : { ok: true };
+    findKey: async (userId) => (over.findKey ? over.findKey(userId) : { key: KEY }),
+    countMinute: async (userId, at) => {
+      calls.push(`minute ${userId}`);
+      return over.countMinute ? over.countMinute(userId, at) : { ok: true };
+    },
+    countDay: async (userId, perDay, at) => {
+      calls.push(`day ${userId} ${perDay}`);
+      return over.countDay ? over.countDay(userId, perDay, at) : { ok: true };
     },
     reply: (request) => {
       calls.push('reply');
@@ -111,8 +118,11 @@ describe('POST /chat/messages (#857)', () => {
     const { deps, calls, asked } = fake();
     const sent = new Sent();
     await answer(event({ message: 'Hi' }), sent.open, deps);
-    expect(calls).toEqual([`count ${USER} 50`, 'reply']);
-    expect(asked[0]).toMatchObject({ userId: USER, message: 'Hi', conversation: [] });
+    expect(calls).toEqual([...COUNTED, 'reply']);
+    expect(asked[0]).toMatchObject({
+      ...{ userId: USER, key: KEY, requestId: 'req-1', message: 'Hi', conversation: [] },
+      claims: { sub: USER },
+    });
     expect(sent.head).toEqual({
       statusCode: 200,
       headers: {
@@ -144,13 +154,20 @@ describe('POST /chat/messages (#857)', () => {
     expect(asked[0]?.conversation).toHaveLength(20);
   });
 
-  it('streams the deployed placeholder in chunks', async () => {
-    const { deps } = fake({ reply: notReadyReply });
+  it.each([
+    [{ why: 'none' } as const, 'chat-needs-own-key', 'OpenAI or Anthropic key'],
+    [{ why: 'checking' } as const, 'chat-key-checking', 'still being checked'],
+    [{ why: 'invalid', reason: 'no-credit' } as const, 'chat-key-invalid', 'no credit or quota'],
+    [{ why: 'invalid' } as const, 'chat-key-invalid', 'Check or replace your key'],
+  ])('refuses without a key that works (%o), counted in the minute alone', async (...args) => {
+    const [found, code, words] = args;
+    const { deps, calls } = fake({ findKey: async () => found });
     const sent = new Sent();
     await answer(event({ message: 'Hi' }), sent.open, deps);
-    const text = sent.events.flatMap((e) => (e.type === 'text' ? [e.text] : []));
-    expect(text.length).toBeGreaterThan(1);
-    expect(text.join('')).toBe('The chat is not ready yet.');
+    expect(sent.head?.statusCode).toBe(422);
+    expect(sent.body).toMatchObject({ code, requestId: 'req-1' });
+    expect(sent.body.detail).toContain(words);
+    expect(calls).toEqual([`minute ${USER}`]);
   });
 
   it.each([
@@ -204,7 +221,7 @@ describe('POST /chat/messages (#857)', () => {
     expect(calls).toEqual([]);
   });
 
-  it.each<[string, Extract<CallCount, { ok: false }>, string, Record<string, unknown>]>([
+  it.each<[string, Extract<CallCount, { ok: false }>, string, Record<string, unknown>, string[]]>([
     [
       'a minute',
       { ok: false, limit: 'calls_per_minute', retryAfter: 40 },
@@ -214,6 +231,7 @@ describe('POST /chat/messages (#857)', () => {
         retryAfter: 40,
         detail: 'You can send 5 messages a minute. Try again in 40 seconds.',
       },
+      [`minute ${USER}`],
     ],
     [
       'a day',
@@ -225,21 +243,24 @@ describe('POST /chat/messages (#857)', () => {
         detail:
           "You've sent today's 50 messages. You can send more after 2026-12-24T00:00:00.000Z.",
       },
+      COUNTED,
     ],
   ])('past the messages of %s, says when more can be sent and runs no reply', async (...args) => {
-    const [, count, retryAfter, body] = args;
-    const { deps, calls } = fake({ count: async () => count });
+    const [, count, retryAfter, body, counted] = args;
+    const { deps, calls } = fake({
+      [count.limit === 'calls_per_day' ? 'countDay' : 'countMinute']: async () => count,
+    });
     const sent = new Sent();
     await answer(event({ message: 'Hi' }), sent.open, deps);
     expect(sent.head?.statusCode).toBe(429);
     expect(sent.head?.headers['retry-after']).toBe(retryAfter);
     expect(sent.body).toMatchObject(body);
-    expect(calls).toEqual([`count ${USER} 50`]);
+    expect(calls).toEqual(counted);
   });
 
   it('answers 500 when counting fails, and runs no reply', async () => {
     const { deps, calls } = fake({
-      count: async () => {
+      countDay: async () => {
         throw new Error('table gone');
       },
     });
@@ -247,7 +268,7 @@ describe('POST /chat/messages (#857)', () => {
     await answer(event({ message: 'Hi' }), sent.open, deps);
     expect(sent.head?.statusCode).toBe(500);
     expect(JSON.stringify(sent.body)).not.toContain('table gone');
-    expect(calls).toEqual([`count ${USER} 50`]);
+    expect(calls).toEqual(COUNTED);
   });
 
   it('ends a reply that fails with an error, keeping what was sent; the message stays counted', async () => {
@@ -259,7 +280,7 @@ describe('POST /chat/messages (#857)', () => {
     });
     const sent = new Sent();
     await answer(event({ message: 'Hi' }), sent.open, deps);
-    expect(calls).toEqual([`count ${USER} 50`, 'reply']);
+    expect(calls).toEqual([...COUNTED, 'reply']);
     expect(sent.events).toEqual([
       { type: 'text', text: 'Half' },
       {
@@ -269,6 +290,35 @@ describe('POST /chat/messages (#857)', () => {
     ]);
     expect(sent.writes.join('')).not.toContain('provider down');
     expect(sent.out.writableEnded).toBe(true);
+  });
+});
+
+describe('a provider that fails (#857)', () => {
+  it.each<[ChatFailure, string]>([
+    ['rejected', 'chat-key-rejected'],
+    ['model-not-found', 'chat-model-not-found'],
+    ['no-credit', 'chat-no-credit'],
+    ['model-refused', 'chat-model-refused'],
+    ['no-tool-use', 'chat-no-tool-use'],
+    ['busy', 'chat-busy'],
+    ['too-long', 'chat-too-long'],
+    ['unavailable', 'chat-unavailable'],
+  ])('ends the answer with a problem of its own: %s', async (reason, code) => {
+    const { deps } = fake({
+      reply: async function* () {
+        yield { type: 'text', text: 'Half' };
+        yield { type: 'error', reason };
+      },
+    });
+    const sent = new Sent();
+    await answer(event({ message: 'Hi' }), sent.open, deps);
+    expect(sent.events).toEqual([
+      { type: 'text', text: 'Half' },
+      { type: 'error', problem: expect.objectContaining({ code, requestId: 'req-1' }) },
+    ]);
+    const [, last] = sent.events;
+    expect(last?.type === 'error' && last.problem.detail).toMatch(/\w.*\.$/);
+    expect(logged.join('\n')).toContain(`"reason":"${reason}"`);
   });
 });
 
@@ -291,6 +341,57 @@ describe('the time limit (#857)', () => {
 
   it('is under the function’s 60 seconds', () => {
     expect(CHAT_TIME_LIMIT_MS).toBe(55_000);
+  });
+
+  /** Answers until it is told to stop, then says how it ended, as `runChat` does. */
+  const handsOver: ReplyRunner = async function* ({ signal }) {
+    yield { type: 'text', text: 'Half' };
+    if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve));
+    yield { type: 'usage', usage: { inputTokens: 9, outputTokens: 3 } };
+    yield { type: 'notice', notice: 'partial' };
+    yield { type: 'usage', usage: { inputTokens: 9, outputTokens: 4 } };
+  };
+
+  it('takes in what a stopped reply still says: its counts, and one notice', async () => {
+    const { deps } = fake({ reply: handsOver });
+    const sent = new Sent();
+    const stoppedAt = CHAT_TIME_LIMIT_MS - CHAT_HAND_OVER_MS;
+    expect(await timed(answer(event({ message: 'Hi' }), sent.open, deps))).toBe(stoppedAt);
+    expect(sent.events).toEqual([
+      { type: 'text', text: 'Half' },
+      { type: 'notice', notice: 'partial' },
+      { type: 'done', usage: { inputTokens: 9, outputTokens: 4 } },
+    ]);
+  });
+
+  it('says it once when a reply that said it never ends', async () => {
+    const { deps } = fake({
+      reply: async function* (request) {
+        yield* handsOver(request);
+        await new Promise(() => {});
+      },
+    });
+    const sent = new Sent();
+    expect(await timed(answer(event({ message: 'Hi' }), sent.open, deps))).toBe(55_000);
+    expect(sent.events.filter((e) => e.type === 'notice')).toHaveLength(1);
+    expect(sent.events.at(-1)).toEqual({
+      type: 'done',
+      usage: { inputTokens: 9, outputTokens: 4 },
+    });
+  });
+
+  it('says it for a reply that fails as it is stopped', async () => {
+    const { deps } = fake({
+      reply: async function* ({ signal }) {
+        yield { type: 'text', text: 'Half' };
+        await new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      },
+    });
+    const sent = new Sent();
+    await timed(answer(event({ message: 'Hi' }), sent.open, deps));
+    expect(sent.events.map((e) => e.type)).toEqual(['text', 'notice', 'done']);
   });
 
   it('ends a slow reply at 55 seconds, as partial, and tells it to stop', async () => {
@@ -343,29 +444,40 @@ describe('the time limit (#857)', () => {
 
     const stuck = new Sent();
     const { deps: never } = fake({ isBeingDeleted: () => new Promise(() => {}) });
-    expect(await timed(answer(event({ message: 'Hi' }), stuck.open, never))).toBe(55_000);
+    expect(await timed(answer(event({ message: 'Hi' }), stuck.open, never))).toBe(54_000);
     expect(stuck.head?.statusCode).toBe(503);
   });
 
   it('does not wait past it for a reader that stopped reading', async () => {
     const { deps } = fake();
     const sent = new Sent(() => {});
-    expect(await timed(answer(event({ message: 'Hi' }), sent.open, deps))).toBe(55_000);
+    const ms = await timed(answer(event({ message: 'Hi' }), sent.open, deps));
+    expect(ms).toBe(CHAT_TIME_LIMIT_MS - CHAT_HAND_OVER_MS);
   });
 
-  it('stops at once when the reader’s connection breaks', async () => {
+  it.each<[string, Error | undefined, boolean]>([
+    ['breaks', new Error('gone'), false],
+    ['breaks while it is waited for', new Error('gone'), true],
+    ['closes', undefined, false],
+  ])('stops at once when the reader’s connection %s, and still counts', async (...args) => {
+    const [, error, slow] = args;
+    let ended = false;
     const { deps, asked } = fake({
-      reply: async function* ({ signal }) {
-        yield { type: 'text', text: 'Hel' };
-        await new Promise((resolve) => signal.addEventListener('abort', resolve));
+      reply: async function* (request) {
+        yield* handsOver(request);
+        ended = true;
       },
     });
-    const sent = new Sent();
+    const sent = new Sent(slow ? () => {} : undefined);
     const run = answer(event({ message: 'Hi' }), sent.open, deps);
     await vi.advanceTimersByTimeAsync(10);
-    sent.out.destroy(new Error('gone'));
+    sent.out.destroy(error);
     expect(await timed(run)).toBeLessThan(1_000);
     expect(asked[0]?.signal.aborted).toBe(true);
+    // Read to its end, where the reply records its tokens; nothing more is sent.
+    expect(ended).toBe(true);
+    expect(logged.join('\n')).toContain('"outputTokens":4');
+    expect(sent.writes).toHaveLength(1);
   });
 });
 
@@ -394,13 +506,13 @@ describe('what is logged (#857)', () => {
     [
       'a limit',
       ask,
-      { count: async () => ({ ok: false, limit: 'calls_per_minute', retryAfter: 1 }) },
+      { countMinute: async () => ({ ok: false, limit: 'calls_per_minute', retryAfter: 1 }) },
     ],
     [
       'a failed count',
       ask,
       {
-        count: async () => {
+        countDay: async () => {
           throw new Error('down');
         },
       },

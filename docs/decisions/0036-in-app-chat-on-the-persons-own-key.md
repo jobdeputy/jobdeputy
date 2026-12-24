@@ -58,7 +58,7 @@ Accepted by the maintainer "for now" on 2026-12-23. The daily number is a settin
 | Conversation sent with a message | The last 10 exchanges, at most 24,000 characters, text only | Says older messages are no longer read |
 | Time per message | 55 seconds (the function: 60) | A partial answer |
 
-A message is counted before the model is called. Nothing is retried.
+A message is counted before the model is called. Nothing is retried. One refused because the person has no key that works counts in the minute, not in the day (slice 2): nothing ran.
 
 **What it costs JobDeputy:** about $0.0003 for a 20-second message (1 GB, arm64, us-east-1: $0.0000133334 per GB-second, checked on 2026-12-23). One person at the cap every day costs about $0.40 a month, $1.20 at worst. Nothing is billed while idle. The person pays their provider for the tokens.
 
@@ -103,5 +103,11 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
   - CORS works on a streamed answer: the preflight, the answer and the gateway's own refusals all name the web app's origin.
   - The answer arrives in parts as it is written, not all at the end.
 - **Not verified until slice 2a deploys to dev:** the custom domain's mapping to a second API. A PR's stack has no custom domain. AWS documents that REST and HTTP APIs can share one, and an infra test checks the template; the same integration test then calls the endpoint through dev's domain.
-- **To settle in slice 2:** `get_tailoring` answers with 5-minute links to the résumé's files, which the link rule above doesn't allow in a reply, so the chat should drop them and link to the app's page. Some descriptions also name tools the chat doesn't have (`find_jobs`, `save_ratings`).
-- **Not verified:** whether a model the person typed can call tools. The key check doesn't test it, so the chat needs a plain message for one that can't.
+- **Settled in slice 2:**
+  - The chat drops `get_tailoring`'s 5-minute links and gives the address of the app's page. It has its own words for the tools whose descriptions name one it doesn't have. The MCP server's answers are unchanged.
+  - A model that can't use tools gets a plain message (`chat-no-tool-use`), and so does each other way a key or a provider can fail ([flow](../flows/chat.md#the-key-and-the-model)). The key check still doesn't test for tools.
+  - The month's tokens are counted as 0009's other work does, in a write by itself: there is no result to store with them.
+- **Never run against a real provider.** Every test uses a pretend one, or the real provider code with only the network faked. Someone with a key of their own has to try it on dev before slice 3 ships. To measure then:
+  - Newer Claude models think by default, and thinking counts in the 2,000 output tokens of a call. An answer may be cut short, or be all thinking.
+  - Whether a provider's wording for "this model can't use tools" is the one the code looks for. If not, the person gets `chat-model-refused`.
+- **Long conversations in some scripts leave no room for a lookup.** The budget counts 3 bytes as a token, to be safe. In English the longest conversation still leaves room (a unit test). 24,000 characters in a script with 3 bytes a character, such as Devanagari, don't: the model then answers without looking anything up.

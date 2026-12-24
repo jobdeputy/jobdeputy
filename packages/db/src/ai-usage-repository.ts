@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { utcMonth } from '@jobdeputy/shared';
 
 /**
@@ -85,6 +85,21 @@ export function aiUsageUpdate(table: string, userId: string, at: Date, record: A
       ExpressionAttributeValues: values,
     },
   };
+}
+
+/**
+ * Adds one call's usage by itself, for the in-app chat (#857), which stores no result to share a
+ * transaction with. Only the `AI#` item's own attributes, and nothing is returned.
+ */
+export async function recordAiUsage(
+  client: DynamoDBDocumentClient,
+  table: string,
+  userId: string,
+  at: Date,
+  record: AiUsageRecord,
+): Promise<void> {
+  const { Update } = aiUsageUpdate(table, userId, at, record);
+  await client.send(new UpdateCommand({ ...Update, ReturnValues: 'NONE' }));
 }
 
 /** The user's usage in a month, one entry per key source, provider, and model. */

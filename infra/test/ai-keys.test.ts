@@ -1,3 +1,4 @@
+import { NestedStack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/key-check-worker.js';
@@ -6,25 +7,38 @@ import { MAX_RECEIVES } from '../lib/cell-stack.js';
 import { aiKeysKeyParameter } from '../lib/keys-stack.js';
 
 // T08b2 (decision 0009): only the key API encrypts, only the workers that call providers
-// (key check, T08d relevance) decrypt, each only with the user and provider as encryption
+// (key check, T08d relevance, #51 tailoring) and the in-app chat (#857) decrypt, each only with the user and provider as encryption
 // context; the test provider exists only in dev.
 
+/** The nested stacks of each cell's template. */
+const nested = new Map<Template, Template[]>();
+const all = (t: Template) => [t, ...(nested.get(t) ?? [])];
 const cell = (stage: 'dev' | 'prod', owner?: string) => {
   const name = owner ? `jobdeputy-${stage}-${owner}-iad` : `jobdeputy-${stage}-iad`;
-  return Template.fromStack(
-    buildApp({ stage, env: {}, ...(owner ? { owner } : {}) }).node.findChild(name) as never,
+  const stack = buildApp({ stage, env: {}, ...(owner ? { owner } : {}) }).node.findChild(name);
+  const t = Template.fromStack(stack as never);
+  // Their rights and functions count too (#857: the in-app chat's).
+  nested.set(
+    t,
+    stack.node
+      .findAll()
+      .filter((node) => NestedStack.isNestedStack(node))
+      .map((node) => Template.fromStack(node as never)),
   );
+  return t;
 };
 const dev = cell('dev');
 
 type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
-/** Every IAM statement in the template, with the logical ID of its policy. */
+/** Every IAM statement in the template and its nested stacks, with the logical ID of its policy. */
 function statements(t: Template): [string, Statement][] {
-  return Object.entries(t.findResources('AWS::IAM::Policy')).flatMap(([id, p]) =>
-    (p.Properties.PolicyDocument.Statement as Statement[]).map(
-      (s) => [id, s] as [string, Statement],
-    ),
-  );
+  return all(t)
+    .flatMap((each) => Object.entries(each.findResources('AWS::IAM::Policy')))
+    .flatMap(([id, p]) =>
+      (p.Properties.PolicyDocument.Statement as Statement[]).map(
+        (s) => [id, s] as [string, Statement],
+      ),
+    );
 }
 
 describe('ai-keys (T08b2)', () => {
@@ -39,8 +53,12 @@ describe('ai-keys (T08b2)', () => {
     });
   });
 
-  it('gives AI-key KMS use to exactly four functions: encrypt to the key API, decrypt to the three workers that call providers (the profile API has its own, below)', () => {
-    for (const t of [dev, cell('prod'), cell('dev', 'pr42')]) {
+  it('gives AI-key KMS use to these functions alone: encrypt to the key API, decrypt to the three workers that call providers, and to the in-app chat where it is on (the profile API has its own, below)', () => {
+    for (const [t, chat] of [
+      [dev, true],
+      [cell('prod'), false],
+      [cell('dev', 'pr42'), true],
+    ] as const) {
       const kms = statements(t).filter(
         ([id, s]) =>
           [s.Action].flat().some((a) => a.startsWith('kms:')) && !id.startsWith('ProfileApi'),
@@ -50,6 +68,8 @@ describe('ai-keys (T08b2)', () => {
         ['AiKeysKeyCheckWorkerFnServiceRoleDefaultPolicy', 'kms:Decrypt'],
         ['RelevanceRelevanceWorkerFnServiceRoleDefaultPolicy', 'kms:Decrypt'],
         ['TailoringTailoringWorkerFnServiceRoleDefaultPolicy', 'kms:Decrypt'],
+        // #857 (0036): the chat answers on the person's own key. Off in prod.
+        ...(chat ? [['ApiFnServiceRoleDefaultPolicy', 'kms:Decrypt']] : []),
       ]);
       for (const [, s] of kms) {
         expect(s.Condition).toEqual({
@@ -109,7 +129,8 @@ describe('ai-keys (T08b2)', () => {
 
   it('allows the test provider in dev stacks only', () => {
     const flags = (t: Template) =>
-      Object.values(t.findResources('AWS::Lambda::Function'))
+      all(t)
+        .flatMap((each) => Object.values(each.findResources('AWS::Lambda::Function')))
         .map((f) => f.Properties.Environment?.Variables?.ALLOW_TEST_AI_PROVIDER)
         .filter((v) => v !== undefined);
     expect(new Set(flags(dev))).toEqual(new Set(['true']));

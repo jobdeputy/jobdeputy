@@ -5,6 +5,7 @@ export * from './agent-day-count.js';
 export * from './agent-packets.js';
 export * from './agent-ratings.js';
 export * from './ai-key-repository.js';
+export * from './ai-key-secret.js';
 export * from './ai-usage-repository.js';
 export * from './answer-drafts-repository.js';
 export * from './applied-versions.js';

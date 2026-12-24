@@ -1,5 +1,5 @@
-import { DecryptCommand, type KMSClient } from '@aws-sdk/client-kms';
-import type { AiKeyRepository } from '@jobdeputy/db';
+import type { KMSClient } from '@aws-sdk/client-kms';
+import { type AiKeyRepository, decryptAiKey } from '@jobdeputy/db';
 import { type ModelSource, resolveModel } from '@jobdeputy/llm';
 import { type AiSource, aiProvider } from '@jobdeputy/shared';
 
@@ -29,15 +29,7 @@ export function modelLoader(deps: ModelLoaderDeps) {
     if (!key) return 'key_missing';
     if (key.status !== 'valid') return 'key_invalid';
     if (provider === 'stub') return deps.stub(key.modelId);
-    // KMS refuses unless the context matches the one used to encrypt: this user, this provider.
-    const res = await deps.kms.send(
-      new DecryptCommand({
-        CiphertextBlob: key.ciphertext,
-        EncryptionContext: { userId, provider },
-      }),
-    );
-    if (!res.Plaintext) throw new Error('KMS returned no plaintext');
-    const apiKey = new TextDecoder().decode(res.Plaintext);
+    const apiKey = await decryptAiKey(deps.kms, { ...key, userId, provider });
     return resolveModel({ source: 'own', provider, modelId: key.modelId, apiKey });
   };
 }

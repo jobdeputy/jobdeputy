@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Message, ModelStreamEvent, StreamOptions } from '@strands-agents/sdk';
 import { Model } from '@strands-agents/sdk';
 import type { ModelSource } from './models.js';
@@ -7,9 +8,23 @@ export const SCHEMA_TOOL = 'strands_structured_output';
 
 /** One scripted reply: a call to a tool (the schema tool by default), plain text, or a hang. */
 export type StubReply =
-  | { tool: unknown; name?: string; tokens?: { input: number; output: number } }
-  /** `cutOff`: stopped at the output limit. */
-  | { text: string; cutOff?: boolean; tokens?: { input: number; output: number } }
+  | {
+      tool: unknown;
+      name?: string;
+      /** Further calls in the same reply (the in-app chat's lookups, #857). */
+      also?: { name: string; tool: unknown }[];
+      tokens?: { input: number; output: number };
+    }
+  /**
+   * `cutOff`: stopped at the output limit. `pauseMs`: written a word at a time with this pause
+   * between them, so a deployed test can tell a stream from a whole answer.
+   */
+  | {
+      text: string;
+      cutOff?: boolean;
+      pauseMs?: number;
+      tokens?: { input: number; output: number };
+    }
   | { hangMs: number };
 
 const stopReasonOf = (reply: StubReply) =>
@@ -54,19 +69,26 @@ export class StubModel extends Model {
     const tokens = reply.tokens ?? { input: 100, output: 50 };
     yield { type: 'modelMessageStartEvent', role: 'assistant' };
     if ('text' in reply) {
-      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text: reply.text } };
+      const parts = reply.pauseMs ? reply.text.split(/(?<= )/) : [reply.text];
+      for (const [i, text] of parts.entries()) {
+        if (i > 0) await sleep(reply.pauseMs, undefined, { signal: options?.cancelSignal });
+        yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text } };
+      }
       yield { type: 'modelContentBlockStopEvent' };
     } else {
-      const toolUseId = `stub-${this.calls}`;
-      yield {
-        type: 'modelContentBlockStartEvent',
-        start: { type: 'toolUseStart', name: reply.name ?? SCHEMA_TOOL, toolUseId },
-      };
-      yield {
-        type: 'modelContentBlockDeltaEvent',
-        delta: { type: 'toolUseInputDelta', input: JSON.stringify(reply.tool) },
-      };
-      yield { type: 'modelContentBlockStopEvent' };
+      const calls = [{ name: reply.name ?? SCHEMA_TOOL, tool: reply.tool }, ...(reply.also ?? [])];
+      for (const [i, { name, tool }] of calls.entries()) {
+        const toolUseId = `stub-${this.calls}${i > 0 ? `-${i}` : ''}`;
+        yield {
+          type: 'modelContentBlockStartEvent',
+          start: { type: 'toolUseStart', name, toolUseId },
+        };
+        yield {
+          type: 'modelContentBlockDeltaEvent',
+          delta: { type: 'toolUseInputDelta', input: JSON.stringify(tool) },
+        };
+        yield { type: 'modelContentBlockStopEvent' };
+      }
     }
     yield { type: 'modelMessageStopEvent', stopReason: stopReasonOf(reply) };
     yield {

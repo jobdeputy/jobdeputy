@@ -6,6 +6,8 @@ import {
   agentMinuteSk,
   agentReadSk,
   countAgentCall,
+  countDayCall,
+  countMinuteCall,
   noteAgentRead,
 } from '../src/agent-call-counter.js';
 
@@ -66,6 +68,18 @@ describe('countAgentCall (#241)', () => {
       limit: 'calls_per_day',
       resetAt: '2026-12-04T00:00:00.000Z',
     });
+  });
+
+  it('#857: the minute and the day can be counted apart, each touching its own item alone', async () => {
+    const call = { userId: 'u1', grantId: 'chat', at: AT };
+    const { send, cmd } = setup();
+    const client = { send } as unknown as DynamoDBDocumentClient;
+    expect(await countMinuteCall(client, 'Usage', call, 5)).toEqual({ ok: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(cmd(0).input.Key.sk).toBe('GRANT#chat#MIN#202612031405');
+    expect(await countDayCall(client, 'Usage', call, 50)).toEqual({ ok: true });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(cmd(1).input.Key.sk).toBe('GRANT#chat#DAY#2026-12-03');
   });
 
   it('any other failure is thrown, never a pass', async () => {

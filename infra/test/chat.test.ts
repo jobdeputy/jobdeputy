@@ -4,8 +4,9 @@ import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import { NestedStack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
+import { aiUsageUpdate } from '../../packages/db/src/ai-usage-repository.js';
 import { buildApp } from '../lib/build-app.js';
-import { CHAT_THROTTLE } from '../lib/constructs/chat.js';
+import { CHAT_THROTTLE, CHAT_USAGE_ATTRIBUTES } from '../lib/constructs/chat.js';
 
 /** A cell's template, and its chat's (a nested stack), where it has one. */
 function cell(stage: 'dev' | 'prod', id: string, owner?: string) {
@@ -128,28 +129,96 @@ describe.each([
     });
   });
 
-  it('lets it write its counters and nothing else, and use no key and no model', () => {
+  /** Two resources that come from an SSM parameter: every stack's KMS key, a PR stack's user pool. */
+  const NAMES: Record<string, string> = {
+    SsmParameterValue: 'the AI keys’ KMS key',
+    userpool: 'UserPool',
+  };
+  /** Every right of the function: its actions, on what (by name), and under which condition. */
+  const rights = () => {
     const { PolicyDocument } = only(t, 'AWS::IAM::Policy') as {
-      PolicyDocument: { Statement: { Action: string | string[]; Condition?: unknown }[] };
+      PolicyDocument: {
+        Statement: { Effect: string; Action: unknown; Resource: unknown; Condition?: unknown }[];
+      };
     };
-    const statements = PolicyDocument.Statement;
-    // The whole of its rights: no kms, no bedrock, no s3, and one write.
-    expect(statements.flatMap((s) => [s.Action].flat()).sort()).toEqual([
-      'dynamodb:GetItem',
-      'dynamodb:UpdateItem',
-      'ssm:GetParameter',
+    return PolicyDocument.Statement.map((s) => ({
+      effect: s.Effect,
+      actions: [s.Action].flat() as string[],
+      on: [s.Resource].flat().map((resource) => {
+        const text = JSON.stringify(resource);
+        // A nested stack gets another's resource as a parameter named after it; what is added to
+        // its ARN (an index, a file's path) is a literal.
+        const [name = text] =
+          /\w+Table|DocumentsBucket|userpool|UserPool|CrawlLimits|CatalogSwitches|SsmParameterValue/.exec(
+            text.replace(/referenceto\w*?iad/g, ''),
+          ) ?? [];
+        const parts = (resource as { 'Fn::Join'?: [string, unknown[]] })['Fn::Join']?.[1] ?? [];
+        const path = parts.findLast((part) => typeof part === 'string' && part.startsWith('/'));
+        return `${NAMES[name] ?? name}${path ?? ''}`;
+      }),
+      ...(s.Condition ? { condition: s.Condition } : {}),
+    }));
+  };
+
+  it('lets it read what its tools read, and nothing else', () => {
+    const reads = rights().filter((r) => !r.actions.includes('dynamodb:UpdateItem'));
+    expect(reads.map(({ effect, actions, on }) => [effect, actions.join(), on.join()])).toEqual([
+      ['Allow', 'dynamodb:GetItem', 'UsersTable'],
+      ['Allow', 'dynamodb:GetItem,dynamodb:Query', 'PreferencesTable'],
+      ['Allow', 'dynamodb:GetItem,dynamodb:Query', 'UsageTable'],
+      ['Allow', 'dynamodb:BatchGetItem', 'JobsTable'],
+      ['Allow', 'dynamodb:Query', 'JobsTable/index/applied'],
+      ['Allow', 'dynamodb:GetItem,dynamodb:Query', 'DocumentsTable'],
+      ['Allow', 's3:GetObject', 'DocumentsBucket/derived/users/*/documents/*/resume.json'],
+      ['Allow', 'dynamodb:Query', 'CrawlsTable'],
+      ['Allow', 'ssm:GetParameter', 'CrawlLimits,CatalogSwitches'],
+      ['Allow', 's3:GetObject', 'DocumentsBucket/catalog/snapshots/v1/*'],
+      ['Allow', 's3:ListBucket', 'DocumentsBucket'],
+      ['Allow', 'cognito-idp:AdminGetUser', 'UserPool'],
+      ['Allow', 'dynamodb:GetItem', 'AiKeysTable'],
+      ['Allow', 'kms:Decrypt', 'the AI keys’ KMS key'],
     ]);
-    const write = statements.find((s) => s.Action === 'dynamodb:UpdateItem');
-    expect(JSON.stringify(write)).toContain('UsageTable');
-    expect(write?.Condition).toEqual({
-      'ForAllValues:StringEquals': {
-        'dynamodb:Attributes': ['userId', 'sk', 'type', 'calls', 'ttl'],
-      },
-      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    expect(reads.find((r) => r.actions.includes('s3:ListBucket'))?.condition).toEqual({
+      StringLike: { 's3:prefix': ['catalog/snapshots/v1/*'] },
     });
-    expect(JSON.stringify(statements.find((s) => s.Action === 'dynamodb:GetItem'))).toContain(
-      'UsersTable',
+  });
+
+  it('lets it write its counters and the month’s tokens, attribute by attribute', () => {
+    const attributes = (names: readonly string[]) => ({
+      effect: 'Allow',
+      actions: ['dynamodb:UpdateItem'],
+      on: ['UsageTable'],
+      condition: {
+        'ForAllValues:StringEquals': { 'dynamodb:Attributes': names },
+        StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+      },
+    });
+    expect(rights().filter((r) => r.actions.includes('dynamodb:UpdateItem'))).toEqual([
+      attributes(['userId', 'sk', 'type', 'calls', 'ttl']),
+      attributes(CHAT_USAGE_ATTRIBUTES),
+    ]);
+  });
+
+  it('gives those tokens every attribute the write names, and no more', () => {
+    const { Update } = aiUsageUpdate('Usage', 'u', new Date(), {
+      ...{ keySource: 'own', provider: 'openai', modelId: 'm', task: 'chat' },
+      ...{ calls: 1, inputTokens: 1, outputTokens: 1 },
+    });
+    const plain = ['createdAt', 'updatedAt', 'schemaVersion'];
+    for (const name of plain) expect(Update.UpdateExpression).toContain(name);
+    expect([...CHAT_USAGE_ATTRIBUTES].sort()).toEqual(
+      ['userId', 'sk', ...plain, ...Object.values(Update.ExpressionAttributeNames)].sort(),
     );
+  });
+
+  it('has no other write, no model of JobDeputy’s, and no wildcard', () => {
+    const actions = rights().flatMap((r) => r.actions);
+    // Whatever the lists above come to say: only these kinds of action, `UpdateItem` apart.
+    for (const action of actions.filter((a) => a !== 'dynamodb:UpdateItem')) {
+      expect(action).toMatch(/:(Get\w+|BatchGetItem|Query|ListBucket|AdminGetUser|Decrypt)$/);
+    }
+    expect(actions.join()).not.toMatch(/bedrock|\*|Put|Delete|Encrypt|TransactWrite|Scan/);
+    expect(JSON.stringify(rights())).not.toMatch(/AuditTable|SourcesTable|AgentGrants/);
     const role = only(t, 'AWS::IAM::Role');
     expect(role.ManagedPolicyArns).toHaveLength(1);
     expect(JSON.stringify(role.ManagedPolicyArns)).toContain('AWSLambdaBasicExecutionRole');

@@ -1,12 +1,19 @@
 import { once } from 'node:events';
 import type { Writable } from 'node:stream';
+import { KMSClient } from '@aws-sdk/client-kms';
 import {
   AccountRepository,
+  type AiKey,
+  AiKeyRepository,
   type CallCount,
-  countAgentCall,
+  countDayCall,
+  countMinuteCall,
+  decryptAiKey,
   documentClient,
+  recordAiUsage,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
+import { type ChatFailure, recordTaskMetrics, runChat } from '@jobdeputy/llm';
 import {
   type CrawlLimitsConfig,
   callerFromEvent,
@@ -29,8 +36,21 @@ import {
 } from '@jobdeputy/shared/chat';
 import type { APIGatewayProxyEvent, Context } from 'aws-lambda';
 import { refuseWritesWhileDeleting } from './account-guard.js';
-import { notReadyReply, type ReplyEvent, type ReplyRunner } from './chat-reply.js';
+import { catalogSearchFromEnv, skillContextFrom } from './app-reads.js';
+import { type ChatKeyProblem, chatFailureProblem, chatKeyProblem } from './chat-problems.js';
+import {
+  chatModel,
+  findChatKey,
+  modelReply,
+  type ReplyEvent,
+  type ReplyRunner,
+} from './chat-reply.js';
 import { costPausedProblem } from './cost-mode.js';
+import * as crawls from './crawls.js';
+import * as documents from './documents.js';
+import * as jobs from './jobs.js';
+import * as profile from './profile.js';
+import * as tailoring from './tailoring.js';
 
 const logger = createLogger('api-chat');
 
@@ -45,14 +65,23 @@ const logger = createLogger('api-chat');
  * 60 seconds.
  */
 export const CHAT_TIME_LIMIT_MS = 55_000;
+/**
+ * The last of that time: the reply is told to stop this long before the end, and what it still says
+ * then (its token counts, that it is partial) is read until the end.
+ */
+export const CHAT_HAND_OVER_MS = 1_000;
 
 /** What a person's messages are counted under in `usage`, where an assistant's calls have its grant. */
 const CHAT_COUNTER = 'chat';
 
 export interface ChatDeps {
   limits: () => Promise<Pick<CrawlLimitsConfig, 'costMode' | 'chatMessagesPerDay'>>;
-  /** Counts one message, unless the person is at a limit. */
-  count: (userId: string, perDay: number, at: Date) => Promise<CallCount>;
+  /** Counts one message in the person's minute, unless it is full. */
+  countMinute: (userId: string, at: Date) => Promise<CallCount>;
+  /** The same for their UTC day. */
+  countDay: (userId: string, perDay: number, at: Date) => Promise<CallCount>;
+  /** The person's own key to answer with, still encrypted, or why there is none. */
+  findKey: (userId: string) => Promise<{ key: AiKey } | ChatKeyProblem>;
   isBeingDeleted: (userId: string) => Promise<boolean>;
   reply: ReplyRunner;
   /** The app clients whose tokens may chat (as the HTTP API's authorizer: a REST API's can't say). */
@@ -66,6 +95,9 @@ function defaultDeps(): ChatDeps {
   const {
     USAGE_TABLE_NAME,
     USERS_TABLE_NAME,
+    AI_KEYS_TABLE_NAME,
+    PREFERENCES_TABLE_NAME,
+    ALLOW_TEST_AI_PROVIDER,
     CRAWL_LIMITS_PARAMETER,
     CHAT_CLIENT_IDS,
     CHAT_ORIGIN,
@@ -73,36 +105,81 @@ function defaultDeps(): ChatDeps {
   if (
     !USAGE_TABLE_NAME ||
     !USERS_TABLE_NAME ||
+    !AI_KEYS_TABLE_NAME ||
+    !PREFERENCES_TABLE_NAME ||
     !CRAWL_LIMITS_PARAMETER ||
     !CHAT_CLIENT_IDS ||
     !CHAT_ORIGIN
   ) {
     throw new Error(
-      'USAGE_TABLE_NAME, USERS_TABLE_NAME, CRAWL_LIMITS_PARAMETER, CHAT_CLIENT_IDS and CHAT_ORIGIN must be set',
+      'USAGE_TABLE_NAME, USERS_TABLE_NAME, AI_KEYS_TABLE_NAME, PREFERENCES_TABLE_NAME, CRAWL_LIMITS_PARAMETER, CHAT_CLIENT_IDS and CHAT_ORIGIN must be set',
     );
   }
   const client = documentClient();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
+  const keys = new AiKeyRepository(client, {
+    aiKeys: AI_KEYS_TABLE_NAME,
+    usage: USAGE_TABLE_NAME,
+    preferences: PREFERENCES_TABLE_NAME,
+  });
+  const kms = new KMSClient({});
+  // Without its mark of the day's visit (`SEEN`), the one write a read route makes: the web app the
+  // chat is in has made it, and this function may not.
+  const { seen: _visits, ...profileDeps } = profile.defaultDeps();
+  const jobsDeps = jobs.defaultDeps();
+  const documentsDeps = documents.defaultDeps();
+  const crawlsDeps = crawls.defaultDeps();
+  const tailoringDeps = tailoring.defaultDeps();
+  const call = (userId: string, at: Date) => ({ userId, grantId: CHAT_COUNTER, at });
+  const now = () => new Date();
   return {
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
-    count: (userId, perDay, at) =>
-      countAgentCall(client, USAGE_TABLE_NAME, {
-        userId,
-        grantId: CHAT_COUNTER,
-        at,
-        limits: { perMinute: CHAT_MESSAGES_PER_MINUTE, perDay },
-      }),
+    countMinute: (userId, at) =>
+      countMinuteCall(client, USAGE_TABLE_NAME, call(userId, at), CHAT_MESSAGES_PER_MINUTE),
+    countDay: (userId, perDay, at) =>
+      countDayCall(client, USAGE_TABLE_NAME, call(userId, at), perDay),
+    findKey: (userId) => findChatKey(userId, keys, ALLOW_TEST_AI_PROVIDER === 'true'),
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
-    reply: notReadyReply,
+    reply: modelReply({
+      model: (key) => chatModel(key, (saved) => decryptAiKey(kms, saved)),
+      tools: {
+        apis: {
+          profile: (event) => profile.route(event, profileDeps),
+          jobs: (event) => jobs.route(event, jobsDeps),
+          documents: (event) => documents.route(event, documentsDeps),
+          crawls: (event) => crawls.route(event, crawlsDeps),
+          tailoring: (event) => tailoring.route(event, tailoringDeps),
+        },
+        ...catalogSearchFromEnv(),
+        skillContext: skillContextFrom(profileDeps),
+        site: CHAT_ORIGIN,
+        now: Date.now,
+        logger,
+      },
+      run: runChat,
+      recordMetrics: recordTaskMetrics,
+      recordUsage: (userId, at, record) =>
+        recordAiUsage(client, USAGE_TABLE_NAME, userId, at, record),
+      now,
+      logger,
+    }),
     clientIds: CHAT_CLIENT_IDS.split(','),
     origin: CHAT_ORIGIN,
-    now: () => new Date(),
+    now,
   };
 }
 
-type Accepted = { userId: string; request: ChatRequest };
+type Accepted = {
+  userId: string;
+  claims: Record<string, unknown>;
+  key: AiKey;
+  request: ChatRequest;
+};
 
-/** Everything before the reply: who asks, what they sent, and the count. A refusal, or the message. */
+/**
+ * Everything before the reply: who asks, what they sent, their key, and the counts. A refusal, or
+ * the message. One refused for its key counts in the minute, not in the day: nothing ran for it.
+ */
 async function accept(
   event: APIGatewayProxyEvent,
   deps: ChatDeps,
@@ -136,11 +213,14 @@ async function accept(
   const paused = costPausedProblem(limits, requestId);
   if (paused) return { refused: paused };
   const at = deps.now();
-  const count = await deps.count(userId, limits.chatMessagesPerDay, at);
-  if (!count.ok) {
-    return { refused: tooManyMessages(count, limits.chatMessagesPerDay, at, requestId) };
-  }
-  return { userId, request: input.data };
+  const perDay = limits.chatMessagesPerDay;
+  const minute = await deps.countMinute(userId, at);
+  if (!minute.ok) return { refused: tooManyMessages(minute, perDay, at, requestId) };
+  const found = await deps.findKey(userId);
+  if (!('key' in found)) return { refused: chatKeyProblem(found, requestId) };
+  const day = await deps.countDay(userId, perDay, at);
+  if (!day.ok) return { refused: tooManyMessages(day, perDay, at, requestId) };
+  return { userId, claims, key: found.key, request: input.data };
 }
 
 /** 429 with when more can be sent: the seconds to the next minute, or the next UTC day's start. */
@@ -172,23 +252,46 @@ function tooManyMessages(
 
 const STOPPED = Symbol('stopped');
 
-/** The time a message has: `signal` aborts at its end, or when the reader is gone. */
+/** Something that comes once: `came` settles when `come` is called. */
+function moment() {
+  let come = () => {};
+  const came = new Promise<typeof STOPPED>((resolve) => {
+    come = () => resolve(STOPPED);
+  });
+  return { came, come };
+}
+
+/**
+ * The time a message has. `signal` aborts `CHAT_HAND_OVER_MS` before its end, or when the reader is
+ * gone. That long after it aborts, the time is over.
+ */
 class Clock {
   readonly #stop = new AbortController();
-  readonly #stopped = new Promise<typeof STOPPED>((resolve) => {
-    this.#stop.signal.addEventListener('abort', () => resolve(STOPPED), { once: true });
-  });
-  readonly #timer = setTimeout(() => this.stop(), CHAT_TIME_LIMIT_MS);
+  readonly #stopped = moment();
+  readonly #over = moment();
+  #timer = setTimeout(() => this.stop(), CHAT_TIME_LIMIT_MS - CHAT_HAND_OVER_MS);
   readonly signal = this.#stop.signal;
 
-  /** The work's result, or `STOPPED` if the time ends first. */
-  race<T>(work: Promise<T>): Promise<T | typeof STOPPED> {
-    return Promise.race([work, this.#stopped]);
+  /** The work's result, or `STOPPED` as soon as the signal aborts. */
+  untilStopped<T>(work: Promise<T>): Promise<T | typeof STOPPED> {
+    return Promise.race([work, this.#stopped.came]);
   }
-  /** Ends everything still at work on the message. */
+  /** The work's result, or `STOPPED` when the time is over: leaves the work time to hand over. */
+  untilOver<T>(work: Promise<T>): Promise<T | typeof STOPPED> {
+    return Promise.race([work, this.#over.came]);
+  }
+  /** Tells everything still at work on the message to stop. */
   stop(): void {
+    if (this.signal.aborted) return;
     clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.#over.come(), CHAT_HAND_OVER_MS);
     this.#stop.abort();
+    this.#stopped.come();
+  }
+  /** The answer has ended: stops what is left of it, and waits for nothing more. */
+  end(): void {
+    this.stop();
+    clearTimeout(this.#timer);
   }
 }
 
@@ -217,13 +320,14 @@ export async function answer(
     });
     // The reader is gone: nothing more to do for it.
     out.on('error', () => clock.stop());
+    out.on('close', () => clock.stop());
     return out;
   };
 
   try {
     let accepted: { refused: HttpResponse } | Accepted | typeof STOPPED;
     try {
-      accepted = await clock.race(accept(event, deps));
+      accepted = await clock.untilStopped(accept(event, deps));
     } catch (error) {
       logger.error('Unhandled error', { error: error as Error });
       accepted = { refused: problem(500, 'Internal error', { requestId }) };
@@ -243,66 +347,97 @@ export async function answer(
     const out = start(200, { 'content-type': 'text/event-stream; charset=utf-8' });
     await streamReply(out, accepted, deps.reply, clock, requestId);
   } finally {
-    clock.stop();
+    clock.end();
   }
 }
 
 /** Sends the reply's events as they come, then how it ended: `done`, or an `error`. */
 async function streamReply(
   out: Writable,
-  { userId, request }: Accepted,
+  { userId, claims, key, request }: Accepted,
   reply: ReplyRunner,
   clock: Clock,
   requestId: string,
 ): Promise<void> {
   const started = Date.now();
   let usage: ChatUsage = { inputTokens: 0, outputTokens: 0 };
-  let outcome: 'done' | 'partial' | 'failed' = 'done';
+  let saidPartial = false;
+  let failure: ChatFailure | 'failed' | undefined;
   const send = async (event: ChatEvent) => {
+    if (out.destroyed) return;
     // A slow reader is waited for, no longer than the message's time.
-    if (!out.write(encodeChatEvent(event))) await clock.race(once(out, 'drain'));
+    // One that breaks off meanwhile stops the clock, and the reply still hands over its counts.
+    if (!out.write(encodeChatEvent(event))) {
+      await clock.untilStopped(once(out, 'drain').catch(() => {}));
+    }
   };
   const { message, conversation, olderDropped } = request;
   let events: AsyncIterator<ReplyEvent> | undefined;
   try {
     if (olderDropped) await send({ type: 'notice', notice: 'older_dropped' });
-    events = reply({ userId, message, conversation, signal: clock.signal })[Symbol.asyncIterator]();
-    while (!clock.signal.aborted) {
-      const next = await clock.race(events.next());
-      if (next === STOPPED || next.done) break;
-      if (next.value.type === 'usage') usage = next.value.usage;
-      else await send(next.value);
+    const { signal } = clock;
+    const asked = { userId, key, claims, requestId, message, conversation, signal };
+    events = reply(asked)[Symbol.asyncIterator]();
+    while (true) {
+      const next = await clock.untilOver(events.next());
+      if (next === STOPPED) {
+        // It never handed over, so it can't have said that it was stopped.
+        if (!saidPartial) await send({ type: 'notice', notice: 'partial' });
+        saidPartial = true;
+        break;
+      }
+      if (next.done) break;
+      const event = next.value;
+      if (event.type === 'usage') usage = event.usage;
+      else if (event.type === 'error') failure = event.reason;
+      else {
+        if (event.type === 'notice' && event.notice === 'partial') saidPartial = true;
+        await send(event);
+      }
     }
-    if (clock.signal.aborted) outcome = 'partial';
   } catch (error) {
-    // Stopped work may fail as it stops: that is out of time, not broken.
-    outcome = clock.signal.aborted ? 'partial' : 'failed';
-    // Its name alone: a provider's error can quote the message.
-    if (outcome === 'failed') logger.error('Chat reply failed', { error: errorName(error) });
+    if (clock.signal.aborted) {
+      // Stopped work may fail as it stops: that is out of time, not broken.
+      if (!saidPartial) await send({ type: 'notice', notice: 'partial' });
+      saidPartial = true;
+    } else {
+      failure = 'failed';
+      // Its name alone: a provider's error can quote the message.
+      logger.error('Chat reply failed', { error: errorName(error) });
+    }
   }
   clock.stop();
   // Not waited for: a reply that never ends must not hold the function.
   events?.return?.()?.catch(() => {});
   if (!out.destroyed) {
-    if (outcome === 'failed') {
-      out.write(encodeChatEvent({ type: 'error', problem: replyFailed(requestId) }));
-    } else {
-      if (outcome === 'partial') {
-        out.write(encodeChatEvent({ type: 'notice', notice: 'partial' }));
-      }
-      out.write(encodeChatEvent({ type: 'done', usage }));
-    }
+    out.write(
+      encodeChatEvent(
+        failure
+          ? { type: 'error', problem: replyFailed(failure, requestId) }
+          : { type: 'done', usage },
+      ),
+    );
     out.end();
   }
-  logger.info('Chat message answered', { outcome, ms: Date.now() - started, ...usage });
+  const outcome = failure ? 'failed' : saidPartial ? 'partial' : 'done';
+  logger.info('Chat message answered', {
+    outcome,
+    ...(failure ? { reason: failure } : {}),
+    ms: Date.now() - started,
+    ...usage,
+  });
 }
 
-function replyFailed(requestId: string) {
-  const { body } = problem(500, 'The answer stopped', {
-    detail: 'Something went wrong while answering. Please send your message again.',
-    code: 'chat-failed',
-    requestId,
-  });
+/** `failed`: ours, not the provider's. */
+function replyFailed(reason: ChatFailure | 'failed', requestId: string) {
+  const { body } =
+    reason === 'failed'
+      ? problem(500, 'The answer stopped', {
+          detail: 'Something went wrong while answering. Please send your message again.',
+          code: 'chat-failed',
+          requestId,
+        })
+      : chatFailureProblem(reason, requestId);
   return JSON.parse(body);
 }
 

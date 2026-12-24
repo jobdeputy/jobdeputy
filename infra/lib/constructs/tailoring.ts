@@ -60,6 +60,8 @@ export class Tailoring extends Construct {
   readonly api: AppFunction;
   /** A tailored version's own files (its résumé JSON, PDF and DOCX), for reads elsewhere (#122). */
   readonly versionFiles: string[];
+  /** Its résumé JSON alone, for the in-app chat (#857), which gives no downloads. */
+  readonly versionText: string;
   /**
    * #273: a cover letter's files, for the MCP server: its two downloads (PDF and DOCX) for the
    * application packet and get_cover_letter, and its JSON (the letter's text) for
@@ -75,6 +77,7 @@ export class Tailoring extends Construct {
       bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/${file}`);
     const versionFiles = ['resume.json', 'resume.pdf', 'resume.docx'].map(derived);
     this.versionFiles = versionFiles;
+    this.versionText = derived('resume.json');
     // PR D: a cover letter's files.
     const letterFiles = ['letter.json', 'letter.pdf', 'letter.docx'].map(derived);
     this.letterFiles = letterFiles;

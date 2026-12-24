@@ -1,9 +1,10 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
-import { DecryptCommand, KMSClient } from '@aws-sdk/client-kms';
+import { KMSClient } from '@aws-sdk/client-kms';
 import {
   AccountRepository,
   type AiKeyRepository,
   AiKeyRepository as AiKeys,
+  decryptAiKey,
   documentClient,
 } from '@jobdeputy/db';
 import { checkKey, type KeyCheck, KeyCheckRetryError } from '@jobdeputy/llm';
@@ -145,14 +146,7 @@ function defaultDeps(): KeyCheckWorkerDeps {
       usage: USAGE_TABLE_NAME,
       preferences: PREFERENCES_TABLE_NAME,
     }),
-    decrypt: async (userId, provider, ciphertext) => {
-      // KMS refuses unless the context matches the one used to encrypt: this user, this provider.
-      const res = await kms.send(
-        new DecryptCommand({ CiphertextBlob: ciphertext, EncryptionContext: { userId, provider } }),
-      );
-      if (!res.Plaintext) throw new Error('KMS returned no plaintext');
-      return new TextDecoder().decode(res.Plaintext);
-    },
+    decrypt: (userId, provider, ciphertext) => decryptAiKey(kms, { userId, provider, ciphertext }),
     check: checkKey,
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     auditTable: AUDIT_TABLE_NAME,
