@@ -244,6 +244,24 @@ export function displayDate(
   return date;
 }
 
+/**
+ * An entry's two dates as every file shows them. An ISO date that could be an academic year
+ * (`2008-09`) is a month when its entry's other date reads as one; two of them
+ * (`2005-06 – 2008-09`) are years and stay as written.
+ */
+export function displayDates(
+  start: string | undefined,
+  end: string | undefined,
+): [string | undefined, string | undefined] {
+  const isMonth = (shown?: string) =>
+    shown === 'Present' || /^[A-Z][a-z]{2} \d{4}$/.test(shown ?? '');
+  let from = displayDate(start);
+  let to = displayDate(end);
+  if (isMonth(to)) from = displayDate(start, true);
+  if (isMonth(from)) to = displayDate(end, true);
+  return [from, to];
+}
+
 /** The section headings, in order; ATSs look for these words. */
 export const RESUME_HEADINGS = {
   summary: 'Summary',
@@ -302,14 +320,7 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
   };
   // #166: one date format in every file (an ATS reads them best that way).
   const dates = (start?: string, end?: string) => {
-    // An ISO date that could be an academic year (`2008-09`) is a month when its entry's other
-    // date reads as one; two of them (`2005-06 – 2008-09`) are years and stay as written.
-    const isMonth = (shown?: string) =>
-      shown === 'Present' || /^[A-Z][a-z]{2} \d{4}$/.test(shown ?? '');
-    let from = displayDate(start);
-    let to = displayDate(end);
-    if (isMonth(to)) from = displayDate(start, true);
-    if (isMonth(from)) to = displayDate(end, true);
+    const [from, to] = displayDates(start, end);
     // A start that means now says nothing an end of Present doesn't.
     if (from === 'Present' && (to === 'Present' || !to)) return to ? 'Present' : '';
     return joined(' – ', from, to);
