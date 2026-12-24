@@ -68,6 +68,8 @@ A refusal is a normal problem answer (`application/problem+json`). Otherwise the
 | `error` | `problem`: as the API's problem answers | Last, if the reply failed. What came before stays |
 | `done` | `usage`: `inputTokens`, `outputTokens` | Last, otherwise |
 
+API Gateway refuses a bad sign-in itself, with a bare `{ message }`: 401 for no token or an ID token, and 403 for a forged one. The web app should take either as a sign-in to renew; which one an expired token gets isn't tested.
+
 A stream that ends with neither `done` nor `error` was cut off. The browser's `EventSource` can't send a `POST`, so the web app reads the stream with `fetch`.
 
 ## Limits

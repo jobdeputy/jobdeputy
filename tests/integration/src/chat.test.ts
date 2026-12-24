@@ -66,17 +66,36 @@ async function read(res: Response): Promise<{ event: ChatEvent; at: number }[]> 
 describe('the chat endpoint (#857, deployed)', () => {
   it('refuses a request with no token, a forged one, or an ID token, before our code', async () => {
     const [header, payload] = user.accessToken.split('.');
-    const forged = `${header}.${payload}.invalidsignature`;
     const { idToken } = await signInTokens(outputs, 'spare');
-    for (const token of [undefined, forged, idToken]) {
+    const tokens = {
+      none: undefined,
+      forged: `${header}.${payload}.invalidsignature`,
+      id: idToken,
+    };
+    const answers: Record<string, unknown> = {};
+    for (const [name, token] of Object.entries(tokens)) {
       const res = await send(token);
-      expect(res.status).toBe(401);
-      // The gateway's own answer: ours is a problem (application/problem+json) with a requestId.
-      expect(res.headers.get('content-type')).toBe('application/json');
-      expect(await res.json()).toEqual({ message: 'Unauthorized' });
-      // Readable by the web app, so it can say that the sign-in ended.
-      expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+      answers[name] = {
+        status: res.status,
+        type: res.headers.get('content-type'),
+        // Readable by the web app, so it can say that the sign-in ended.
+        readableBy: res.headers.get('access-control-allow-origin'),
+        body: await res.json(),
+      };
     }
+    // The gateway's own answers, a bare message: ours is a problem (application/problem+json) with
+    // a requestId. It calls a forged token denied (403), and an ID token, which has no scope, 401.
+    const byGateway = (status: number, message: string) => ({
+      status,
+      type: 'application/json',
+      readableBy: origin,
+      body: { message },
+    });
+    expect(answers).toEqual({
+      none: byGateway(401, 'Unauthorized'),
+      forged: byGateway(403, 'Access Denied'),
+      id: byGateway(401, 'Unauthorized'),
+    });
   });
 
   it('answers the browser’s preflight for the web app’s origin alone', async () => {

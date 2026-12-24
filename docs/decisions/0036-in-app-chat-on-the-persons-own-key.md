@@ -98,6 +98,10 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
 ## Open
 
 - **Not decided:** whether a person without a key gets a small free amount of chat on JobDeputy's own model. Asked of the maintainer on 2026-12-23; settled before slice 3. Until then the chat needs the person's own key.
-- **Not verified, to prove in slice 2:** Cognito access tokens with the web scope on a REST API; CORS on a streamed answer; the custom domain's mapping to a second API.
+- **Proved in slice 2a** (`tests/integration/src/chat.test.ts`, on a PR's own stack):
+  - A Cognito access token with the web scope is accepted by a REST API's Cognito authorizer. API Gateway itself refuses no token and an ID token (401), and a forged token (403), before our code runs.
+  - CORS works on a streamed answer: the preflight, the answer and the gateway's own refusals all name the web app's origin.
+  - The answer arrives in parts as it is written, not all at the end.
+- **Not verified until slice 2a deploys to dev:** the custom domain's mapping to a second API. A PR's stack has no custom domain. AWS documents that REST and HTTP APIs can share one, and an infra test checks the template; the same integration test then calls the endpoint through dev's domain.
 - **To settle in slice 2:** `get_tailoring` answers with 5-minute links to the résumé's files, which the link rule above doesn't allow in a reply, so the chat should drop them and link to the app's page. Some descriptions also name tools the chat doesn't have (`find_jobs`, `save_ratings`).
 - **Not verified:** whether a model the person typed can call tools. The key check doesn't test it, so the chat needs a plain message for one that can't.
