@@ -2,6 +2,7 @@ import { MAX_DOCUMENTS } from '@jobdeputy/shared/documents';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type Ref, useEffect, useRef, useState } from 'react';
 import { AlertIcon, DocumentIcon } from '@/components/icons.tsx';
+import type { EditorPlace } from '@/components/jobs/resume-editor.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
 import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
@@ -20,9 +21,10 @@ import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { saveFile } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
 import { AddResumes } from './add-resumes.tsx';
-import { BaseResumeEditButton } from './base-resume-editor.tsx';
+import { BaseResumeEditDialog } from './base-resume-editor.tsx';
 import { statusLine } from './document-status.ts';
 import { RenameSheet } from './rename-sheet.tsx';
+import { ResumeCheck } from './resume-check.tsx';
 
 /** A row's actions that wait for the API in the row itself. */
 type RowAction = 'default' | 'download';
@@ -33,8 +35,8 @@ interface RowHandlers {
   onDownload: (document: Document) => void;
   onRename: (document: Document, from: HTMLElement) => void;
   onDelete: (document: Document, from: HTMLElement) => void;
-  /** #124: a ready résumé's sections were edited: the words to read out. */
-  onEdited: (words: string) => void;
+  /** #124: a ready résumé's sections, to edit. */
+  onEdit: (document: Document, from: HTMLElement) => void;
 }
 
 /**
@@ -96,6 +98,13 @@ export function ResumesPage({
   const [renameError, setRenameError] = useState<string | null>(null);
   const renameOpener = useRef<HTMLElement | null>(null);
   const renameGone = useRef(false);
+  // #124, #1022: the résumé whose sections are edited (kept while the dialog closes), and the
+  // place it opens at. Focus goes back to its opener, or to the check's title when that was a
+  // finding the edit cleared.
+  const [editing, setEditing] = useState<{ document: Document; at?: EditorPlace | undefined }>();
+  const [editOpen, setEditOpen] = useState(false);
+  const editOpener = useRef<HTMLElement | null>(null);
+  const checkHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (!focusTo) return;
@@ -247,6 +256,13 @@ export function ResumesPage({
     }
   }
 
+  function openEdit(document: Document, from: HTMLElement, at?: EditorPlace) {
+    editOpener.current = from;
+    setRowError(null);
+    setEditing({ document, at });
+    setEditOpen(true);
+  }
+
   function openRename(document: Document, from: HTMLElement) {
     renameOpener.current = from;
     renameGone.current = false;
@@ -364,6 +380,9 @@ export function ResumesPage({
     );
   }
 
+  // The one tailoring reads, so the one that is checked and can be edited.
+  const checked = documents.data?.find((each) => each.isDefault && each.status === 'ready');
+
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="resumes-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
@@ -391,13 +410,36 @@ export function ResumesPage({
               onDownload: download,
               onRename: openRename,
               onDelete: ask,
-              onEdited: say,
+              onEdit: openEdit,
             }}
             onSent={sent}
             say={say}
           />
         )}
       </QueryRegion>
+      {checked && (
+        <ResumeCheck
+          key={`check-${checked.documentId}`}
+          document={checked}
+          headingRef={checkHeading}
+          checkEvery={checkEvery}
+          onEdit={(from, at) => openEdit(checked, from, at)}
+        />
+      )}
+      {editing && (
+        <BaseResumeEditDialog
+          key={`edit-${editing.document.documentId}`}
+          document={latest(editing.document)}
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          at={editing.at}
+          onSaved={say}
+          onClosed={() => {
+            const from = editOpener.current;
+            (from?.isConnected ? from : checkHeading.current)?.focus();
+          }}
+        />
+      )}
       <ConfirmSheet
         open={open}
         onOpenChange={setOpen}
@@ -617,7 +659,15 @@ function Row({
         )}
         {/* #124: only the default: the one tailoring reads (and makes the sections of). */}
         {ready && document.isDefault && (
-          <BaseResumeEditButton document={document} named={named} onSaved={handlers.onEdited} />
+          <Button
+            variant="outline"
+            data-action="edit"
+            aria-haspopup="dialog"
+            onClick={(event) => handlers.onEdit(document, event.currentTarget)}
+          >
+            {text.edit.open}
+            {named}
+          </Button>
         )}
         {ready && (
           <Button

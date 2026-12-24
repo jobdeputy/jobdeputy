@@ -1,7 +1,12 @@
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
-import { type Draft, ResumeForm, refusalWords } from '@/components/jobs/resume-editor.tsx';
+import { type ReactNode, useRef, useState } from 'react';
+import {
+  type Draft,
+  type EditorPlace,
+  ResumeForm,
+  refusalWords,
+} from '@/components/jobs/resume-editor.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -10,7 +15,6 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -29,20 +33,26 @@ const text = copy.resumesPage.edit;
  * #124: Edit on a ready résumé (Résumés): the sections tailoring reads from it (its structured
  * copy, made on its first Tailor) in the same section form as a tailored version's, saved with
  * `PUT /me/documents/{id}/structured`. The uploaded file stays as it is. What was typed is kept
- * when the dialog closes unsaved, until it is saved.
+ * when the dialog closes unsaved, until it is saved. Its opener is the caller's (#1022: the row's
+ * Edit, or a finding of the check, which opens it `at` its place).
  */
-export function BaseResumeEditButton({
+export function BaseResumeEditDialog({
   document,
-  named,
+  open,
+  onOpenChange,
+  at,
   onSaved,
+  onClosed,
 }: {
   document: Document;
-  /** The résumé's name, read out with the button (as the row's other buttons). */
-  named: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  at?: EditorPlace | undefined;
   /** The words to read out once saved. */
   onSaved: (words: string) => void;
+  /** Closed: the caller puts the focus back. */
+  onClosed: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   // What was typed, and against which copy (its savedAt): a newer copy (another tab saved)
   // never gets an older draft over it.
@@ -51,16 +61,15 @@ export function BaseResumeEditButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!pending) setOpen(next);
+        if (!pending) onOpenChange(next);
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline" data-action="edit">
-          {text.open}
-          {named}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
+        }}
+      >
         <div className="grid gap-5 p-5 sm:p-8">
           <div className="flex flex-wrap-reverse items-start justify-between gap-3">
             <div className="grid gap-1">
@@ -83,10 +92,11 @@ export function BaseResumeEditButton({
               pending={pending}
               setPending={setPending}
               kept={kept}
+              at={at}
               onDraft={setKept}
               onDone={() => {
                 setKept(undefined);
-                setOpen(false);
+                onOpenChange(false);
                 onSaved(fill(text.saved, { title: document.title }));
               }}
             />
@@ -97,11 +107,48 @@ export function BaseResumeEditButton({
   );
 }
 
+/** The Profile's Edit of the résumé: a button with the dialog of its own. */
+export function BaseResumeEditButton({
+  document,
+  named,
+  onSaved,
+}: {
+  document: Document;
+  /** The résumé's name, read out with the button (as the row's other buttons). */
+  named: ReactNode;
+  onSaved: (words: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="outline"
+        data-action="edit"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {text.open}
+        {named}
+      </Button>
+      <BaseResumeEditDialog
+        document={document}
+        open={open}
+        onOpenChange={setOpen}
+        onSaved={onSaved}
+        onClosed={() => button.current?.focus()}
+      />
+    </>
+  );
+}
+
 function BaseBody({
   document,
   pending,
   setPending,
   kept,
+  at,
   onDraft,
   onDone,
 }: {
@@ -109,6 +156,7 @@ function BaseBody({
   pending: boolean;
   setPending: (pending: boolean) => void;
   kept: { savedAt: string; draft: Draft } | undefined;
+  at: EditorPlace | undefined;
   onDraft: (kept: { savedAt: string; draft: Draft }) => void;
   onDone: () => void;
 }) {
@@ -171,6 +219,7 @@ function BaseBody({
           kept={kept?.savedAt === data.savedAt ? kept.draft : undefined}
           onDraft={(draft) => onDraft({ savedAt: data.savedAt, draft })}
           saveLabel={text.save}
+          startAt={at}
           submit={(resume) => submit(data, resume)}
           onDone={onDone}
         />
