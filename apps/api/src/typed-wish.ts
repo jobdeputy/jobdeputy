@@ -7,9 +7,11 @@ import {
   regionNamed,
 } from '@jobdeputy/catalog/classify';
 import { PROGRAMS } from '@jobdeputy/catalog/filter';
+import type { JobLevel } from '@jobdeputy/shared';
 import { askedPay } from './asked-pay.js';
 import { askedSkills } from './asked-skills.js';
 import { CONTRACT } from './catalog-search.js';
+import { withoutLevelsOf } from './not-level.js';
 import type { SearchCall } from './saved-search.js';
 
 /**
@@ -195,6 +197,45 @@ function eitherLevel(line: string): { rest: string; levels: TypedLevel[] } | und
       (isRange ? i >= low && i <= high : at.includes(i)) ? [level] : [],
     ),
   };
+}
+
+/** #1045: levels typed to be left out, and what goes with each: a principal is no less than senior. */
+const RULED_OUT_LEVELS: readonly (readonly [RegExp, readonly JobLevel[]])[] = [
+  [/\b(?:intern(?:ship)?s?)\b/i, ['intern']],
+  [/\b(?:junior|jr|entry)\b/i, ['intern', 'junior']],
+  [/\bmid(?:dle)?\b/i, ['mid']],
+  [/\b(?:senior|sr)\b/i, ['senior', 'lead', 'principal', 'manager', 'director', 'executive']],
+  [/\b(?:staff|lead)\b/i, ['lead', 'principal']],
+  [/\bprincipal\b/i, ['principal']],
+  [/\b(?:managers?|management)\b/i, ['manager', 'director', 'executive']],
+];
+const SAID_ITSELF: Partial<Record<JobLevel, RegExp>> = {
+  intern: /\bintern/i,
+  lead: /\b(?:staff|lead)\b/i,
+  principal: /\bprincipal\b/i,
+  manager: /\bmanage/i,
+};
+const NO_LEVEL = `(?:intern(?:ship)?s?|junior|jr\\.?|entry|mid(?:dle)?|senior|sr\\.?|staff|lead|principal|managers?|management)(?:[ -]level)?`;
+const NO_LEVELS = `(?:not|no|non|except|excluding)[ -](?:an? |any |for )?${NO_LEVEL}(?:(?:, ?${NO_LEVEL}){0,2},? (?:or|and|nor) (?:not |no )?${NO_LEVEL}|, ?(?:not|no) ${NO_LEVEL}| ?/ ?${NO_LEVEL}){0,3}`;
+/** At the end, or before a place or another filter: not "no lead generation". */
+const LEVELS_OUT = new RegExp(
+  `(?:,? (?:but )?|^)${NO_LEVELS}(?: (?:roles?|jobs?|positions?|ones))?(?=$|,| (?:in|near|remote|hybrid|on-?site|contract|(?:full|part)[- ]time)\\b)`,
+  'i',
+);
+const LEVELS_OUT_FIRST = new RegExp(`^${NO_LEVELS} (?=\\S)`, 'i');
+function levelsOut(
+  line: string,
+): { rest: string; levels: JobLevel[]; named: JobLevel[] } | undefined {
+  const first = LEVELS_OUT_FIRST.exec(line)?.[0];
+  const said =
+    first && ONE_JOB.test(line.slice(first.length).replace(AROUND_JOB, ''))
+      ? first
+      : LEVELS_OUT.exec(line)?.[0];
+  if (!said) return undefined;
+  const rest = spaced(line.replace(said, ' ')).replace(/^[ ,]+/, '');
+  const levels = RULED_OUT_LEVELS.flatMap(([word, out]) => (word.test(said) ? out : []));
+  const named = levels.filter((level) => SAID_ITSELF[level]?.test(said));
+  return { rest, levels: withoutLevelsOf([...new Set(levels)], named, rest), named };
 }
 
 /** Whether the words are one skill and no more. "Go" is one only before who writes it. */
@@ -775,6 +816,8 @@ export function readWish(
     | 'country'
     | 'place'
     | 'level'
+    | 'notLevel'
+    | 'notLevelNamed'
     | 'remote'
     | 'workplace'
     | 'employmentType'
@@ -838,6 +881,19 @@ export function readWish(
   if (take(HYBRID)) understood.workplace = 'hybrid';
   if (isEither) understood.workplace = 'remote_or_hybrid';
   if (take(REMOTE) && !understood.workplace) understood.remote = true;
+  let notLevel: { notLevel?: JobLevel[]; notLevelNamed?: JobLevel[] } = {};
+  const takeLevelsOut = () => {
+    // Each time one is said: "not senior engineer, no managers".
+    for (let out = levelsOut(rest); out; out = levelsOut(rest)) {
+      rest = out.rest;
+      const named = [...new Set([...(notLevel.notLevelNamed ?? []), ...out.named])];
+      notLevel = {
+        notLevel: [...new Set([...(notLevel.notLevel ?? []), ...out.levels])],
+        ...(named.length > 0 ? { notLevelNamed: named } : {}),
+      };
+    }
+  };
+  takeLevelsOut();
   const takeLevels = () => {
     const found = understood.level ? undefined : eitherLevel(rest);
     if (!found) return;
@@ -875,6 +931,8 @@ export function readWish(
     if (maySponsor && take(SPONSORS_SAID)) understood.sponsor = 'sponsors';
   }
   // "Senior or staff engineer in Seattle", "engineer, mid or senior, Seattle": once the place is out.
+  // "Not senior data engineer in Seattle", once the place is out.
+  takeLevelsOut();
   takeLevels();
   if (pay) {
     const minPay = pay.minPay(at?.place.country ?? home[0]);
@@ -891,7 +949,8 @@ export function readWish(
     (words.every((word) => NO_WORK.has(word.toLowerCase())) &&
       !/^new$/i.test(words.at(-1) ?? '')) ||
     isAnyTechJob(rest.trim(), home);
-  if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
+  if (namesNone && !notLevel.notLevel && Object.keys(understood).length === 0)
+    return { call: { query: typed } };
   const bySkill = namesNone ? undefined : eitherSkill(rest);
   const either = bySkill ? undefined : eitherJob(rest);
   const work = namesNone
@@ -904,6 +963,8 @@ export function readWish(
   // A title is matched without its level.
   if ((either?.isSenior || bySkill?.isSenior) && !understood.level) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
+    // What they saved says nothing of a level they rule out.
+    if (notLevel.notLevel) return { call: { ...work, ...notLevel, ignoreSaved: ['levels'] } };
     if (either || bySkill) return { call: work };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
     return { call: { query: isAsTyped ? typed : rest } };
@@ -912,6 +973,7 @@ export function readWish(
   const ignoreSaved: SearchCall['ignoreSaved'] = [
     // The country typed, whole: not the saved places in it.
     ...(at ? (['places'] as const) : []),
+    ...(notLevel.notLevel ? (['levels'] as const) : []),
     ...(filters.workplace ? (['workplace'] as const) : []),
     ...(filters.employmentType ? (['employmentTypes'] as const) : []),
   ];
@@ -919,6 +981,7 @@ export function readWish(
     call: {
       ...work,
       ...filters,
+      ...notLevel,
       ...(ignoreSaved.length > 0 ? { ignoreSaved } : {}),
       ...(at ? { country: at.place.country } : {}),
       // A country alone is the search's own input, not a place in it.

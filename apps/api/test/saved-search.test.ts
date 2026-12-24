@@ -161,6 +161,28 @@ describe('searchWith (#619)', () => {
     // The places are where the country came from.
     expect(searchWith({ ignoreSaved: ['places'] }, saved())).toEqual({});
   });
+
+  it('rules out no level a saved role is itself (#1045)', () => {
+    const notLevel = ['senior', 'lead', 'principal', 'manager', 'director', 'executive'] as const;
+    const ask = (title: string) =>
+      searchWith({ notLevel }, saved({}, [role({ title, altTitles: [] })])).search?.notLevel;
+    expect(ask('Engineering Manager')).toEqual(['senior', 'lead', 'principal']);
+    expect(ask('Data Engineer')).toEqual([...notLevel]);
+    // "No managers" is said of them, saved or not.
+    expect(
+      searchWith(
+        { notLevel: ['manager', 'director', 'executive'], notLevelNamed: ['manager'] },
+        saved({}, [role({ title: 'Engineering Manager' })]),
+      ).search,
+    ).toMatchObject({ notLevel: ['manager'] });
+    // Not when the line names its own work: the saved roles are not searched then.
+    expect(
+      searchWith(
+        { query: 'data engineer', notLevel },
+        saved({}, [role({ title: 'Engineering Manager' })]),
+      ).search?.notLevel,
+    ).toEqual([...notLevel]);
+  });
 });
 
 describe('readSaved (#619)', () => {

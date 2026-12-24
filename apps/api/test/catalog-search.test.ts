@@ -240,6 +240,26 @@ describe('the catalog search (#608)', () => {
     expect(await found({ limit: 50 })).toHaveLength(26);
   });
 
+  it('leaves out the levels ruled out, by the title where no level is known (#1045)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Software Engineer', level: undefined }),
+          line('2', { title: 'Senior Software Engineer', level: 'senior' }),
+          line('3', { title: 'Staff+ Software Engineer', level: undefined }),
+          line('4', { title: 'Software Engineer II', level: 'mid' }),
+          line('5', { title: 'Software Engineer, Member of Technical Staff', level: undefined }),
+        ],
+      }),
+    );
+    const found = await search({
+      country: 'US',
+      query: 'software engineer',
+      notLevel: ['senior', 'lead'],
+    });
+    expect(ids(found).sort()).toEqual(['1', '4', '5']);
+  });
+
   it('finds a job that any of several lines finds, the best of them first (#1044)', async () => {
     const { search } = searcher(
       published({

@@ -87,6 +87,15 @@ export const SEARCH_PAGE = 20;
 export const SEARCH_PAGE_MAX = 50;
 /** How long a container keeps a file it read: a closed job leaves an answer within this. */
 export const SEARCH_CACHE_MS = 5 * 60_000;
+/** #1045: how a title says a level where the catalog gives it none: "Staff+ Software Engineer". */
+const LEVEL_WORDS: Partial<Record<JobLevel, readonly string[]>> = {
+  intern: ['intern', 'internship'],
+  junior: ['junior', 'jr'],
+  senior: ['senior', 'sr', 'snr'],
+  lead: ['staff', 'lead'],
+  principal: ['principal'],
+};
+
 /** The most jobs a container keeps between calls; the families past it are read at each call. */
 export const SEARCH_CACHE_JOBS = 60_000;
 
@@ -101,6 +110,8 @@ export interface CatalogSearch {
   family?: SearchFamily | undefined;
   /** Several: a job known to be at any of them. */
   level?: JobLevel | readonly JobLevel[] | undefined;
+  /** #1045: no job known to be at any of them. */
+  notLevel?: readonly JobLevel[] | undefined;
   /** #619: levels wanted where a job says its own: one that says none is kept. */
   levelIfKnown?: readonly JobLevel[] | undefined;
   /**
@@ -1086,6 +1097,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       (readPlaces.length > 0 && have.facts.locations.some(isAsked));
     const levels = listed(search.level);
     const { wanted, levelIfKnown = [] } = search;
+    const notWords = new Set((search.notLevel ?? []).flatMap((level) => LEVEL_WORDS[level] ?? []));
     const judge = wanted ? jobFilter(wanted) : undefined;
     // A job found by its other spelling: the excluded words are read in it too.
     const excluded = wanted?.search?.excludeKeywords ?? [];
@@ -1106,6 +1118,14 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       return (
         on.has(have.adapter) &&
         (levels.length === 0 || (job.level !== undefined && levels.includes(job.level))) &&
+        !(job.level
+          ? search.notLevel?.includes(job.level)
+          : have.title.some(
+              (word, i) =>
+                notWords.has(word.replace(/\+$/, '')) &&
+                // A "Member of Technical Staff" states no level.
+                !(word === 'staff' && have.title[i - 1] === 'technical'),
+            )) &&
         (levelIfKnown.length === 0 || !job.level || levelIfKnown.includes(job.level)) &&
         (search.remote !== true || isOpenRemotely({ ...job, ...facts }, wantedCountries)) &&
         (search.workplace === undefined ||
