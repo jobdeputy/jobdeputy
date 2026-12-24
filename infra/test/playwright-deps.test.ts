@@ -430,6 +430,29 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(out).toContain('Put 1 kept packages');
     });
 
+    it('takes another mirror for the second try when none answered at first', () => {
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2', FAIL_TRIES: '1' });
+      // Passed over before the first try, which is on the runner's own; then taken again.
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+    });
+
+    it('ends on the mirror that answered, not on one that was passed over', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2', FAIL_TRIES: '2' });
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://us-east-1.ec2.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+    });
+
     it('names a saved set after its run too, so a later run can replace it', () => {
       run({ JD_DEBS_DIR: debs, GITHUB_RUN_ID: '42' });
       expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}-42\n$/);

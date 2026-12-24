@@ -116,11 +116,15 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
     echo "::warning::apt-get update failed or stalled on the runner's own mirror"
     keep_sources
     switch_mirror
-    # No mirror answered: the kept packages can still be checked against the runner's own lists.
-    [ -n "$updated" ] || restore_sources
-    # It may be back by the last try, and this switch may have taken the only other one.
-    # For one try: then the other again.
-    [ -z "$first" ] || others+=("${first%/}" "${others[0]}")
+    if [ -z "$updated" ]; then
+      # No mirror answered: the kept packages can still be checked against the runner's own lists.
+      # The first try is on its own mirror then, and the later ones take the others in turn.
+      restore_sources
+      switched=0
+    elif [ -n "$first" ]; then
+      # The runner's own may be back by the second try. For that one: then the one that answered.
+      others+=("${first%/}" "${others[$((switched - 1))]}")
+    fi
   fi
   for file in "$debs"/*.deb; do
     # The file's own name for itself (apt's name for it: an epoch's colon is %3a), its
