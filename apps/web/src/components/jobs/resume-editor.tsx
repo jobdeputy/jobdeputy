@@ -36,18 +36,35 @@ import {
 import { cn } from '@/lib/utils.ts';
 import { CertificationFields, EducationFields } from './resume-education.tsx';
 import {
+  distinct,
+  EntryCard,
+  type Job,
+  JobFields,
+  jobsOf,
+  MAX_ENTRIES,
+  namesOf,
+  newJob,
+  newProject,
+  type Point,
+  type Project,
+  ProjectFields,
+  placeOf,
+  projectsOf,
+  typedPoints,
+} from './resume-entries.tsx';
+import {
   type ContactField,
   ContactFields,
-  DateFields,
+  type Entries,
   type Facts,
   factsOf,
   type Help,
   helpFor,
-  ProjectLinkField,
   withFacts,
 } from './resume-facts.tsx';
 
 const text = copy.matchesPage.tailor.edit;
+const entryText = copy.resumesPage.edit.experience;
 
 /** The schema's limits (packages/shared resume.ts), kept here as the form's. */
 const MAX = {
@@ -62,7 +79,7 @@ const MAX = {
 } as const;
 
 /** What the form holds: the parts an edit may change, as typed. */
-export interface Draft {
+export interface Draft extends Entries {
   summary: string;
   /** `original`: the group's items as read, kept unless its field changes (an item may hold a comma). */
   skills: {
@@ -73,16 +90,8 @@ export interface Draft {
   }[];
   /** #635: the "Currently learning" skills: kept as they are, or removed. */
   learning?: string[] | undefined;
-  experience: { id: string; label: string; bullets: Point[] }[];
-  projects: { id: string; label: string; bullets: Point[] }[];
   /** #1039: the base résumé's own facts; none in a tailored version's editor, which can't change them. */
   facts?: Facts;
-}
-
-/** A point as typed, with a key of its own (rows keep theirs when one above is removed). */
-interface Point {
-  key: number;
-  text: string;
 }
 
 /** #1022: a place in the form to open it at, by the résumé's own indexes (from 0). */
@@ -91,8 +100,8 @@ export interface EditorPlace {
   /** The skills group, job, school or project; in the contact's links, the link. */
   entry?: number | undefined;
   point?: number | undefined;
-  /** #1039: a fact's field: a contact detail, a job's or a school's date, a project's link. */
-  field?: ContactField | 'links' | 'link' | 'start' | 'end' | undefined;
+  /** #1039: a fact's field: a contact detail, a date, a project's link; `add`: where a job is added. */
+  field?: ContactField | 'links' | 'link' | 'start' | 'end' | 'add' | undefined;
 }
 
 /**
@@ -115,32 +124,25 @@ function controlAt(
   if (part === 'contact') return at(`contact-${field}`);
   // A school removed in a kept draft, or none in the résumé: where one is added.
   if (part === 'education') return at(`education-${entry}-${field}`) ?? at('education-add');
-  if (field) return at(`${part}-${entry}-${field}`);
   if (part === 'skills') return at(`skills-${entry}`) ?? at('skills-0') ?? at('skills-add');
+  // Where one is added; also for a job or project removed in a kept draft.
+  const add = at(`${part}-add`);
+  if (field === 'add') return add ?? at(`${part}-${entry}-title`);
+  if (field) return at(`${part}-${entry}-${field}`) ?? add;
   const words = original[part][entry]?.bullets[point];
-  const moved = draft[part][entry]?.bullets.findIndex((b) => b.text === words) ?? -1;
+  const rows: readonly (Job | Project)[] = draft[part];
+  const moved =
+    rows.find((row) => row.from === entry)?.bullets.findIndex((b) => b.text === words) ?? -1;
   return (
     at(`${part}-${entry}-${moved < 0 ? point : moved}`) ??
     at(`${part}-${entry}-0`) ??
-    at(`${part}-${entry}-add`)
+    at(`${part}-${entry}-add`) ??
+    add
   );
 }
 
 let lastKey = 0;
 const nextKey = () => ++lastKey;
-
-/** Entries named alike (a role held twice) get their place in the name, so each control's name is its own. */
-export function distinct<T extends { label: string }>(entries: T[]): T[] {
-  const count = new Map<string, number>();
-  for (const e of entries) count.set(e.label, (count.get(e.label) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  return entries.map((e) => {
-    if ((count.get(e.label) ?? 0) < 2) return e;
-    const n = (seen.get(e.label) ?? 0) + 1;
-    seen.set(e.label, n);
-    return { ...e, label: fill(text.sameName, { label: e.label, n: String(n) }) };
-  });
-}
 
 /** A school by the résumé's own words: "BSc at State University", or the school alone. */
 export function schoolNames(resume: StructuredResume): string[] {
@@ -164,7 +166,6 @@ const entryNames = (resume: StructuredResume) => ({
 
 /** What the form starts from; `facts`: with the base résumé's own facts. */
 export function draftOf(resume: StructuredResume, facts = false): Draft {
-  const points = (list: string[]) => list.map((text) => ({ key: nextKey(), text }));
   return {
     summary: resume.summary ?? '',
     skills: resume.skills.map((g) => {
@@ -172,16 +173,8 @@ export function draftOf(resume: StructuredResume, facts = false): Draft {
       return { key: nextKey(), group: g.group, items, original: { text: items, items: g.items } };
     }),
     learning: resume.learning,
-    experience: distinct(
-      resume.experience.map((e) => ({
-        id: e.id,
-        label: fill(text.entryLabel, { title: e.title, employer: e.employer }),
-        bullets: points(e.bullets),
-      })),
-    ),
-    projects: distinct(
-      resume.projects.map((p) => ({ id: p.id, label: p.name, bullets: points(p.bullets) })),
-    ),
+    experience: jobsOf(resume, nextKey),
+    projects: projectsOf(resume, nextKey),
     ...(facts ? { facts: factsOf(resume, nextKey) } : {}),
   };
 }
@@ -236,7 +229,7 @@ function sameResume(a: StructuredResume, b: StructuredResume): boolean {
 
 /**
  * The edited résumé: the original with the draft's summary, skills, and bullets (empty ones left
- * out) and, for the base résumé, its facts; all else as it was. A problem the user can fix here is
+ * out) and, for the base résumé, its facts, jobs and projects; all else as it was. A problem the user can fix here is
  * said in words; anything else the schema refuses, as `invalid`.
  */
 export function resumeOf(
@@ -272,22 +265,27 @@ export function resumeOf(
       };
     }
   }
-  const from = draft.facts ? withFacts(original, draft.facts) : { resume: original };
+  // A tailored version: only the points of what it holds.
+  const pointsIn = <T extends { bullets: string[] }>(entries: T[], rows: (Job | Project)[]) =>
+    entries.map((entry, i) => {
+      const row = rows.find((one) => one.from === i);
+      return row ? { ...entry, bullets: typedPoints(row.bullets) } : entry;
+    });
+  const from = draft.facts
+    ? withFacts(original, draft.facts, draft)
+    : {
+        resume: {
+          ...original,
+          experience: pointsIn(original.experience, draft.experience),
+          projects: pointsIn(original.projects, draft.projects),
+        },
+      };
   if ('problem' in from) return from;
-  const bullets = (list: Point[]) => list.map((b) => b.text.trim()).filter(Boolean);
   const summary = draft.summary.trim();
   const resume = {
     ...from.resume,
     ...(summary ? { summary } : {}),
     skills,
-    experience: from.resume.experience.map((e, i) => ({
-      ...e,
-      bullets: draft.experience[i] ? bullets(draft.experience[i].bullets) : e.bullets,
-    })),
-    projects: from.resume.projects.map((p, i) => ({
-      ...p,
-      bullets: draft.projects[i] ? bullets(draft.projects[i].bullets) : p.bullets,
-    })),
   };
   if (!summary) delete resume.summary;
   if (!draft.learning) delete resume.learning;
@@ -483,10 +481,10 @@ function useVersionSubmit(version: Tailoring, company: string) {
  * #1039: help for the facts that need a look: as the form opens, then only once the person goes on
  * to another field (`look`), never while they are still typing; gone as soon as it is right.
  */
-function useHelp(original: StructuredResume, facts: Facts | undefined) {
+function useHelp(original: StructuredResume, { facts, experience, projects }: Draft) {
   const now = useMemo<Help>(
-    () => (facts ? helpFor(original, facts, new Date()) : new Map()),
-    [original, facts],
+    () => (facts ? helpFor(original, facts, { experience, projects }, new Date()) : new Map()),
+    [original, facts, experience, projects],
   );
   const [seen, setSeen] = useState(now);
   const help = useMemo<Help>(() => new Map([...now].filter(([at]) => seen.has(at))), [now, seen]);
@@ -503,8 +501,8 @@ export function refusalWords(failure: unknown): string {
  * #124: the résumé's section form (summary, skills, each entry's points), shared by the tailored
  * version's editor and the base résumé's (Résumés). `submit` saves the edited résumé and returns
  * the words to say when it was refused, else nothing; then `onDone`. #1039: `facts` adds the base
- * résumé's own: contact details and links, each job's dates, education, certifications, a project's
- * link.
+ * résumé's own: contact details and links, each job's and project's fields, education and
+ * certifications, and adding or removing any of them.
  */
 export function ResumeForm({
   original,
@@ -548,7 +546,7 @@ export function ResumeForm({
   keep.current = onDraft;
   useEffect(() => keep.current(draft), [draft]);
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
-  const { help, look } = useHelp(original, draft.facts);
+  const { help, look } = useHelp(original, draft);
   const setFacts: Dispatch<SetStateAction<Facts>> = (change) =>
     setDraft((was) => {
       if (!was.facts) return was;
@@ -587,20 +585,24 @@ export function ResumeForm({
     }
   }
 
-  const setBullets = (
+  const setEntry = (
     part: 'experience' | 'projects',
-    index: number,
-    change: (bullets: Point[]) => Point[],
+    key: number,
+    change: (was: Job | Project) => Partial<Job> | Partial<Project>,
   ) =>
     setDraft((was) => ({
       ...was,
-      [part]: was[part].map((entry, i) =>
-        i === index ? { ...entry, bullets: change(entry.bullets) } : entry,
+      [part]: was[part].map((entry) =>
+        entry.key === key ? { ...entry, ...change(entry) } : entry,
       ),
     }));
 
   /** The schools and certifications by their names as read: they don't change as one is typed. */
   const named = useMemo(() => entryNames(original), [original]);
+  const names = {
+    experience: namesOf(draft.experience, entryText.newEntry),
+    projects: namesOf(draft.projects, entryText.newProject),
+  };
 
   return (
     <form
@@ -739,83 +741,99 @@ export function ResumeForm({
               <CertificationFields
                 certifications={draft.facts.certifications}
                 labels={named.certifications}
+                help={help}
                 pending={pending}
+                nextKey={nextKey}
                 onChange={setCertifications}
               />
             </Fragment>
           )
-        ) : draft[part].length === 0 ? null : (
-          <fieldset key={part} className="m-0 grid gap-5 border-0 p-0" disabled={pending}>
+        ) : draft[part].length === 0 && !draft.facts ? null : (
+          <fieldset
+            key={part}
+            className={cn('m-0 grid gap-5 border-0 p-0', draft.facts && 'min-w-0')}
+            disabled={pending}
+          >
             <legend className="mb-1 p-0 font-[750]">
               {part === 'experience' ? text.experience : text.projects}
             </legend>
-            {draft[part].map((entry, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: entry IDs aren't promised unique, and the form maps back to the résumé by place too.
-              <div key={`${part}-${index}`} className="grid gap-3">
-                <h4 className="m-0 text-sm font-[700]">{entry.label}</h4>
-                {draft.facts &&
-                  (part === 'experience' ? (
-                    <DateFields
-                      entry={entry.label}
-                      index={index}
-                      facts={draft.facts}
+            {draft.facts && part === 'experience' && (
+              <p className="m-0 text-[0.8125rem] text-muted-foreground">{entryText.uses}</p>
+            )}
+            {draft[part].map((entry, index) => {
+              const name = names[part][index] ?? '';
+              const points = (
+                <PointFields
+                  at={`${part}-${placeOf(entry)}`}
+                  entry={name}
+                  points={entry.bullets}
+                  max={part === 'experience' ? MAX.experienceBullets : MAX.projectBullets}
+                  onChange={(change) =>
+                    setEntry(part, entry.key, (was) => ({ bullets: change(was.bullets) }))
+                  }
+                />
+              );
+              if (!draft.facts) {
+                return (
+                  <div key={entry.key} className="grid gap-3">
+                    <h4 className="m-0 text-sm font-[700]">{name}</h4>
+                    {points}
+                  </div>
+                );
+              }
+              return (
+                <EntryCard
+                  key={entry.key}
+                  id={`${part}-${entry.key}`}
+                  name={name}
+                  onRemove={() =>
+                    setDraft((was) => ({
+                      ...was,
+                      [part]: was[part].filter((one) => one.key !== entry.key),
+                    }))
+                  }
+                >
+                  {'title' in entry ? (
+                    <JobFields
+                      job={entry}
+                      name={name}
                       help={help}
-                      onChange={setFacts}
+                      onChange={(field, typed) =>
+                        setEntry('experience', entry.key, () => ({ [field]: typed }))
+                      }
                     />
                   ) : (
-                    <ProjectLinkField
-                      entry={entry.label}
-                      index={index}
-                      facts={draft.facts}
+                    <ProjectFields
+                      project={entry}
+                      name={name}
                       help={help}
-                      onChange={setFacts}
-                    />
-                  ))}
-                {entry.bullets.map((bullet, n) => (
-                  <div key={bullet.key} className="grid grid-cols-[1fr_auto] items-end gap-2">
-                    <TextAreaField
-                      data-at={`${part}-${index}-${n}`}
-                      label={fill(text.bullet, { n: String(n + 1), entry: entry.label })}
-                      value={bullet.text}
-                      maxLength={MAX.bullet}
-                      rows={2}
-                      onChange={(event) => {
-                        const typed = event.target.value;
-                        setBullets(part, index, (list) =>
-                          list.map((b) => (b.key === bullet.key ? { ...b, text: typed } : b)),
-                        );
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label={fill(text.removeBullet, { n: String(n + 1), entry: entry.label })}
-                      onClick={() => {
-                        setBullets(part, index, (list) => list.filter((b) => b.key !== bullet.key));
-                      }}
-                    >
-                      {text.removeMark}
-                    </Button>
-                  </div>
-                ))}
-                {entry.bullets.length <
-                  (part === 'experience' ? MAX.experienceBullets : MAX.projectBullets) && (
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      data-at={`${part}-${index}-add`}
-                      aria-label={fill(text.addBulletTo, { entry: entry.label })}
-                      onClick={() =>
-                        setBullets(part, index, (list) => [...list, { key: nextKey(), text: '' }])
+                      onChange={(field, typed) =>
+                        setEntry('projects', entry.key, () => ({ [field]: typed }))
                       }
-                    >
-                      {text.addBullet}
-                    </Button>
-                  </div>
-                )}
+                    />
+                  )}
+                  {points}
+                </EntryCard>
+              );
+            })}
+            {draft.facts && draft[part].length < MAX_ENTRIES[part] && (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-at={`${part}-add`}
+                  onClick={() =>
+                    setDraft((was) =>
+                      part === 'experience'
+                        ? { ...was, experience: [...was.experience, newJob(nextKey)] }
+                        : { ...was, projects: [...was.projects, newProject(nextKey)] },
+                    )
+                  }
+                >
+                  {part === 'experience' ? entryText.add : entryText.addProject}
+                </Button>
               </div>
-            ))}
+            )}
           </fieldset>
         ),
       )}
@@ -841,5 +859,63 @@ export function ResumeForm({
         </DialogClose>
       </div>
     </form>
+  );
+}
+
+/** An entry's points, each with its remove, and a way to add one. */
+function PointFields({
+  at,
+  entry,
+  points,
+  max,
+  onChange,
+}: {
+  /** The entry's place in the form (`data-at`). */
+  at: string;
+  /** The entry's name, read out with each. */
+  entry: string;
+  points: Point[];
+  max: number;
+  onChange: (change: (points: Point[]) => Point[]) => void;
+}) {
+  return (
+    <>
+      {points.map((point, n) => (
+        <div key={point.key} className="grid grid-cols-[1fr_auto] items-end gap-2">
+          <TextAreaField
+            data-at={`${at}-${n}`}
+            label={fill(text.bullet, { n: String(n + 1), entry })}
+            value={point.text}
+            maxLength={MAX.bullet}
+            rows={2}
+            onChange={(event) => {
+              const typed = event.target.value;
+              onChange((was) => was.map((b) => (b.key === point.key ? { ...b, text: typed } : b)));
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={fill(text.removeBullet, { n: String(n + 1), entry })}
+            onClick={() => onChange((was) => was.filter((b) => b.key !== point.key))}
+          >
+            {text.removeMark}
+          </Button>
+        </div>
+      ))}
+      {points.length < max && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            data-at={`${at}-add`}
+            aria-label={fill(text.addBulletTo, { entry })}
+            onClick={() => onChange((was) => [...was, { key: nextKey(), text: '' }])}
+          >
+            {text.addBullet}
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

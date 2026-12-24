@@ -132,13 +132,66 @@ test('a school’s date is added from the check, and a school added and removed'
   await expect(none).toHaveCount(0);
 });
 
+test('a job is added from the check on a résumé with none', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Get started free', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await toOtherDefault(page, 'First_Draft');
+  const check = resumeCheck(page);
+  const dialog = page.getByRole('dialog', { name: 'Edit First_Draft' });
+  const none = check.getByText('There are no jobs listed.');
+  const saveButton = dialog.getByRole('button', { name: 'Save changes' });
+
+  await press(page.getByRole('button', { name: 'Edit First_Draft' }));
+  for (const job of [
+    'Web Developer, Example Maps',
+    'Junior Developer, Sample Travel',
+    'Shop Assistant, Sample Books',
+  ]) {
+    await press(dialog.getByRole('button', { name: `Remove ${job}`, exact: true }));
+  }
+  await saveButton.click();
+  await expect(dialog).toBeHidden();
+  await expect(none).toBeVisible();
+
+  await press(check.getByRole('button', { name: 'Edit experience', exact: true }));
+  const add = dialog.getByRole('button', { name: 'Add a job' });
+  await expect(add).toBeFocused();
+  await expect(add).toBeInViewport();
+  await add.press('Enter');
+  const job = dialog.getByRole('group', { name: 'New job 1', exact: true });
+  await job.getByRole('textbox', { name: 'Job title' }).fill('Park Guide');
+  await job.getByRole('textbox', { name: 'Start date' }).fill('Jan 2020');
+  await job.getByRole('textbox', { name: 'End date' }).fill('Present');
+  // The API takes no job without its employer: said at the field, and nothing is saved.
+  await saveButton.click();
+  const employer = job.getByRole('textbox', { name: 'Employer' });
+  await expect(employer).toHaveAccessibleDescription(/^A job needs its employer/);
+  await employer.fill('Example Parks');
+  await saveButton.click();
+  await expect(dialog).toBeHidden();
+  await expect(none).toHaveCount(0);
+
+  await press(page.getByRole('button', { name: 'Edit First_Draft' }));
+  await expect(
+    dialog.getByRole('group', { name: 'Park Guide, Example Parks', exact: true }),
+  ).toBeVisible();
+});
+
 for (const name of [
   'resumes-check',
   'resumes-check-clear',
   'resumes-check-not-read',
   'resumes-edit-contact',
   'resumes-edit-dates',
+  'resumes-edit-job',
   'resumes-edit-education',
+  'resumes-edit-certification',
 ]) {
   test(`${name} has no accessibility violations and fits a phone`, async ({ page }) => {
     test.setTimeout(120_000);

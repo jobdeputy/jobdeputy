@@ -213,15 +213,11 @@ const sample = (id: ResumeFindingId, change: Partial<ResumeFinding> = {}): Resum
   return { id, severity: RESUME_FINDINGS[id], ...rest, ...change };
 };
 
-/** The findings no field of the editor can clear. */
-const IN_FILE: ResumeFindingId[] = [
-  'resume-empty',
-  'experience-empty',
-  // Its advice is a line about the gap, not another date.
-  'employment-gap',
-];
-/** The rest, each with its button. A new finding is in neither until someone chooses. */
+/** Each finding's button. A new finding has none here until someone chooses where it is changed. */
 const IN_EDITOR: Partial<Record<ResumeFindingId, string>> = {
+  'resume-empty': 'Edit résumé',
+  'experience-empty': 'Edit experience',
+  'employment-gap': 'Edit experience',
   'contact-name-missing': 'Edit contact details',
   'contact-email-missing': 'Edit contact details',
   'contact-email-invalid': 'Edit contact details',
@@ -304,12 +300,9 @@ describe('a finding’s words (#1022)', () => {
 });
 
 describe('where a finding is changed', () => {
-  it('opens the editor only for what the editor can change', () => {
-    // Every finding is in one of the two lists, and in one only.
-    expect([...IN_FILE, ...Object.keys(IN_EDITOR)].sort()).toEqual([...IDS].sort());
-    for (const id of IDS) {
-      expect(editFor(sample(id), RESUME)?.label ?? null, id).toBe(IN_EDITOR[id] ?? null);
-    }
+  it('opens the editor for every finding', () => {
+    expect(Object.keys(IN_EDITOR).sort()).toEqual([...IDS].sort());
+    for (const id of IDS) expect(editFor(sample(id), RESUME).label, id).toBe(IN_EDITOR[id]);
   });
 
   it.each<ResumeFindingId>([
@@ -351,6 +344,16 @@ describe('where a finding is changed', () => {
       at: { part: 'projects', entry: 0, field: 'link' },
     });
     expect(editFor(sample('length-short'), RESUME)).toEqual({ label: 'Edit résumé' });
+    expect(editFor(sample('experience-empty'), RESUME).at).toEqual({
+      part: 'experience',
+      field: 'add',
+    });
+    // Two gaps have buttons told apart.
+    expect(editFor(sample('employment-gap'), RESUME)).toEqual({
+      label: 'Edit experience',
+      of: 'before Map Editor at Example Maps',
+      at: { part: 'experience', entry: 0, field: 'add' },
+    });
   });
 });
 
@@ -373,7 +376,7 @@ describe('the list', () => {
 
   it('groups the findings under real headings, with where each is changed', () => {
     const onEdit = vi.fn();
-    // A gap between two jobs: its advice is a line about it, which the editor has no field for.
+    // With a gap between the two jobs.
     const [first, second] = RESUME.experience;
     const [school] = RESUME.education;
     if (!first || !second || !school) throw new Error('no job or school');
@@ -400,15 +403,14 @@ describe('the list', () => {
     within(dates.closest('li') as HTMLElement).getByRole('button', {
       name: 'Edit education for BSc at City College',
     });
-    // What is often fine as it is isn't told to change.
     const note = within(screen.getByRole('list', { name: 'Worth a look' }));
     const gap = note.getByText(/^There are \d+ months between Clerk/).closest('li');
-    expect(gap?.textContent).toContain('If you want to change this, do it in your own file.');
-    expect(gap?.querySelector('button')).toBeNull();
-    expect(note.queryByText('Change this in your own file.')).toBeNull();
-    screen.getByText(
-      /^Edit changes your contact details, summary, skills and points, your job dates, your schools and their dates, and your links\./,
-    );
+    within(gap as HTMLElement).getByRole('button', {
+      name: 'Edit experience before Map Editor at Example Maps',
+    });
+    // Everything found can be changed here: nothing sends the person back to their file.
+    expect(screen.queryByText(/your own file/)).toBeNull();
+    for (const item of screen.getAllByRole('listitem')) within(item).getByRole('button');
     const open = screen.getAllByRole('button', {
       name: 'Edit points under Map Editor at Example Maps',
     })[0] as HTMLElement;
