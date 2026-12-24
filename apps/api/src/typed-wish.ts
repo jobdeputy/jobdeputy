@@ -931,10 +931,17 @@ function codesLast(line: string, home: readonly string[]): string {
 }
 
 /** A job, which may have its place, and its level after them. */
-const LEVEL_LAST = new RegExp(
-  `^(?=.*\\b(?:${WHO})s?\\b)(?!(?:senior|sr\\.?|staff|principal|lead) )(.*[^ ,]),? (senior|sr\\.?|staff|principal)$`,
-  'i',
-);
+const LEVEL_LAST =
+  /^(?!(?:senior|sr\.?|staff|principal|lead) )(.*[^ ,]),? (?:(senior|sr\.?)|(staff|principal))$/i;
+const SAYS_WHO = new RegExp(`\\b(?:${WHO})s?\\b`, 'i');
+/** "SRE Seattle senior", but "help desk Seattle staff" is the staff. */
+function levelFirst(line: string, home: readonly string[]): string {
+  const [, said = '', senior, other] = LEVEL_LAST.exec(line) ?? [];
+  const at = said && (endingPlaces(codesLast(said, home), home) ?? leadingPlace(said, home));
+  if (!at) return line;
+  const isJob = SAYS_WHO.test(at.rest) || (senior && oneJob(at.rest) !== undefined);
+  return isJob ? `${senior ?? other} ${said}` : line;
+}
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -1059,9 +1066,7 @@ export function readWish(
     understood.sponsor = 'sponsors';
   }
   // #1118: "software engineer Seattle senior".
-  const [, said = '', level] = LEVEL_LAST.exec(rest) ?? [];
-  if (level && (endingPlaces(codesLast(said, home), home) ?? leadingPlace(said, home)))
-    rest = `${level} ${said}`;
+  rest = levelFirst(rest, home);
   rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {

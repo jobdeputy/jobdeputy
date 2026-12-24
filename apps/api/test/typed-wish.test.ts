@@ -936,16 +936,21 @@ describe('a level after a job and its place (#1118)', () => {
     ['data engineer in Austin, TX, senior', 'senior data engineer in Austin, TX'],
     ['product manager seattle remote senior', 'senior product manager seattle remote'],
     ['software engineer NYC staff', 'staff software engineer NYC'],
+    ['SRE seattle senior', 'senior SRE seattle'],
+    ['devops NYC senior', 'senior devops NYC'],
+    ['help desk seattle senior', 'senior help desk seattle'],
   ])('reads "%s"', (last, first) => {
     expect(readWish(last, ['US'])).toEqual(readWish(first, ['US']));
   });
 
-  it.each(['chief of staff', 'nurse seattle staff', 'elementary school principal'])(
-    'keeps "%s" as typed',
-    (line) => {
-      expect(readWish(line, ['US']).call.query).toBe(line);
-    },
-  );
+  it.each([
+    'chief of staff',
+    'nurse seattle staff',
+    'help desk seattle staff',
+    'elementary school principal',
+  ])('keeps "%s" as typed', (line) => {
+    expect(readWish(line, ['US']).call.query).toBe(line);
+  });
 });
 
 describe('a place before who does the job (#1053)', () => {
