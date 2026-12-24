@@ -790,6 +790,7 @@ const TOOL =
   '(?:asp)?\\.net(?: core)?|c#|c\\+\\+|php|ruby(?: on rails)?|rails|rust|scala|kotlin|swift|flutter|react native|node(?:[ .]?js)?|next(?:[ .]?js)?|vue(?:[ .]?js)?|angular|typescript|django|laravel|spring boot|sql|etl|tableau|power bi|snowflake|databricks|kafka|spark|hadoop|airflow|docker|kubernetes|terraform|ansible|linux|gen ?ai|ai ?/ ?ml|llm|iam|unity|gpu|kernel|compiler|hpc';
 /** Not alone: a "build" or "sales" what. */
 const KIND = 'applied|founding|forward[ -]deployed|sales|release|build|performance';
+const OF_KIND = new RegExp(`^(?:${KIND}) `, 'i');
 const TOOL_JOB = new RegExp(
   `^(?:(?:(?:${TOOL}|${KIND}|${FIELD}) )+(?:${WHO})s?|sdets?|(?:director|head) of engineering)$`,
   'i',
@@ -829,7 +830,7 @@ function leadingPlace(
     const plain = job.replace(AROUND_JOB, '');
     const isJob =
       oneJob(plain) !== undefined ||
-      isToolJob(plain, rest) ||
+      (isToolJob(plain, rest) && !(OTHER_CODE.test(typed) && OF_KIND.test(plain))) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
     if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;

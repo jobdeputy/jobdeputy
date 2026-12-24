@@ -906,6 +906,10 @@ describe('a place first (#950)', () => {
     'texas instruments sales engineer',
     'mobile sales engineer',
     'boston build jobs',
+    // A data center's, numerical control's and veterans'.
+    'dc build technician',
+    'nc build technician',
+    'va performance analyst',
     'texas instruments software engineer',
     'washington post data engineer',
     'phoenix developer',
