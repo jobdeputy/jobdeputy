@@ -164,12 +164,11 @@ const FIRST_YEAR = /\b0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)\b/i;
 const CAMPUS_DRIVE =
   /,? ?\b(?:off[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|(?:on|pool)[ -]campus (?:drives?|hiring|recruitment|placements?|interviews?))\b(?! (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\b)/gi;
 /** A degree, which no title says. */
-const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|b\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
-const DEGREES = `${DEGREE}(?:(?: ?[/,&] ?| or | and )${DEGREE}){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?`;
-const NO_DEGREE = new RegExp(
-  `,? ?\\b(?:no|without|non)[ -](?:an? )?${DEGREES}(?: (?:required|needed)\\b)?`,
-  'gi',
-);
+const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|[bm]\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
+const JOINED = '(?: ?[/,&] ?| or | and )';
+/** "BE" and "ME" without dots are words too, so only beside another degree: "BE/BTech". */
+const DEGREES = `(?:[bm]e${JOINED}){0,2}${DEGREE}(?:${JOINED}(?:${DEGREE}|[bm]e\\b)){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?(?: (?:is )?(?:not )?(?:required|needed|preferred|mandatory)\\b)?`;
+const NO_DEGREE = new RegExp(`,? ?\\b(?:no|without|non)[ -](?:an? )?${DEGREES}`, 'gi');
 const DEGREE_IN_INDIA = new RegExp(
   `(?:,? ?\\b(?:or|and))?,? ?\\b(?:(?:for|with) (?:an? )?)?${DEGREES}(?: (?:or|and)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
   'gi',
