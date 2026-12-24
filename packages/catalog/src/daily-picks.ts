@@ -4,6 +4,7 @@ import {
   type PickPay,
   type TextSponsorship,
 } from '@jobdeputy/shared';
+import { normalizeEmployer } from './employer-name.js';
 import {
   type FilterJob,
   type FilterProfile,
@@ -15,7 +16,6 @@ import {
   statesPay,
 } from './job-filter.js';
 import type { SnapshotLine } from './publish.js';
-import { normalizeEmployer } from './sponsors.js';
 
 /**
  * #551 (0035, docs/flows/daily-picks.md): which of the catalog's published jobs are a person's
@@ -91,6 +91,9 @@ export function poolJob(line: SnapshotLine): PoolJob | undefined {
         ? said
         : undefined) satisfies TextSponsorship,
       employerSponsor: line.sponsor,
+      companyName: line.companyName,
+      companyKey: line.boardKey,
+      postedAt: line.postedAt,
     },
     firstSeenAt,
     at: Number.isNaN(posted) ? firstSeenAt : posted,
@@ -156,10 +159,10 @@ export function rankPool(
   profile: FilterProfile,
   options: { now: Date; adapters: ReadonlySet<string>; recent?: EmployersOut },
 ): PoolJob[] {
-  const judge = jobFilter(profile);
+  const now = options.now.getTime();
+  const judge = jobFilter(profile, now);
   const levelOf = levelFit(profile);
   const needs = profile.needsSponsorshipIn ?? [];
-  const now = options.now.getTime();
   const oldest = now - DAILY_PICKS_MAX_AGE_DAYS * DAY_MS;
   const ranked: {
     job: PoolJob;

@@ -60,6 +60,8 @@ import {
   createRoleInput,
   MAX_ROLES,
   MAX_SKILLS,
+  POSTED_WITHIN_DAYS,
+  type PostedWithin,
   profileInput,
   searchInput,
 } from '@jobdeputy/shared/profile';
@@ -82,7 +84,7 @@ import {
   waitingTailoringsQuery,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
-import type { Understood } from './open-jobs.ts';
+import type { LeftOut, Understood } from './open-jobs.ts';
 import type { AuditEntry } from './saved-by.ts';
 
 /** #674: when the fake's Claude saved for the person: a fixed day, so screenshots hold. */
@@ -1784,15 +1786,17 @@ export function createFakeApi({
         const titles = namesNoWork
           ? mine.filter((role) => role.active).map((role) => role.title)
           : [];
-        const all = /nurse/i.test(words)
-          ? []
-          : openJobsFor(titles[0] ?? (namesNoWork ? 'Engineer' : rest));
+        const { jobs: all, leftOut } = openJobsLeft(
+          /nurse/i.test(words) ? [] : openJobsFor(titles[0] ?? (namesNoWork ? 'Engineer' : rest)),
+          settings,
+        );
         const next = offset + OPEN_JOBS_PAGE;
         return {
           jobs: all.slice(offset, next),
           total: all.length,
           countries: ['US'],
           ...(next < all.length ? { nextOffset: next } : {}),
+          ...(leftOut ? { leftOut } : {}),
           ...(understood ? { understood } : {}),
           ...openJobsFilters(
             settings,
@@ -2362,6 +2366,35 @@ function openJobsFor(words: string) {
   ];
 }
 
+/** #1036: the fake's day, that of its newest open job, so what "the last week" holds never changes. */
+const OPEN_JOBS_TODAY = Date.parse('2026-12-18T00:00:00.000Z');
+
+/**
+ * #1036: the jobs the three leave-out settings keep, and what each alone left out: the API's rules
+ * (`packages/catalog/src/job-filter.ts`), with names compared by case only. The API's other counts
+ * (`minPay`, `excludeWords`) are not made: the fake doesn't filter by those.
+ */
+function openJobsLeft(all: ReturnType<typeof openJobsFor>, saved: Record<string, unknown>) {
+  const companies = ((saved.excludeCompanies ?? []) as string[]).map((name) => name.toLowerCase());
+  const within = saved.postedWithin as PostedWithin | undefined;
+  const days = within && POSTED_WITHIN_DAYS[within];
+  const leftOut: LeftOut = {};
+  const jobs = all.filter((job) => {
+    const { postedAt } = job as { postedAt?: string };
+    const by: (keyof LeftOut)[] = [
+      ...(companies.includes(job.companyName.toLowerCase()) ? ['excludeCompanies' as const] : []),
+      ...(days && postedAt && Date.parse(postedAt) < OPEN_JOBS_TODAY - days * 86_400_000
+        ? ['postedWithin' as const]
+        : []),
+      ...(saved.payStatedOnly && !('salary' in job) ? ['payStatedOnly' as const] : []),
+    ];
+    const [only] = by;
+    if (only && by.length === 1) leftOut[only] = (leftOut[only] ?? 0) + 1;
+    return !only;
+  });
+  return { jobs, leftOut: Object.keys(leftOut).length > 0 ? leftOut : undefined };
+}
+
 /**
  * #890: what is read out of the words typed, and the rest of them: a few of the API's rules
  * (`apps/api/src/typed-wish.ts`), any words after "in" being the place.
@@ -2432,6 +2465,9 @@ function openJobsFilters(
     levels: typed.level ? undefined : saved.seniority,
     excludeWords: saved.excludeKeywords,
     sponsorsOnly: (!typed.sponsor && saved.sponsorsOnly) || undefined,
+    excludeCompanies: saved.excludeCompanies,
+    postedWithin: saved.postedWithin,
+    payStatedOnly: saved.payStatedOnly || undefined,
   };
   const used = Object.entries(all).filter(
     ([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0),

@@ -34,6 +34,22 @@ describe('pickCompanies (#50)', () => {
     expect(pickCompanies([row('Acme', GH('acme'))], { ...PROFILE, search }, 20).matched).toBe(1);
   });
 
+  it('#1036: skips a company left out; a list’s dates and missing pay skip none', () => {
+    const search = {
+      locations: [],
+      workplace: [],
+      employmentTypes: [],
+      seniority: [],
+      excludeKeywords: [],
+      excludeCompanies: ['acme inc.'],
+      postedWithin: 'day' as const,
+      payStatedOnly: true,
+    };
+    const rows = [row('Acme', GH('acme')), row('Beta', GH('beta'), { postedAt: 1 })];
+    const { companies } = pickCompanies(rows, { ...PROFILE, search }, 20);
+    expect(companies.map((company) => company.name)).toEqual(['Beta']);
+  });
+
   it("ranks companies by their matching roles and crawls each one's whole board", () => {
     const picked = pickCompanies(
       [

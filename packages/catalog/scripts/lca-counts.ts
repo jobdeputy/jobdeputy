@@ -10,7 +10,7 @@
  * files also name people (contacts, lawyers), which are never kept or printed. Needs `unzip`.
  */
 import { spawn } from 'node:child_process';
-import { normalizeEmployer } from '../src/sponsors.js';
+import { normalizeEmployer } from '../src/employer-name.js';
 import { isItOccupation, readSharedStrings, readSheetRow, wantedColumns } from './coverage.js';
 
 /** A file inside the .xlsx, as text pieces, never unpacked to disk. */

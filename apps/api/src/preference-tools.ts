@@ -105,6 +105,19 @@ export const SEARCH_SETTINGS_INPUT = {
   sponsorsOnly: search.sponsorsOnly.describe(
     'Only employers known to sponsor a work visa. true keeps a job only when its text offers sponsorship or its employer is on a government record of visa sponsors, so every job where neither is known is hidden: say so before turning it on. false (the default) turns it off.',
   ),
+  excludeCompanies: search.excludeCompanies.describe(
+    'Companies whose jobs they never want to see, by name; case, punctuation and endings such as "Inc" don’t matter. A company that also posts under another name needs that name too. Empty: none.',
+  ),
+  postedWithin: search.postedWithin
+    .unwrap()
+    .nullable()
+    .optional()
+    .describe(
+      'Only jobs posted in the last day, three days, week or month (30 days); null removes it. A job that states no date is kept, marked posted_not_stated.',
+    ),
+  payStatedOnly: search.payStatedOnly.describe(
+    'true: only jobs that state their pay. Most don’t, so it hides most jobs: say so before turning it on. false (the default) turns it off.',
+  ),
 };
 export type SearchSettingsChange = z.infer<z.ZodObject<typeof SEARCH_SETTINGS_INPUT>>;
 
@@ -153,13 +166,13 @@ export const TARGET_ROLES_INPUT = {
 export type TargetRolesChange = z.infer<z.ZodObject<typeof TARGET_ROLES_INPUT>>;
 
 export const SEARCH_SETTINGS_READ =
-  'What the person is looking for, as saved in JobDeputy: `search` (places, workplace, job types, minimum pay, levels, excluded words, and `sponsorsOnly`: only employers known to sponsor) and `roles` (their target roles, each with its roleId). Read it before changing either with save_search_settings or save_target_roles.';
+  'What the person is looking for, as saved in JobDeputy: `search` (places, workplace, job types, minimum pay, levels, excluded words, `sponsorsOnly`: only employers known to sponsor, `excludeCompanies`: companies left out, `postedWithin`: only jobs posted that recently, and `payStatedOnly`: only jobs that state pay) and `roles` (their target roles, each with its roleId). Read it before changing either with save_search_settings or save_target_roles.';
 
 const APPLIES =
   'It applies to searches from now on, search_jobs included; a job already in their matches stays as it was judged until a search reads it again.';
 
 export const SAVE_SEARCH_SETTINGS =
-  'Saves what the person told you they are looking for: places, workplace, job types, minimum pay, levels, excluded words, and whether to see only employers known to sponsor a work visa. First say back each setting you will save, in plain words, and save only once they confirm. Send only the settings that change: one left out stays as it is, and one sent replaces what was saved (so send the whole list). Job titles are saved with save_target_roles. ' +
+  'Saves what the person told you they are looking for: places, workplace, job types, minimum pay, levels, excluded words, companies to leave out, how recently a job was posted, and whether to see only employers known to sponsor a work visa or only jobs that state their pay. First say back each setting you will save, in plain words, and save only once they confirm. Send only the settings that change: one left out stays as it is, and one sent replaces what was saved (so send the whole list). Job titles are saved with save_target_roles. ' +
   APPLIES;
 
 export const SAVE_TARGET_ROLES = `Adds, changes or removes the job titles JobDeputy looks for (at most ${MAX_ROLES}). First say back what you will add, change or remove, and save only once the person confirms; never remove a role they did not name. Add the plain title ("Software Engineer", with "SDE" in altTitles) and put the level in seniority. A title already saved is left as it is (\`alreadyThere\`): use update for it. The answer lists what was saved and, in \`notSaved\`, what was not and why. ${APPLIES}`;

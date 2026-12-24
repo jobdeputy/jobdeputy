@@ -65,9 +65,9 @@ describe('the saved filters a search used, in words (#875)', () => {
   });
 
   it('a field newer than this page changes nothing', () => {
-    const newer = { levels: ['senior'], postedWithin: 'week' };
+    const newer = { levels: ['senior'], newerField: 'week' };
     expect(savedFiltersText(newer)).toBe('senior');
-    expect(savedFiltersText({ postedWithin: 'week' } as SavedFilters)).toBeUndefined();
+    expect(savedFiltersText({ newerField: 'week' } as SavedFilters)).toBeUndefined();
   });
 });
 

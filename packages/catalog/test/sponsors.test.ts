@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_LIST_ROWS } from '../src/board-list.js';
+import { normalizeEmployer } from '../src/employer-name.js';
 import { SPONSOR_ALIASES } from '../src/sponsor-aliases.js';
 import { SPONSOR_BOARDS } from '../src/sponsor-boards.js';
 import {
@@ -11,7 +12,6 @@ import {
   indexSponsors,
   isSponsorMap,
   matchSponsor,
-  normalizeEmployer,
   SPONSOR_UNREAD,
   type SponsorMap,
   sponsorFacet,
