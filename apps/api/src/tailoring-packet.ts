@@ -273,13 +273,14 @@ async function letterJob(
 ) {
   const [job] = await deps.jobs.getSummaries(userId, [jobId]);
   // With a title, as save_letter_draft needs (its company name is checked by the caller).
-  return job &&
-    job.companyKey === companyKey &&
-    job.closedAt === undefined &&
-    !isHidden(job) &&
-    job.title.trim() !== ''
-    ? [job]
-    : [];
+  return job && job.companyKey === companyKey && isOpenAndShown(job) ? [job] : [];
+}
+
+/** Whether the packet takes this one job: open, shown to the person, and titled (#157: too). */
+export function isOpenAndShown(
+  job: Pick<Job, 'closedAt' | 'title'> & Parameters<typeof isHidden>[0],
+): boolean {
+  return job.closedAt === undefined && !isHidden(job) && job.title.trim() !== '';
 }
 
 /**

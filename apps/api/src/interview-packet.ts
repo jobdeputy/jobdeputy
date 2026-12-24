@@ -1,23 +1,25 @@
 import type {
   DocumentRepository,
+  Job,
   JobRepository,
   ProfileRepository,
   SkillAnswersRepository,
 } from '@jobdeputy/db';
-import { type HttpResponse, json, problem, TAILORING_ERRORS } from '@jobdeputy/shared';
+import { type HttpResponse, JOB_STAGES, json, problem, TAILORING_ERRORS } from '@jobdeputy/shared';
 import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { consentUrl } from './authorize.js';
 import { structuredOf } from './documents.js';
 import { defaultResume } from './generation.js';
 import { pageUrl } from './mcp-overview.js';
-import { jobView, missingSkillsOf, SKILLS_SCOPE } from './tailoring-packet.js';
+import { isOpenAndShown, jobView, missingSkillsOf, SKILLS_SCOPE } from './tailoring-packet.js';
 
 /**
  * #157 (get_interview_packet): what an assistant needs to run a practice interview, as text, for
- * one of the person's jobs, with no model call of ours: the posting and its keywords, the default
- * résumé, the confirmed skills, the skills nothing shows, and how to run the practice. Read-only:
- * nothing written or stored, nothing counted beyond the call itself.
+ * a job the person applied to, or an open one in their list, with no model call of ours: the
+ * posting and its keywords, the default résumé, the confirmed skills, the skills nothing shows,
+ * and how to run the practice. Read-only: nothing written or stored, nothing counted beyond the
+ * call itself.
  */
 export interface InterviewPacketDeps {
   jobs: Pick<JobRepository, 'get'>;
@@ -48,9 +50,15 @@ export const INTERVIEW_GUIDELINES = {
     "`missingSkills` are the skills among the job's `keywords` that neither the résumé nor the confirmed skills show: good subjects for gap questions. The person has not said they have those in `toAsk`. They said they will learn those in `learning`: they do NOT have them yet. Never help them claim a skill they don't have: practise saying honestly what they know, what is close to it and how they would learn the rest.",
 } as const;
 
+/** Applied to: at the Applied stage or a later one (`JOB_STAGES` is in order, `new` first). */
+const isAppliedTo = (job: Pick<Job, 'status'>) =>
+  JOB_STAGES.indexOf(job.status) >= JOB_STAGES.indexOf('applied');
+
 /**
- * The packet for one job. Any job the person holds, open or closed: by the interview a posting is
- * often closed, and a job the person acted on keeps its text. `scopes`: the grant's (undefined
+ * The packet for one job: one the person applied to, open or closed (by the interview a posting
+ * is often closed, and a job the person acted on keeps its text), or one the tailoring packet
+ * takes (open and shown). Any other of theirs (hidden, or closed and never applied to) answers as
+ * a job that isn't theirs, so the refusal doesn't say it is in their list. `scopes`: the grant's (undefined
  * where no grant is checked: everything). Answers 404 for a job that isn't the person's, 422
  * `no_posting` without its text, 422 `no_resume` without a usable default résumé, and 409
  * `not_structured` until a first Tailor has read the résumé into sections.
@@ -67,9 +75,10 @@ export async function interviewPacket(
   platform?: string,
 ): Promise<HttpResponse> {
   const job = await deps.jobs.get(userId, jobId);
-  if (!job) {
+  if (!job || !(isAppliedTo(job) || isOpenAndShown(job))) {
     return problem(404, 'Not found', {
-      detail: "This isn't one of the person's jobs (list_applications and list_matches give them).",
+      detail:
+        "This isn't a job the person applied to, or an open one in their list (list_applications and list_matches give them).",
       requestId,
     });
   }
@@ -147,7 +156,7 @@ export async function interviewPacket(
 
 /** The tool's description. The maintainer approves these words before the tool is on in prod. */
 export const INTERVIEW_DESCRIPTION =
-  'Everything to run a practice interview with the person, in this conversation, for one of their jobs (`jobId`), open or closed: the posting’s text and the keywords JobDeputy found in it, with `keywordSource` (`ai`, or `word_list`: technical skills only, none marked required; null when too few were found); the person’s default résumé as structured sections; the skills the person confirmed; the job’s `missingSkills` (`toAsk`: skills nothing shows they have; `learning`: what they said they will learn, which they do NOT have); and `guidelines`: how to run the practice (one question at a time, about six; feedback on each answer from their real experience only; no score, and no word on their chance of an offer). For practice before an interview, never for help during one. Nothing is saved. A job that isn’t the person’s is not found; one without its posting’s text is refused with `no_posting`, and a résumé JobDeputy hasn’t read into sections yet with `not_structured`, naming where the person tailors one once in the app.';
+  'Everything to run a practice interview with the person, in this conversation, for a job they applied to, open or closed, or an open one in their list (`jobId`): the posting’s text and the keywords JobDeputy found in it, with `keywordSource` (`ai`, or `word_list`: technical skills only, none marked required; null when too few were found); the person’s default résumé as structured sections; the skills the person confirmed; the job’s `missingSkills` (`toAsk`: skills nothing shows they have; `learning`: what they said they will learn, which they do NOT have); and `guidelines`: how to run the practice (one question at a time, about six; feedback on each answer from their real experience only; no score, and no word on their chance of an offer). For practice before an interview, never for help during one. Nothing is saved. Any other job is not found; one without its posting’s text is refused with `no_posting`, and a résumé JobDeputy hasn’t read into sections yet with `not_structured`, naming where the person tailors one once in the app.';
 
 /** The server instructions' line, only where the tool is offered. Approved as the description is. */
 export const INTERVIEW_INSTRUCTION =

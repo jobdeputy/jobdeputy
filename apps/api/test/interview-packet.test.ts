@@ -1,5 +1,5 @@
 import type { Document, Job, Profile } from '@jobdeputy/db';
-import { JOB_KEYWORDS_PROMPT } from '@jobdeputy/shared';
+import { JOB_KEYWORDS_PROMPT, JOB_STAGES } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   INTERVIEW_GUIDELINES,
@@ -109,12 +109,34 @@ describe('interviewPacket (#157)', () => {
     });
   });
 
-  it('accepts a job at any stage, open, closed or hidden', async () => {
-    for (const status of ['new', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn']) {
+  it('accepts a job applied to, at that stage or any later one, open, closed or hidden', async () => {
+    const later = JOB_STAGES.filter((stage) => stage !== 'new');
+    expect(later).toContain('applied');
+    expect(later).toContain('interviewing');
+    for (const status of later) {
       for (const state of [{}, { closedAt: AT }, { limitState: 'over_limit' }]) {
         const res = await read(deps(job({ status, ...state })));
         expect(res.statusCode, `${status} ${JSON.stringify(state)}`).toBe(200);
       }
+    }
+  });
+
+  it('accepts a job not applied to only while it is open and shown, as the tailoring packet', async () => {
+    expect((await read(deps(job({ status: 'new' })))).statusCode).toBe(200);
+    const notTheirs = await read(deps(), undefined, 'u2');
+    for (const state of [
+      { closedAt: AT },
+      { limitState: 'over_limit' },
+      { filter: { state: 'not_relevant' } },
+      // A stage this code doesn't know is not read as applied to.
+      { closedAt: AT, status: 'archived' },
+    ]) {
+      const d = deps(job({ status: 'new', ...state }));
+      const res = await read(d);
+      expect(res.statusCode, JSON.stringify(state)).toBe(404);
+      // Word for word the answer for a job that isn't theirs: it doesn't say the job is there.
+      expect(res.body).toBe(notTheirs.body);
+      expect(d.documents.list).not.toHaveBeenCalled();
     }
   });
 
