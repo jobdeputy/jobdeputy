@@ -410,6 +410,31 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(limits()).toEqual(['limit 480']);
     });
 
+    it('is passed over, with no install tried on it, when its first update stalls', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      complete();
+      // The runner's own and Azure's stall; the main archive answers.
+      expect(run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2' }).status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+      expect(limits()).toEqual(['limit 180']);
+    });
+
+    it('leaves the runner’s own mirrors in place when none answers, to check the packages with', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '9' });
+      expect(status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(
+        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n',
+      );
+      expect(out).toContain('Put 1 kept packages');
+    });
+
+    it('names a saved set after its run too, so a later run can replace it', () => {
+      run({ JD_DEBS_DIR: debs, GITHUB_RUN_ID: '42' });
+      expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}-42\n$/);
+    });
+
     it('does not call a set complete when the run was cancelled part way', () => {
       // The install stands in for a cancelled job: it ends the script itself.
       standIn('pnpm', 'touch "$JD_APT_ARCHIVES/half_1.0_amd64.deb"; kill -TERM "$PPID"; sleep 0.2');

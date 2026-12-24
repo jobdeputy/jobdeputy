@@ -90,9 +90,16 @@ switch_mirror() {
   else
     echo "::warning::No Ubuntu source uses $mirror; the next try may hit the same mirror"
   fi
-  update_lists ||
-    echo "::warning::apt-get update failed or stalled on $mirror; trying the install anyway"
+  update_lists && return 0
+  # A mirror that stalls here stalls the install too: on to the next, while there is one.
+  echo "::warning::apt-get update failed or stalled on $mirror"
+  switch_mirror
 }
+# The runner's own sources, to go back to: apt names the lists it has after them.
+own=$(mktemp -d)
+sources_files=(/etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list "$mirrors")
+keep_sources() { for i in 0 1 2; do [ ! -f "${sources_files[$i]}" ] || cp "${sources_files[$i]}" "$own/$i"; done; }
+restore_sources() { for i in 0 1 2; do [ ! -f "$own/$i" ] || sudo cp "$own/$i" "${sources_files[$i]}"; done; }
 # How long the first try may take. Kept packages are not downloaded again: the step then took 40 s
 # at the median and 126 s at most (97 installs, 2026-12-24).
 limit=480
@@ -106,8 +113,11 @@ if [ -n "$debs" ] && compgen -G "$debs/*.deb" >/dev/null; then
   # #1097: a mirror that stalls here stalls the install too, so the next one is taken at once
   # (on 2026-12-24 the first try spent 8 more minutes on it, and the tests ran out of time).
   if ! update_lists >/dev/null; then
-    echo "::warning::apt-get update failed or stalled; kept packages are checked against the list the runner has"
+    echo "::warning::apt-get update failed or stalled on the runner's own mirror"
+    keep_sources
     switch_mirror
+    # No mirror answered: the kept packages can still be checked against the runner's own lists.
+    [ -n "$updated" ] || restore_sources
     # It may be back by the last try, and this switch may have taken the only other one.
     # For one try: then the other again.
     [ -z "$first" ] || others+=("${first%/}" "${others[0]}")
@@ -147,9 +157,11 @@ keep_debs() {
   elif [ "$dropped" -gt 0 ]; then
     rm -f "$debs/complete"
   fi
+  # With the run's id, as a saved entry cannot be written again: a set a failed run saved last
+  # would stay the newest. The parts of one run still save one entry.
   now=$(kept_set)
   echo "Kept $(find "$debs" -name '*.deb' | wc -l | tr -d ' ') packages for the next run."
-  if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now" >>"$GITHUB_ENV"; fi
+  if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now${GITHUB_RUN_ID:+-$GITHUB_RUN_ID}" >>"$GITHUB_ENV"; fi
 }
 trap keep_debs EXIT
 
