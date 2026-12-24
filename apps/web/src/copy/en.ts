@@ -3959,6 +3959,43 @@ export const en = {
         'This résumé was changed elsewhere. Close this and open Edit again to see it: what you typed here isn’t kept.',
       /** Read out once saved. */
       saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
+      /** #1039: the person's own facts, only in this editor (a tailored version keeps its own). */
+      facts: {
+        contact: 'Contact details',
+        name: 'Name',
+        email: 'Email',
+        phone: 'Phone',
+        phoneHint: 'With its area or country code.',
+        location: 'Location',
+        locationHint: 'A city is enough.',
+        link: 'Link {n}',
+        linkHint: 'A web address, like linkedin.com/in/your-name.',
+        addLink: 'Add a link',
+        remove: 'Remove',
+        removeLink: 'Remove link {n}',
+        /** Read out with a job's two dates. */
+        datesOf: 'Dates of {entry}',
+        start: 'Start date',
+        startHint: 'A month and year, like Mar 2021.',
+        end: 'End date',
+        endHint: 'If you still work there, write Present.',
+        projectLink: 'Link for {entry}',
+        /** The API takes no résumé without one. */
+        nameNeeded: 'Write your name: a résumé can’t be saved without one.',
+        /** What would read better, by the check's rules. Help only: it never stops a save. */
+        help: {
+          'contact-email-invalid':
+            'This doesn’t look like one full email address, like name@example.com.',
+          'contact-phone-unclear': 'This looks too short. Part of the number may be missing.',
+          'link-invalid': 'This doesn’t look like a web address, like linkedin.com/in/your-name.',
+          'date-unclear':
+            'This can be read in more than one way. A month and a full year, like Mar 2021, is clearer.',
+          'date-in-future': 'This is in the future. Check the year.',
+          'dates-reversed': 'This is before the start date. Check both.',
+        },
+        /** What is not edited here. */
+        rest: 'Everything else, such as your job titles, employers and education, stays as it is.',
+      },
     },
     /**
      * #1022: the check of the default résumé, by rules on its sections. Suggestions about a
@@ -3993,7 +4030,7 @@ export const en = {
       },
       /** What the editor has no field for, and what the person can do instead. */
       inFileNote:
-        'Edit changes your summary, skills and points. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
+        'Edit changes your contact details, summary, skills and points, your job dates and your links. Change anything else in your own file, add that file above, then make it your default. Edits you made here stay with this résumé.',
       inFile: 'Change this in your own file.',
       /** The same for what is often fine as it is (Worth a look). */
       inFileMaybe: 'If you want to change this, do it in your own file.',
@@ -4005,6 +4042,18 @@ export const en = {
         point: 'Edit point {n}',
         resume: 'Edit résumé',
         of: 'under {place}',
+        contact: 'Edit contact details',
+        /** Read out after it: which of them the editor opens at. */
+        contactField: {
+          name: 'at your name',
+          email: 'at your email',
+          phone: 'at your phone number',
+          location: 'at your location',
+          links: 'at your links',
+        },
+        dates: 'Edit dates',
+        link: 'Edit link',
+        ofEntry: 'of {place}',
       },
       /** A finding's place, in the résumé's own words. */
       place: {

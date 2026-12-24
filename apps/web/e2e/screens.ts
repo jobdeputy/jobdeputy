@@ -1137,6 +1137,23 @@ export const SCREENS: Screen[] = [
       await resumeCheck(page).getByRole('link', { name: 'Go to Jobs for you' }).waitFor();
     },
   },
+  // #1039: the editor opened from the check: at a contact detail, with help for one that looks
+  // wrong; at a job's dates.
+  {
+    name: 'resumes-edit-contact',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: (page) => toFindingField(page, 'Edit contact details at your phone number', 'Phone'),
+  },
+  {
+    name: 'resumes-edit-dates',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: (page) =>
+      toFindingField(page, 'Edit dates of Web Developer at Example Maps', 'End date'),
+  },
   // Adding on the Résumés page: one in, being checked; one not added (not a PDF or DOCX).
   {
     name: 'resumes-adding',
@@ -1687,7 +1704,7 @@ export async function toResumes(page: Page) {
 export const resumeCheck = (page: Page) => page.getByRole('region', { name: 'Check', exact: true });
 
 /** #1022: a second résumé added on Résumés and made the default. */
-async function toOtherDefault(page: Page, name: string) {
+export async function toOtherDefault(page: Page, name: string) {
   await toResumes(page);
   await page.locator('input[type="file"]').setInputFiles({
     name: `${name}.pdf`,
@@ -1698,6 +1715,18 @@ async function toOtherDefault(page: Page, name: string) {
   await serverWork(page, make);
   await press(make);
   await make.waitFor({ state: 'detached' });
+}
+
+/** #1039: the editor, opened by a finding's button at its field. */
+async function toFindingField(page: Page, button: string, field: string) {
+  await toOtherDefault(page, 'First_Draft');
+  const more = resumeCheck(page).getByRole('button', { name: /^Show \d+ more$/ });
+  await more.first().waitFor();
+  while ((await more.count()) > 0) await press(more.first());
+  await press(resumeCheck(page).getByRole('button', { name: button, exact: true }));
+  const input = page.getByRole('dialog').getByRole('textbox', { name: field, exact: true });
+  await input.first().waitFor();
+  await scrolledTo(input.first());
 }
 
 async function toProfileRoles(page: Page) {

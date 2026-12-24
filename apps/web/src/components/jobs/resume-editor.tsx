@@ -1,7 +1,16 @@
 import { type StructuredResume, structuredResume } from '@jobdeputy/shared/resume';
 import { TAILORING_EDITS_PER_MONTH } from '@jobdeputy/shared/tailoring';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type FormEvent,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -24,6 +33,17 @@ import {
   tailoringsKey,
 } from '@/lib/api/tailorings.ts';
 import { cn } from '@/lib/utils.ts';
+import {
+  type ContactField,
+  ContactFields,
+  DateFields,
+  type Facts,
+  factsOf,
+  type Help,
+  helpFor,
+  ProjectLinkField,
+  withFacts,
+} from './resume-facts.tsx';
 
 const text = copy.matchesPage.tailor.edit;
 
@@ -53,6 +73,8 @@ export interface Draft {
   learning?: string[] | undefined;
   experience: { id: string; label: string; bullets: Point[] }[];
   projects: { id: string; label: string; bullets: Point[] }[];
+  /** #1039: the base résumé's own facts; none in a tailored version's editor, which can't change them. */
+  facts?: Facts;
 }
 
 /** A point as typed, with a key of its own (rows keep theirs when one above is removed). */
@@ -63,24 +85,33 @@ interface Point {
 
 /** #1022: a place in the form to open it at, by the résumé's own indexes (from 0). */
 export interface EditorPlace {
-  part: 'summary' | 'skills' | 'experience' | 'projects';
-  /** The skills group, job or project. */
+  part: 'contact' | 'summary' | 'skills' | 'experience' | 'projects';
+  /** The skills group, job or project; in the contact's links, the link. */
   entry?: number | undefined;
   point?: number | undefined;
+  /** #1039: a fact's field: a contact detail, a job's date, a project's link. */
+  field?: ContactField | 'links' | 'link' | 'start' | 'end' | undefined;
 }
 
 /**
  * The control at a place: its field, or the button that adds one where there is none yet. A point
- * is found by its words first: in a draft kept from before, it may have moved.
+ * or a link is found by its words first: in a draft kept from before, it may have moved.
  */
 function controlAt(
   form: HTMLElement,
-  { part, entry = 0, point = 0 }: EditorPlace,
+  { part, entry = 0, point = 0, field }: EditorPlace,
   draft: Draft,
   original: StructuredResume,
 ): HTMLElement | null {
   const at = (name: string) => form.querySelector<HTMLElement>(`[data-at="${name}"]`);
   if (part === 'summary') return at('summary');
+  if (field === 'links') {
+    const link = original.contact.links[entry];
+    const moved = draft.facts?.contact.links.findIndex((l) => l.text === link) ?? -1;
+    return at(`contact-links-${moved < 0 ? entry : moved}`) ?? at('contact-links-add');
+  }
+  if (part === 'contact') return at(`contact-${field}`);
+  if (field) return at(`${part}-${entry}-${field}`);
   if (part === 'skills') return at(`skills-${entry}`) ?? at('skills-0') ?? at('skills-add');
   const words = original[part][entry]?.bullets[point];
   const moved = draft[part][entry]?.bullets.findIndex((b) => b.text === words) ?? -1;
@@ -107,7 +138,8 @@ export function distinct<T extends { label: string }>(entries: T[]): T[] {
   });
 }
 
-export function draftOf(resume: StructuredResume): Draft {
+/** What the form starts from; `facts`: with the base résumé's own facts. */
+export function draftOf(resume: StructuredResume, facts = false): Draft {
   const points = (list: string[]) => list.map((text) => ({ key: nextKey(), text }));
   return {
     summary: resume.summary ?? '',
@@ -126,6 +158,7 @@ export function draftOf(resume: StructuredResume): Draft {
     projects: distinct(
       resume.projects.map((p) => ({ id: p.id, label: p.name, bullets: points(p.bullets) })),
     ),
+    ...(facts ? { facts: factsOf(resume, nextKey) } : {}),
   };
 }
 
@@ -179,7 +212,7 @@ function sameResume(a: StructuredResume, b: StructuredResume): boolean {
 
 /**
  * The edited résumé: the original with the draft's summary, skills, and bullets (empty ones left
- * out); contact, education, and certifications as they were. A problem the user can fix here is
+ * out) and, for the base résumé, its facts; all else as it was. A problem the user can fix here is
  * said in words; anything else the schema refuses, as `invalid`.
  */
 export function resumeOf(
@@ -215,17 +248,19 @@ export function resumeOf(
       };
     }
   }
+  const from = draft.facts ? withFacts(original, draft.facts) : { resume: original };
+  if ('problem' in from) return from;
   const bullets = (list: Point[]) => list.map((b) => b.text.trim()).filter(Boolean);
   const summary = draft.summary.trim();
   const resume = {
-    ...original,
+    ...from.resume,
     ...(summary ? { summary } : {}),
     skills,
-    experience: original.experience.map((e, i) => ({
+    experience: from.resume.experience.map((e, i) => ({
       ...e,
       bullets: draft.experience[i] ? bullets(draft.experience[i].bullets) : e.bullets,
     })),
-    projects: original.projects.map((p, i) => ({
+    projects: from.resume.projects.map((p, i) => ({
       ...p,
       bullets: draft.projects[i] ? bullets(draft.projects[i].bullets) : p.bullets,
     })),
@@ -420,6 +455,20 @@ function useVersionSubmit(version: Tailoring, company: string) {
   };
 }
 
+/**
+ * #1039: help for the facts that need a look: as the form opens, then only once the person goes on
+ * to another field (`look`), never while they are still typing; gone as soon as it is right.
+ */
+function useHelp(original: StructuredResume, facts: Facts | undefined) {
+  const now = useMemo<Help>(
+    () => (facts ? helpFor(original, facts, new Date()) : new Map()),
+    [original, facts],
+  );
+  const [seen, setSeen] = useState(now);
+  const help = useMemo<Help>(() => new Map([...now].filter(([at]) => seen.has(at))), [now, seen]);
+  return { help, look: () => setSeen(now) };
+}
+
 /** The words for a save refused for no reason of its own: offline, invalid, or anything else. */
 export function refusalWords(failure: unknown): string {
   const e = failure instanceof ApiError ? failure : undefined;
@@ -429,7 +478,8 @@ export function refusalWords(failure: unknown): string {
 /**
  * #124: the résumé's section form (summary, skills, each entry's points), shared by the tailored
  * version's editor and the base résumé's (Résumés). `submit` saves the edited résumé and returns
- * the words to say when it was refused, else nothing; then `onDone`.
+ * the words to say when it was refused, else nothing; then `onDone`. #1039: `facts` adds the base
+ * résumé's own: contact details and links, each job's dates, a project's link.
  */
 export function ResumeForm({
   original,
@@ -441,6 +491,7 @@ export function ResumeForm({
   saveLabel = text.save,
   onDone,
   startAt,
+  facts = false,
 }: {
   original: StructuredResume;
   pending: boolean;
@@ -454,8 +505,9 @@ export function ResumeForm({
   onDone: () => void;
   /** #1022: where the form opens: that field is brought into view, with the focus. */
   startAt?: EditorPlace | undefined;
+  facts?: boolean;
 }) {
-  const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
+  const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original, facts));
   const form = useRef<HTMLFormElement>(null);
   // As the form opened: what changes later never moves the person from where they are typing.
   const opened = useRef({ startAt, draft, original });
@@ -471,6 +523,12 @@ export function ResumeForm({
   keep.current = onDraft;
   useEffect(() => keep.current(draft), [draft]);
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
+  const { help, look } = useHelp(original, draft.facts);
+  const setFacts: Dispatch<SetStateAction<Facts>> = (change) =>
+    setDraft((was) => {
+      if (!was.facts) return was;
+      return { ...was, facts: typeof change === 'function' ? change(was.facts) : change };
+    });
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
 
   async function save(event: FormEvent) {
@@ -479,6 +537,7 @@ export function ResumeForm({
     const made = resumeOf(original, draft);
     if ('problem' in made) {
       say(made.problem);
+      look();
       return;
     }
     // Nothing changed: no new version (it would use an edit and render both files again).
@@ -521,8 +580,21 @@ export function ResumeForm({
           event.preventDefault();
         }
       }}
+      onFocus={(event) => {
+        // On the way into a field only: help that comes under a button's press would move it away.
+        if (event.target.matches('input, textarea')) look();
+      }}
       className="grid gap-7"
     >
+      {draft.facts && (
+        <ContactFields
+          facts={draft.facts}
+          help={help}
+          pending={pending}
+          nextKey={nextKey}
+          onChange={setFacts}
+        />
+      )}
       <TextAreaField
         data-at="summary"
         label={text.summary}
@@ -629,6 +701,24 @@ export function ResumeForm({
               // biome-ignore lint/suspicious/noArrayIndexKey: entry IDs aren't promised unique, and the form maps back to the résumé by place too.
               <div key={`${part}-${index}`} className="grid gap-3">
                 <h4 className="m-0 text-sm font-[700]">{entry.label}</h4>
+                {draft.facts &&
+                  (part === 'experience' ? (
+                    <DateFields
+                      entry={entry.label}
+                      index={index}
+                      facts={draft.facts}
+                      help={help}
+                      onChange={setFacts}
+                    />
+                  ) : (
+                    <ProjectLinkField
+                      entry={entry.label}
+                      index={index}
+                      facts={draft.facts}
+                      help={help}
+                      onChange={setFacts}
+                    />
+                  ))}
                 {entry.bullets.map((bullet, n) => (
                   <div key={bullet.key} className="grid grid-cols-[1fr_auto] items-end gap-2">
                     <TextAreaField
@@ -678,7 +768,9 @@ export function ResumeForm({
         ),
       )}
 
-      <p className="m-0 text-sm text-muted-foreground">{text.rest}</p>
+      <p className="m-0 text-sm text-muted-foreground">
+        {draft.facts ? copy.resumesPage.edit.facts.rest : text.rest}
+      </p>
       <p
         key={error?.count ?? 0}
         role="alert"
