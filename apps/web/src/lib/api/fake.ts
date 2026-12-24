@@ -1502,6 +1502,9 @@ export function createFakeApi({
             excludeKeywords: [],
             ...search,
             workplace: ['remote'],
+            // #1036: two of the fake's own companies, and a time that leaves out some jobs.
+            excludeCompanies: ['Litware', 'Proseware'],
+            postedWithin: 'three_days',
             version: (typeof search?.version === 'number' ? search.version : 0) + 1,
           });
           audit(me, 'search.saved', 'search', 'claude', FAKE_ASSISTANT_AT);

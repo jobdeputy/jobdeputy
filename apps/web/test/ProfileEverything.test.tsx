@@ -276,7 +276,7 @@ describe('Your search (#674)', () => {
   });
 });
 
-describe('settings no form shows yet (#1036)', () => {
+describe('settings no form sets yet (#1036)', () => {
   const settings = {
     excludeCompanies: ['Example Corp'],
     postedWithin: 'week',
@@ -315,6 +315,28 @@ describe('settings no form shows yet (#1036)', () => {
       );
     },
   );
+
+  it('Places and pay shows the ones that are on, and no row for one that is off', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await withProfile(api);
+    await api.request('PUT', '/me/preferences/search', {
+      version: 0,
+      ...settings,
+      excludeCompanies: ['Contoso', 'Litware'],
+      payStatedOnly: false,
+    });
+    show(api);
+    await openProfileSections();
+    await waitFor(() =>
+      expect(facts('Places and pay')).toEqual([
+        'Places: Not added',
+        'Lowest pay: Not added',
+        'Leave out jobs that mention: Not added',
+        'Leave out companies: Contoso, Litware',
+        'Posted: In the last week',
+      ]),
+    );
+  });
 
   it('Find jobs uses them, names them, and counts what each left out', async () => {
     const api = createFakeApi({ delay: 0 });

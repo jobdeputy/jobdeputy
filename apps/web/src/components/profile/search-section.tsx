@@ -16,7 +16,7 @@ import { DailyEmailGroup } from './daily-email-group.tsx';
 import { type Done, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FormSpec, Resource } from './profile-form.tsx';
 import { ProfileSection, stateOf } from './profile-section.tsx';
-import { kindFacts, listOf, type Pay, whereFacts } from './search-facts.ts';
+import { kindFacts, leaveOutFacts, listOf, type Pay, whereFacts } from './search-facts.ts';
 import { SearchStatusGroup, statusFacts } from './search-status-group.tsx';
 import { SourceNote } from './source-note.tsx';
 
@@ -50,6 +50,7 @@ export function SearchSection({
   assistant?: AssistantSave | undefined;
 }) {
   const search = useSearchPreferences();
+  const placesAndPay = (saved: SavedAnswers) => [...whereFacts(saved), ...leaveOutFacts(saved)];
   const region = (body: (saved: SavedAnswers) => React.ReactNode) => (
     <QueryRegion
       query={search}
@@ -74,7 +75,7 @@ export function SearchSection({
       title={text.title}
       line={text.line}
       {...(search.data
-        ? stateOf(statusFacts(profile), kindFacts(search.data), whereFacts(search.data))
+        ? stateOf(statusFacts(profile), kindFacts(search.data), placesAndPay(search.data))
         : {})}
     >
       <SearchStatusGroup profile={profile} say={say} />
@@ -94,9 +95,9 @@ export function SearchSection({
         title={text.where.title}
         say={say}
         editable={search.data !== undefined}
-        empty={search.data !== undefined && isEmpty(whereFacts(search.data))}
+        empty={search.data !== undefined && isEmpty(placesAndPay(search.data))}
         note={<SourceNote assistant={assistant} />}
-        view={region((saved) => <Facts facts={whereFacts(saved)} />)}
+        view={region((saved) => <Facts facts={placesAndPay(saved)} />)}
         editor={(done) => search.data && <WhereForm saved={search.data} {...done} />}
       />
     </ProfileSection>

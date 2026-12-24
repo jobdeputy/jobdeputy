@@ -51,6 +51,17 @@ describe('the level and country (#548)', () => {
     ]);
   });
 
+  it('names the leave-out settings that are on (#1036)', () => {
+    const search = { excludeCompanies: ['Contoso'], postedWithin: 'day', payStatedOnly: true };
+    expect(lookingForFacts({ version: 0 }, { version: 1, ...search })).toEqual([
+      ['Level', 'Any level'],
+      ['Country', undefined],
+      ['Leave out companies', 'Contoso'],
+      ['Posted', 'In the last day'],
+      ['Stated pay', 'Only jobs that state pay'],
+    ]);
+  });
+
   it('says Any level with none chosen, and leaves out what it cannot name', () => {
     expect(lookingForFacts({ version: 0 }, { version: 0, seniority: [] })).toEqual([
       ['Level', 'Any level'],

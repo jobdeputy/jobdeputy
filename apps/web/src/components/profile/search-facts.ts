@@ -48,3 +48,18 @@ export function whereFacts(saved: Settings): [FactRow, FactRow, FactRow] {
     [text.where.exclude, listOf(saved.excludeKeywords).join(', ') || undefined],
   ];
 }
+
+/**
+ * #1036: the companies left out, how recently a job was posted, and only stated pay: the ones that
+ * are on. No form here sets them yet, so one that is off has no row to fill in.
+ */
+export function leaveOutFacts(saved: Settings): FactRow[] {
+  const { leaveOut } = text;
+  const companies = listOf(saved.excludeCompanies).join(', ');
+  const within = typeof saved.postedWithin === 'string' ? saved.postedWithin : undefined;
+  return [
+    ...(companies ? [[leaveOut.companies, companies] as const] : []),
+    ...(within ? [[leaveOut.posted, leaveOut.postedWithin[within] ?? within] as const] : []),
+    ...(saved.payStatedOnly === true ? [[leaveOut.pay, leaveOut.payStated] as const] : []),
+  ];
+}
