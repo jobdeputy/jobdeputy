@@ -864,7 +864,7 @@ const VAGUE_WORD =
  * management", "data contract".
  */
 const FILTERS =
-  /(?:^| )(?:(?:(?:with (?:h-?1b )?(?:visa )?|h-?1b (?:visa )?|visa )sponsorship|(?<!\b(?:program|product|business|research) )sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
+  /(?:^| )(?:(?:(?:with (?:h-?1b )?(?:visa )?|h-?1b (?:visa )?|visa )sponsorship|(?<!\b(?:program|project|product|business|research|analytics|design) )sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
 /**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
@@ -897,7 +897,7 @@ export function placeLast(typed: string, home: readonly string[]): string | unde
     const named = work.filter((word) => !WHO_OR_JOBS.test(word));
     if (named.length === 1 && VAGUE_WORD.test(named[0] ?? '')) continue;
     if (placeAlone(said, home))
-      return `${first}${words.slice(n).join(' ')} ${near} ${(inCodes(said, home) ?? said).replace(/ or$/, ' OR')}${filters}`;
+      return `${first}${words.slice(n).join(' ')} ${near} ${(inCodes(said, home) ?? said).replace(/ or$/i, ' OR')}${filters}`;
   }
   return undefined;
 }

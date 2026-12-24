@@ -961,17 +961,18 @@ describe('a place before the rest of the line (#1122)', () => {
   );
 });
 
-it.each(['full time portland or data science', 'portland or data science full time'])(
-  'reads Oregon before a filter in "%s" (#1122)',
-  (line) => {
-    const moved = placeLast(line, ['US']) ?? '';
-    expect(moved).toBe('data science in portland OR full time');
-    expect(readWish(moved, ['US'])).toMatchObject({
-      call: { query: 'data science', employmentType: 'full_time' },
-      understood: { place: expect.stringContaining('Portland') },
-    });
-  },
-);
+it.each([
+  'full time portland or data science',
+  'portland or data science full time',
+  'full time portland Or data science',
+])('reads Oregon before a filter in "%s" (#1122)', (line) => {
+  const moved = placeLast(line, ['US']) ?? '';
+  expect(moved).toBe('data science in portland OR full time');
+  expect(readWish(moved, ['US'])).toMatchObject({
+    call: { query: 'data science', employmentType: 'full_time' },
+    understood: { place: expect.stringContaining('Portland') },
+  });
+});
 
 describe('the work, not a filter, after a place (#1122)', () => {
   it.each([
@@ -982,6 +983,7 @@ describe('the work, not a filter, after a place (#1122)', () => {
     'seattle h1b visa analyst',
     'seattle data contract',
     'seattle program sponsorship',
+    'seattle project sponsorship',
     'seattle data science full time and part time',
     'seattle full time and part time data science',
     'seattle data engineering and h1b',
