@@ -597,6 +597,60 @@ describe('Applications (#52 PR D)', () => {
     expect(reads()).toBe(2);
   });
 
+  it('downloads the list as a file made here, and says so (#1038)', async () => {
+    const { api } = await setUp([BACKEND, PLATFORM]);
+    const saved = vi.fn();
+    vi.spyOn(await import('../src/lib/save-file.ts'), 'saveBlob').mockImplementation(saved);
+    renderPage(api);
+    await screen.findByRole('article', { name: BACKEND });
+    // Late on the 24th in UTC's next day: the file has the day it is here (New York).
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-25T03:00:00Z'));
+    // A stage set here is in the file.
+    choose(BACKEND, 'interviewing');
+    await waitFor(() => expect(said()).toBe(`${BACKEND} at Acme: Interviewing.`));
+    const request = vi.spyOn(api, 'request');
+    fireEvent.click(screen.getByRole('button', { name: 'Download my applications' }));
+    expect(request).not.toHaveBeenCalled();
+    expect(saved).toHaveBeenCalledOnce();
+    const [file, name] = saved.mock.calls[0] as [Blob, string];
+    expect(name).toBe('jobdeputy-applications-2026-12-24.csv');
+    const rows = (await file.text()).split('\r\n');
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toContain(`Acme,"${PLATFORM}",`);
+    expect(rows[2]).toContain(`Acme,${BACKEND},`);
+    expect(rows[2]).toContain(',Interviewing,2026-11-25,');
+    await waitFor(() => expect(said()).toBe('Your download has started.'));
+  });
+
+  it('has no download with no applications (#1038)', async () => {
+    const { api } = await setUp([]);
+    renderPage(api);
+    await screen.findByText('No applications yet');
+    expect(screen.queryByRole('button', { name: 'Download my applications' })).toBeNull();
+  });
+
+  it('waits for every application before a download, and says why (#1038)', async () => {
+    const { api } = await setUp([BACKEND, PLATFORM, STAFF]);
+    const { release, reads } = holdPages(api);
+    const saved = vi.fn();
+    vi.spyOn(await import('../src/lib/save-file.ts'), 'saveBlob').mockImplementation(saved);
+    renderPage(api, 2);
+    const button = await screen.findByRole('button', { name: 'Download my applications' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const why = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toBe('You can download once the rest have loaded.');
+    fireEvent.click(button);
+    expect(saved).not.toHaveBeenCalled();
+    await waitFor(() => expect(reads()).toBe(1));
+    release();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull());
+    expect(button.getAttribute('aria-describedby')).toBeNull();
+    fireEvent.click(button);
+    const [file] = saved.mock.calls[0] as [Blob];
+    // The heading row, three applications, and the end of the last line.
+    expect((await file.text()).split('\r\n')).toHaveLength(5);
+  });
+
   it('keeps what loaded when a later page fails, and Try again reads the rest (#869)', async () => {
     const { api } = await setUp([BACKEND, PLATFORM, STAFF]);
     const request = api.request.bind(api);
