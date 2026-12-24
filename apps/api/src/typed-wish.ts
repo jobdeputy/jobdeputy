@@ -930,6 +930,11 @@ function codesLast(line: string, home: readonly string[]): string {
   return near || isJob ? `${before} ${near ?? 'in'} ${codes.replaceAll(', ', ' or ')}` : line;
 }
 
+/** A job, which may have its place, and its level after them. */
+const LEVEL_LAST = new RegExp(
+  `^(?=.*\\b(?:${WHO})s?\\b)(?!(?:senior|sr\\.?|staff|principal|lead) )(.*[^ ,]),? (senior|sr\\.?|staff|principal)$`,
+  'i',
+);
 /**
  * The search a typed line asks for; the line as it is when it holds nothing but such words. `home`:
  * the person's own countries.
@@ -1053,6 +1058,10 @@ export function readWish(
     rest = placed;
     understood.sponsor = 'sponsors';
   }
+  // #1118: "software engineer Seattle senior".
+  const [, said = '', level] = LEVEL_LAST.exec(rest) ?? [];
+  if (level && (endingPlaces(codesLast(said, home), home) ?? leadingPlace(said, home)))
+    rest = `${level} ${said}`;
   rest = codesLast(rest, home);
   const at = placeAlone(rest, home) ?? endingPlaces(rest, home) ?? leadingPlace(rest, home);
   if (at) {
