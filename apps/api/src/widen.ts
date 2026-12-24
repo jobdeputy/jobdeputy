@@ -398,9 +398,21 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
   return undefined;
 }
 
-/** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
+/** #958: "L2 support": what the UK calls a line. A third is seldom help desk work. */
 const LINE_OF_SUPPORT =
-  /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
+  /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= support\b)/gi;
+/** The same said after it: "IT support tier 1", "technical support engineer L2". */
+const SUPPORT_OF_LINE =
+  /(?<!\b(?:application|production|customer|product|sales) )\b(?:(?:it|technical|desktop) )?(support(?: (?:engineer|technician|analyst|specialist))?),? (?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b/gi;
+/** #1091: work that is the same at any line, as its titles seldom say one: "help desk tier 1", "L1 SOC analyst". */
+const DESK =
+  '(?:(?:it )?(?:help ?desk|service ?desk)|soc analyst|noc(?: (?:engineer|technician|analyst))?|(?:application|production) support)';
+const LINE = '(?:(?:l|level|tier)[ -]?(?:[123]|i{1,3})|(?:1st|2nd|3rd|first|second|third)[ -]line)';
+const DESK_LINE = new RegExp(`\\b${LINE} (?=${DESK}\\b)`, 'gi');
+const LINE_OF_DESK = new RegExp(
+  `\\b(${DESK}(?: (?:technician|analyst|engineer|specialist|support))?),? ${LINE}(?![\\w/])`,
+  'gi',
+);
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -612,11 +624,19 @@ export function widened(
   );
 }
 
-/** #958: "L2 support" as "second line support": a try of its own, as titles say "L2" too. */
+/**
+ * #958: "L2 support" as "second line support", and "help desk tier 1" as "help desk": a try of its
+ * own, as titles say "L2" too.
+ */
 export function inSupportLines(line: string): string | undefined {
-  const left = line.replace(LINE_OF_SUPPORT, (_, one?: string) =>
-    one ? 'first line' : 'second line',
-  );
+  const left = line
+    .replace(DESK_LINE, '')
+    .replace(LINE_OF_DESK, '$1')
+    .replace(LINE_OF_SUPPORT, (_, one?: string) => (one ? 'first line' : 'second line'))
+    .replace(
+      SUPPORT_OF_LINE,
+      (_, work: string, one?: string) => `${one ? 'first' : 'second'} line ${work}`,
+    );
   return left === line ? undefined : left;
 }
 

@@ -808,12 +808,30 @@ describe('a job without its skills, the last try (#958)', () => {
     ['l1 support', 'first line support'],
     ['Tier 2 support engineer', 'second line support engineer'],
     ['level 1 it support', 'first line support'],
+    ['IT support tier 1', 'first line support'],
+    ['technical support engineer L2 in Austin', 'second line support engineer in Austin'],
+    ['tier 1 help desk', 'help desk'],
+    ['help desk tier 1', 'help desk'],
+    ['help desk technician, tier 2 remote', 'help desk technician remote'],
+    ['help desk 1st line', 'help desk'],
+    ['Service Desk L3', 'Service Desk'],
+    ['L1 SOC analyst', 'SOC analyst'],
+    ['soc analyst tier 1 dallas', 'soc analyst dallas'],
+    ['noc l1', 'noc'],
+    ['application support L2', 'application support'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(inSupportLines(typed)).toBe(left);
   });
 
-  it('leaves a grade: "software engineer l2"', () => {
-    expect(inSupportLines('software engineer l2')).toBeUndefined();
+  it.each([
+    'software engineer l2',
+    'SoC design engineer L2',
+    'customer support tier 1',
+    'IT support level 3',
+    'help desk tier 1/2/3',
+    'help desk',
+  ])('leaves "%s": a grade, other work, or no line', (typed) => {
+    expect(inSupportLines(typed)).toBeUndefined();
   });
 });
 
