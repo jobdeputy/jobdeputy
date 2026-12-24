@@ -836,7 +836,12 @@ function leadingPlace(
       (isToolJob(plain, rest) && !isOtherWork(typed, plain)) ||
       (JUST_WHO.test(plain) && !OTHER_CODE.test(typed)) ||
       eitherJob(job) !== undefined;
-    if (!isJob && !(levels === '' && JUST_JOBS.test(rest))) continue;
+    // "Seattle jobs", "senior Seattle jobs", "Seattle senior jobs".
+    const isJobs =
+      /^(?:(?:senior|sr\.?) )?$/i.test(levels) &&
+      JUST_JOBS.test(rest.replace(/^(?:senior|sr\.?) /i, '')) &&
+      !IS_SCHOOL.test(text.slice(levels.length));
+    if (!isJob && !isJobs) continue;
     if (IS_FIELD.test(typed)) continue;
     const at = codes ?? (isCountry(typed) ? typed : undefined);
     const place = endingPlaces(at ? `x in ${at}` : `x ${typed}`, home);
@@ -855,10 +860,22 @@ const WHO_OR_JOBS = new RegExp(`^(?:${JOBS}|(?:${WHO}|intern)s?|${LEVEL})$`, 'i'
 const VAGUE_WORD =
   /^(?:power|big|deep|of|and|&|quality|intelligence|information|integration|artificial|generative|vision|computer|windows|desktop|site|front|back|full|end|stack|help|desk|associates?|principal|lead|learning|machine|master|development|management|design)$/i;
 /**
+ * Wherever they are said, unless they are the work: "sponsorship program manager", "contract
+ * management", "data contract".
+ */
+const FILTERS =
+  /(?:^| )(?:(?:(?:with (?:h-?1b )?(?:visa )?|h-?1b (?:visa )?|visa )sponsorship|(?<!\b(?:program|project|product|business|research|analytics|design) )sponsorship(?=$)|h-?1b(?: visa)?)(?! (?:visa|sponsor\w*|managers?|specialists?|analysts?|coordinators?|paralegals?|attorneys?|lawyers?)\b)|(?:full|part)[- ]time|(?<!\b(?:smart|government|data|general) )contract(?=$))(?= |$)/gi;
+/**
  * #954: "Seattle data science" as "data science in Seattle", for the second try: any words of the
  * work after the place, not only a job we know. "Boston Scientific" stays an employer.
  */
-export function placeLast(line: string, home: readonly string[]): string | undefined {
+export function placeLast(typed: string, home: readonly string[]): string | undefined {
+  // #1122: other filters go last: "Seattle H1B data engineering".
+  const filters = (typed.match(FILTERS) ?? []).map((said) => ` ${said.trim()}`).join('');
+  const without = typed.replace(FILTERS, ' \n');
+  // "Portland full time or part time data science": either, and not Oregon.
+  if (/\n ?(?:(?:or|and|to)\b|[&/])/i.test(without)) return undefined;
+  const line = spaced(without.replaceAll('\n', ''));
   if (IS_SCHOOL.test(line)) return undefined;
   // "Remote Seattle data science": what is said before the place stays before the work.
   const [first] =
@@ -874,11 +891,13 @@ export function placeLast(line: string, home: readonly string[]): string | undef
     const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
     if (work.length === 0 || IS_FIELD.test(said)) continue;
     if (!work.every((word) => WORK_WORD.test(word))) continue;
+    // "Data science full time and part time": both, not the last.
+    if (filters && [work[0], work.at(-1)].some((word) => /^(?:and|&)$/i.test(word ?? ''))) continue;
     // Two such words are the work again: "machine learning", "help desk". Not "Power jobs".
     const named = work.filter((word) => !WHO_OR_JOBS.test(word));
     if (named.length === 1 && VAGUE_WORD.test(named[0] ?? '')) continue;
     if (placeAlone(said, home))
-      return `${first}${words.slice(n).join(' ')} ${near} ${inCodes(said, home) ?? said}`;
+      return `${first}${words.slice(n).join(' ')} ${near} ${(inCodes(said, home) ?? said).replace(/ or$/i, ' OR')}${filters}`;
   }
   return undefined;
 }
