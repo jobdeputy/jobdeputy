@@ -35,9 +35,12 @@ export default defineConfig({
       ]
     : 'list',
   // Visual baselines (e2e/visual.spec.ts): one PNG per screen and device, made on Linux by the
-  // "Update screenshot baselines" workflow. A shot may differ from its baseline in 0.1% of its
-  // pixels (anti-aliasing), no more.
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.001, animations: 'disabled' } },
+  // "Update screenshot baselines" workflow. A shot may differ from its baseline in 5 pixels, no
+  // more, however tall the page (#1074): a share of the page's pixels (0.1%, 7,860 of the home
+  // page's) hid a header control that was gone. Measured on Linux on the home page: hiding a
+  // header control changes 132 pixels or more, swapping one short word 11 or more, and loading
+  // the page again none. (Playwright does not count anti-aliased pixels or tiny colour shifts.)
+  expect: { toHaveScreenshot: { maxDiffPixels: 5, animations: 'disabled' } },
   snapshotPathTemplate: '{testDir}/__screenshots__/{arg}--{projectName}{ext}',
   // Baselines are written only on purpose (--update-snapshots), never filled in by a test run.
   updateSnapshots: 'none',
