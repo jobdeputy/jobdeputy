@@ -1,6 +1,6 @@
 import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
-import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
+import { NO_FIELD as CATALOG_NO_FIELD, CONTRACT, LINKS, TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish, SAID } from './typed-wish.js';
 
 /**
@@ -646,9 +646,32 @@ const TIERED_WORK =
 /** A job by its noun: "software engineer L2, customer support" has the grade of the engineer. */
 const JOB_NOUN =
   /\b(?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
-/** Support with no field said before it (a shift is none), nor a job's noun after it. */
-const ANY_SUPPORT =
-  /^(?:(?:(?:night|day|evening|graveyard|weekend|rotating) shifts?|nights?|weekends?|24 ?[x/] ?7|bilingual|urgent) )*support\b(?! (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b)/i;
+/** Beside `NO_FIELD` and `LINKS`, words before "support" that name no field: "2nd shift support". */
+const NO_SUPPORT_FIELD = new Set(
+  [
+    'sr snr jr jnr all my our some any good urgent urgently hiring immediate bilingual and or',
+    'day days night nights evening evenings morning weekend weekends weekday weekdays overnight',
+    'graveyard swing rotating rotational shift shifts first second third 1st 2nd 3rd 24 7 24x7 365',
+    'job jobs role roles position positions work opening openings vacancy vacancies career careers',
+    'on site office person home based local nearby new best top paid paying high well',
+  ].flatMap((words) => words.split(' ')),
+);
+/** Support with no field said before it, nor a job's noun after it. */
+function isAnySupport(work: string): boolean {
+  const [before, after] = work.toLowerCase().split(/\bsupport\b(.*)/s, 2);
+  return (
+    after !== undefined &&
+    !/^ (?:engineer|analyst|specialist|technician|developer|associate|agent|representative|consultant|manager|lead|administrator|officer|desk|services?|cent(?:er|re)|team)s?\b/.test(
+      after,
+    ) &&
+    (before ?? '')
+      .split(/[^a-z0-9]+/)
+      .every(
+        (word) =>
+          !word || NO_SUPPORT_FIELD.has(word) || LINKS.has(word) || CATALOG_NO_FIELD.has(word),
+      )
+  );
+}
 /** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
 const L_VISA =
   /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
@@ -728,8 +751,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
   const named = /^soc(?: (?:night|day|evening|weekend) shift)?$/i.test(work)
     ? job.replace(/\bsoc\b/i, 'SOC analyst')
-    : ANY_SUPPORT.test(work) && !TWO_JOBS.test(work)
-      ? job.replace(/\bsupport\b/i, 'IT support')
+    : isAnySupport(work) && !TWO_JOBS.test(work)
+      ? job.replace(/\bsupport\b/i, 'IT support').replace(/\ba (?=IT support)/i, 'an ')
       : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
         ? job
         : undefined;

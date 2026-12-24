@@ -870,6 +870,11 @@ describe('a support job without its tier (#1091)', () => {
     ['senior L2 support', 'senior IT support'],
     ['L2 support vacancies', 'IT support vacancies'],
     ['L2-support', 'IT support'],
+    ['a tier 1 support job in Austin', 'an IT support job in Austin'],
+    ['the L2 support', 'the IT support'],
+    ['intern L1 support', 'intern IT support'],
+    ['lead senior L2 support', 'lead senior IT support'],
+    ['2nd shift tier 1 support', '2nd shift IT support'],
     ['night shift L2 support', 'night shift IT support'],
     ['24/7 tier 1 support', '24/7 IT support'],
     ['SOC L1 night shift', 'SOC analyst night shift'],
@@ -1011,7 +1016,18 @@ describe('a support job without its tier (#1091)', () => {
 it('never ends as any support, nor loses another wish, however a tier is typed (#1091)', {
   timeout: 60_000,
 }, () => {
-  const starts = ['', 'looking for ', 'jobs in ', 'senior ', 'remote ', 'contract ', 'Austin '];
+  const starts = [
+    '',
+    'looking for ',
+    'jobs in ',
+    'a ',
+    'intern ',
+    '2nd shift ',
+    'senior ',
+    'remote ',
+    'contract ',
+    'Austin ',
+  ];
   const tiers = ['L1', 'tier 2', 'L1/L2', 'tier 1-3', '2nd line', 'L2+'];
   const jobs = ['support', 'help desk', 'support engineer', 'desktop support', 'SOC'];
   const ends = [
