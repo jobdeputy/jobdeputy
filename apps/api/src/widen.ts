@@ -710,13 +710,6 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .trim();
   if (line.search(TIER) < 0 || SOME_VISA.test(line)) return undefined;
-  // Not the jobs that were ruled out.
-  if (
-    /\b(?:no|not|non|except|excluding|without|never)[ -](?:a |an |any |in )?$/i.test(
-      line.slice(0, line.search(TIER)),
-    )
-  )
-    return undefined;
   if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
   const marked = line
     .replace(TIER, ' \n ')
@@ -728,6 +721,9 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     )
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
     .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
+  // Not the jobs that were ruled out: "help desk, not L1", "L1 support, no L2".
+  if (/\b(?:no|not|non|except|excluding|without|never)[ -]+(?:(?:an?|any|in) +)?\n/i.test(marked))
+    return undefined;
   const isGrade = typed
     // "Software engineer L2 - customer support", "software engineer (L2) customer support".
     .replace(/[)\]]| [-–|] (?![$£€₹\d])/g, ',')
