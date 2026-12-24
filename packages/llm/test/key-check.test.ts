@@ -121,6 +121,18 @@ describe('checkKey through the real provider SDKs', () => {
       },
       'no-credit',
     ],
+    // #984: a model that cannot answer by a tool call cannot do a run.
+    [
+      openai,
+      400,
+      {
+        error: {
+          message: 'Function tools are not supported for this model in /v1/chat/completions.',
+          type: 'invalid_request_error',
+        },
+      },
+      'model-refused',
+    ],
   ];
   it.each(cases)('%# %s %i → invalid (%s)', async (input, status, body, reason) => {
     const seen: { url?: string; body?: string; auth?: string }[] = [];
@@ -130,6 +142,10 @@ describe('checkKey through the real provider SDKs', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]?.auth).toContain(input.apiKey);
     expect(seen[0]?.body).toContain(String(KEY_CHECK_MAX_TOKENS));
+    // #984: it offers a tool, as every run does, and forces none.
+    const sent = JSON.parse(seen[0]?.body ?? '{}');
+    expect(sent.tools).toHaveLength(1);
+    expect(sent).not.toHaveProperty('tool_choice');
   });
 
   it.each([
@@ -181,6 +197,32 @@ describe('checkKey', () => {
       return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     });
     await expect(checkKey(anthropic, () => model)).resolves.toEqual({ status: 'valid' });
+  });
+
+  it('is valid when the model calls the tool and the output cap cuts it off (#984)', async () => {
+    const chunk = (delta: unknown, finish_reason: string | null = null) =>
+      `data: ${JSON.stringify({
+        id: 'c',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: 'gpt-test',
+        choices: [{ index: 0, delta, finish_reason }],
+      })}\n\n`;
+    const model = realModel(openai, async () => {
+      const call = (args: string) => ({
+        tool_calls: [
+          { index: 0, id: 't', type: 'function', function: { name: 'answer', arguments: args } },
+        ],
+      });
+      const sse = [
+        chunk({ role: 'assistant', content: null }),
+        chunk(call('{"text": "O')),
+        chunk({}, 'length'),
+        'data: [DONE]\n\n',
+      ].join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    await expect(checkKey(openai, () => model)).resolves.toEqual({ status: 'valid' });
   });
 
   it('checks the dev-only stub provider without any call', async () => {
