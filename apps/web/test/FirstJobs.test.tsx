@@ -60,6 +60,17 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     ).toBeTruthy();
   });
 
+  it('says Remote once for a job whose place says it (#1092)', async () => {
+    const reply = await (await person()).request<FirstJobsReply>('GET', '/me/first-jobs');
+    const jobs = reply.jobs.map((job) => ({ ...job, locations: ['Remote - US'] }));
+    open(
+      await person((_method, path) => (path === '/me/first-jobs' ? { ...reply, jobs } : undefined)),
+    );
+    expect(
+      (await section()).getByText('Tailspin Toys · Remote - US · Posted Dec 16, 2026'),
+    ).toBeTruthy();
+  });
+
   it('comes with the counts of the saved search in the test build, when switched on (#1025)', async () => {
     sessionStorage.setItem('jobdeputy.fake-api.counts', 'on');
     const api = createFakeApi({ delay: 0 });
