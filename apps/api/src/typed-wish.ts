@@ -8,6 +8,7 @@ import {
 } from '@jobdeputy/catalog/classify';
 import { PROGRAMS } from '@jobdeputy/catalog/filter';
 import { askedPay } from './asked-pay.js';
+import { askedSkills } from './asked-skills.js';
 import { CONTRACT } from './catalog-search.js';
 import type { SearchCall } from './saved-search.js';
 
@@ -193,6 +194,65 @@ function eitherLevel(line: string): { rest: string; levels: TypedLevel[] } | und
     levels: LEVELS.flatMap(([level], i) =>
       (isRange ? i >= low && i <= high : at.includes(i)) ? [level] : [],
     ),
+  };
+}
+
+/** Whether the words are one skill and no more. "Go" is one only before who writes it. */
+function isSkill(words: string): boolean {
+  // "With go": the joining word is the line's, not the skill's.
+  if (/^(?:with|in|using|and|of|for|on|or)\b|\b(?:with|in|using|and|of|for|on|or)$/i.test(words))
+    return false;
+  const asked = askedSkills(`${words} developer`);
+  return asked?.skills.length === 1 && asked.rest.trim().toLowerCase() === 'developer';
+}
+
+/**
+ * The names to search a skill by. These are read as skills only before "developer", so the name that
+ * is one anywhere is used; a title says "Spark" as well, which no spelling reads for "Apache Spark".
+ */
+const NAMES: Readonly<Record<string, readonly string[]>> = {
+  go: ['golang'],
+  node: ['nodejs'],
+  spark: ['spark', 'apache spark'],
+};
+const namesOf = (skill: string): readonly string[] => NAMES[skill.toLowerCase()] ?? [skill];
+
+/**
+ * #1044: the lines to choose from in "react or angular developer", "cloud engineer aws, azure or
+ * gcp": one for each skill, with the other words. Undefined unless all of them are skills we know:
+ * "Google or Amazon" is searched as typed.
+ */
+function eitherSkill(typed: string): { queries: string[]; isSenior: boolean } | undefined {
+  // Said once at the start, it is meant for each, as in `eitherJob`.
+  const line = isOfPeople(typed) ? typed : typed.replace(/^(?:senior|sr\.?) /i, '');
+  const [before = '', after = '', ...more] = line.split(/,? or /i);
+  if (!before || !after || more.length > 0) return undefined;
+  const right = after.split(' ');
+  // "Power BI", "Ruby on Rails": the longest first.
+  const lengths = [3, 2, 1];
+  const long = lengths.find((n) => n <= right.length && isSkill(right.slice(0, n).join(' ')));
+  if (!long) return undefined;
+  const skills = [right.slice(0, long).join(' ')];
+  // Only a comma makes a skill before it one more to choose: "python aws or gcp" asks for Python.
+  const parts = before.split(',').map((part) => part.split(/\s+/).filter(Boolean));
+  for (;;) {
+    const part = parts.at(-1) ?? [];
+    const n = lengths.find((n) => n <= part.length && isSkill(part.slice(-n).join(' ')));
+    if (!n) break;
+    skills.unshift(part.splice(-n).join(' '));
+    if (part.length > 0) break;
+    parts.pop();
+    // "Backend, java or python engineer": the first is one to choose as well, and no skill.
+    const isChoice = (parts.at(-1) ?? []).length > 0 && right.length > long;
+    if (isChoice && !lengths.some((n) => isSkill((parts.at(-1) ?? []).slice(-n).join(' '))))
+      return undefined;
+  }
+  if (skills.length < 2 || skills.length > 5) return undefined;
+  return {
+    queries: skills
+      .flatMap(namesOf)
+      .map((skill) => [...parts.flat(), skill, ...right.slice(long)].join(' ')),
+    isSenior: line !== typed,
   };
 }
 
@@ -710,6 +770,7 @@ export function readWish(
   call: Pick<
     SearchCall,
     | 'query'
+    | 'queries'
     | 'titles'
     | 'country'
     | 'place'
@@ -831,12 +892,19 @@ export function readWish(
       !/^new$/i.test(words.at(-1) ?? '')) ||
     isAnyTechJob(rest.trim(), home);
   if (namesNone && Object.keys(understood).length === 0) return { call: { query: typed } };
-  const either = eitherJob(rest);
-  const work = namesNone ? {} : either ? { titles: either.titles } : { query: rest };
+  const bySkill = namesNone ? undefined : eitherSkill(rest);
+  const either = bySkill ? undefined : eitherJob(rest);
+  const work = namesNone
+    ? {}
+    : bySkill
+      ? { query: rest, queries: bySkill.queries }
+      : either
+        ? { titles: either.titles }
+        : { query: rest };
   // A title is matched without its level.
-  if (either?.isSenior && !understood.level) understood.level = 'senior';
+  if ((either?.isSenior || bySkill?.isSenior) && !understood.level) understood.level = 'senior';
   if (Object.keys(understood).length === 0) {
-    if (either) return { call: work };
+    if (either || bySkill) return { call: work };
     const isAsTyped = rest === spaced(typed.replace(/[()[\]]/g, ' '));
     return { call: { query: isAsTyped ? typed : rest } };
   }

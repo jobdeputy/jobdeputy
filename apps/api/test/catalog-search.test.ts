@@ -240,6 +240,38 @@ describe('the catalog search (#608)', () => {
     expect(await found({ limit: 50 })).toHaveLength(26);
   });
 
+  it('finds a job that any of several lines finds, the best of them first (#1044)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { facets: { skills: ['Python'] }, firstSeenAt: '2026-12-05T00:00:00.000Z' }),
+          line('2', { title: 'Python Developer' }),
+          line('3', { title: 'Java Developer', facets: { skills: ['Python'] } }),
+          line('4', { title: 'Rust Developer' }),
+          line('5', { title: 'Python Intern' }),
+        ],
+      }),
+    );
+    const queries = ['java developer', 'python developer'];
+    const found = await search({
+      country: 'US',
+      query: 'java or python developer',
+      queries,
+      skillsInText: true,
+    });
+    // Found by both lines, a job is listed once.
+    expect(found.total).toBe(3);
+    expect(ids(found).slice(0, 2).sort()).toEqual(['2', '3']);
+    expect(ids(found)[2]).toBe('1');
+    // The year is no word of the title, in these lines either.
+    const interns = await search({
+      country: 'US',
+      query: 'java or python intern 2027',
+      queries: ['java intern 2027', 'python intern 2027'],
+    });
+    expect(ids(interns)).toEqual(['5']);
+  });
+
   it('finds a skill the job’s text asks for, after the titles, only when asked to (#909)', async () => {
     const { search } = searcher(
       published({

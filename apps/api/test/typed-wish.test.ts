@@ -1089,3 +1089,65 @@ describe('the newest jobs (#1040)', () => {
     },
   );
 });
+
+describe('skills to choose from (#1044)', () => {
+  const read = (line: string) => readWish(line, ['US']).call;
+
+  it.each([
+    ['react or angular developer', ['react developer', 'angular developer']],
+    ['cloud engineer aws or azure', ['cloud engineer aws', 'cloud engineer azure']],
+    [
+      'cloud engineer aws, azure or gcp',
+      ['cloud engineer aws', 'cloud engineer azure', 'cloud engineer gcp'],
+    ],
+    ['java, kotlin, or scala engineer', ['java engineer', 'kotlin engineer', 'scala engineer']],
+    ['python aws or gcp developer', ['python aws developer', 'python gcp developer']],
+    ['python developer, aws or gcp', ['python developer aws', 'python developer gcp']],
+    ['power bi or tableau developer', ['power bi developer', 'tableau developer']],
+    ['python or java', ['python', 'java']],
+    ['developer with go or python', ['developer with golang', 'developer with python']],
+    ['engineer using node or java', ['engineer using nodejs', 'engineer using java']],
+    ['java or go backend engineer', ['java backend engineer', 'golang backend engineer']],
+    ['java or node backend engineer', ['java backend engineer', 'nodejs backend engineer']],
+    [
+      'hadoop or spark data engineer',
+      ['hadoop data engineer', 'spark data engineer', 'apache spark data engineer'],
+    ],
+  ])('reads "%s"', (line, queries) => {
+    expect(read(line)).toEqual({ query: line, queries });
+  });
+
+  it('reads the other words beside them', () => {
+    expect(read('remote react or angular developer in Seattle')).toMatchObject({
+      query: 'react or angular developer',
+      queries: ['react developer', 'angular developer'],
+      remote: true,
+      place: ['Seattle'],
+    });
+  });
+
+  it('means a "senior" at the start for each', () => {
+    expect(read('senior java or go developer')).toEqual({
+      query: 'senior java or go developer',
+      queries: ['java developer', 'golang developer'],
+      level: 'senior',
+    });
+    // A senior manager of people is a manager to the catalog.
+    expect(read('senior java or python engineering manager')).toEqual({
+      query: 'senior java or python engineering manager',
+      queries: ['senior java engineering manager', 'senior python engineering manager'],
+    });
+  });
+
+  it.each([
+    'google or amazon',
+    'react or designer',
+    'backend, java or python engineer',
+    'data engineer, java or python developer',
+    'C/C++ developer',
+    'react and angular developer',
+    'java or',
+  ])('reads no choice of skills in "%s"', (line) => {
+    expect(read(line)).not.toHaveProperty('queries');
+  });
+});

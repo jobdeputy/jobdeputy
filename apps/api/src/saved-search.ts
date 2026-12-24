@@ -81,6 +81,7 @@ export type SearchCall = z.infer<z.ZodObject<typeof SAVED_SEARCH_INPUT>> &
   Pick<
     CatalogSearch,
     | 'skillsInText'
+    | 'queries'
     | 'family'
     | 'remote'
     | 'workplace'
