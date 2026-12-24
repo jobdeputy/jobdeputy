@@ -304,6 +304,8 @@ describe('how students say it in the UK and India (#994)', () => {
     ['a placement year in industry', 'internship'],
     ['sandwich placement year in industry', 'internship'],
     ['2025 batch', 'jobs entry level'],
+    ['java developer 2024 to 2026 batch', 'java developer entry level'],
+    ['java developer 2026 batch passouts', 'java developer entry level'],
     ['2021 batch java developer', 'java developer'],
     ['java developer 2020 passout 5 years experience', 'java developer'],
     ['data analyst 0-1 years experience required', 'data analyst entry level'],
@@ -323,6 +325,8 @@ describe('how students say it in the UK and India (#994)', () => {
     ['btech jobs in Bangalore', 'jobs in Bangalore entry level'],
     ['btech in Pune', 'jobs in Pune entry level'],
     ['off campus drive', 'jobs entry level'],
+    ['software engineer off campus placement drive', 'software engineer entry level'],
+    ['pool campus recruitment drive 2026', '2026 entry level'],
     ['off campus recruitment manager btech', 'off campus recruitment manager'],
     ['off-campus hiring python developer', 'python developer entry level'],
     ['data analyst no btech', 'data analyst'],
@@ -357,9 +361,12 @@ describe('how students say it in the UK and India (#994)', () => {
     expect(widened(typed, ['US'], now)).toBeUndefined(),
   );
 
-  it.each(['data analyst 2 year in industry', 'data analyst 1 year in the industry'])(
-    '%s asks for no internship',
-    (typed) => expect(widened(typed, [], now) ?? typed).not.toMatch(/intern/),
+  it.each([
+    'data analyst 2 year in industry',
+    'software engineer five year in industry',
+    'data analyst 1 year in the industry',
+  ])('%s asks for no internship', (typed) =>
+    expect(widened(typed, [], now) ?? typed).not.toMatch(/intern/),
   );
 });
 

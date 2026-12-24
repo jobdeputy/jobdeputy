@@ -151,18 +151,22 @@ const PLACEMENT =
   /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:(?:industrial|sandwich) )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #994: the UK's other names for that year. "2 year in industry" is experience. */
 const YEAR_IN_WORK =
-  /\b(?:(?:with|for|on|as) )?(?:an? )?(?:(?:sandwich|industrial) year(?: in (?:an? |the )?industry)?|(?:(?:sandwich|industrial) )?placement year in (?:an? |the )?industry)\b(?: (?:placements?|students?)\b)?|(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\byear in (?:an? )?industry\b(?: placements?\b)?/gi;
+  /\b(?:(?:with|for|on|as) )?(?:an? )?(?:(?:sandwich|industrial) year(?: in (?:an? |the )?industry)?|(?:(?:sandwich|industrial) )?placement year in (?:an? |the )?industry)\b(?: (?:placements?|students?)\b)?|(?<!\b(?:\d{1,2}\+?|one|two|three|four|five|six|seven|eight|nine|ten|a|first|last|per)[ -])\byear in (?:an? )?industry\b(?: placements?\b)?/gi;
 /** #994: how India's new graduates say it: "2026 batch", "batch of 2025 or 2026". */
-const YEARS = '20[2-4]\\d(?:(?: ?[/,&-] ?| or | and )20[2-4]\\d){0,3}';
-const LEFT_COLLEGE = '(?:batch(?:es)?|pass(?:ed)?[ -]?outs?)';
+const YEARS = '20[2-4]\\d(?:(?: ?[/,&–-] ?| or | and | to )20[2-4]\\d){0,3}';
+const LEFT_COLLEGE =
+  '(?:(?:batch(?:es)?|pass(?:ed|ing)?[ -]?outs?)(?: (?:students?|pass(?:ed|ing)?[ -]?outs?|batch(?:es)?))?)';
 const NEW_BY_YEAR = new RegExp(
   `,? ?\\b(?:(?:for|from) )?(?:${YEARS} ${LEFT_COLLEGE}|${LEFT_COLLEGE} (?:of )?${YEARS})\\b`,
   'gi',
 );
 /** Left out with the other years of experience, below. */
 const FIRST_YEAR = /\b0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)\b/i;
-const CAMPUS_DRIVE =
-  /,? ?\b(?:off[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|(?:on|pool)[ -]campus (?:drives?|hiring|recruitment|placements?|interviews?))\b(?!(?: (?:drives?|hiring|recruitment|placements?|interviews?))? (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\b)/gi;
+const DRIVE = '(?: (?:drives?|hiring|recruitment|placements?|interviews?))';
+const CAMPUS_DRIVE = new RegExp(
+  `,? ?\\b(?:off[ -]campus${DRIVE}{0,3}|(?:on|pool)[ -]campus${DRIVE}{1,3})\\b(?!${DRIVE}{0,3} (?:managers?|coordinators?|specialists?|leads?|officers?|recruiters?|executives?|associates?|teams?)\\b)`,
+  'gi',
+);
 /** A degree, which no title says. */
 const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|[bm]\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
 const JOINED = '(?: ?[/,&] ?| or | and )';
