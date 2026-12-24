@@ -1,4 +1,5 @@
 import { JOB_KEYWORDS_PROMPT, matchScore } from '@jobdeputy/shared/match-score';
+import { resumeFindings } from '@jobdeputy/shared/resume-findings';
 import { describe, expect, it } from 'vitest';
 import {
   draftKeywords,
@@ -80,5 +81,33 @@ describe('draftKeywords (#611)', () => {
   it('gives none without a description or with too few skills', () => {
     expect(draftKeywords({})).toBeUndefined();
     expect(draftKeywords({ description: 'Warehouse associate, forklift.' })).toBeUndefined();
+  });
+});
+
+describe('the word list in a résumé check (#1022)', () => {
+  it('names the skills a job shows and the skills section leaves out', () => {
+    const { findings } = resumeFindings(
+      {
+        contact: { name: 'Sam Example', links: [] },
+        skills: [{ group: 'Tools', items: ['K8s'] }],
+        experience: [
+          {
+            id: 'e1',
+            employer: 'Example Logistics',
+            title: 'Backend Engineer',
+            bullets: ['Moved 3 services from PostgreSQL to Kafka on Kubernetes'],
+          },
+        ],
+        education: [],
+        certifications: [],
+        projects: [],
+      },
+      { now: new Date('2026-06-15'), skillsIn: wordListSkills },
+    );
+    expect(findings.find((f) => f.id === 'skills-not-listed')?.data).toEqual({
+      count: 2,
+      names: ['PostgreSQL', 'Kafka'],
+    });
+    expect(findings.some((f) => f.id === 'skills-not-shown')).toBe(false);
   });
 });

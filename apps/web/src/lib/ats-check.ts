@@ -7,6 +7,13 @@ import {
   matchScore,
   TermIndex,
 } from '@jobdeputy/shared/match-score';
+import {
+  CLICHES,
+  FIRST_PERSON,
+  LONG_BULLET_WORDS,
+  RESUME_WORDS,
+  wordCount,
+} from '@jobdeputy/shared/resume-rules';
 import type { LayoutIssue } from './ats-file.ts';
 
 const LAYOUT_ISSUES: LayoutIssue[] = ['tables', 'textBoxes', 'images', 'headerContact', 'columns'];
@@ -139,7 +146,7 @@ export interface FormatCheck {
 export function formatChecks(resumeText: string): FormatCheck[] {
   const text = resumeText.slice(0, MAX_ATS_TEXT);
   const has = (re: RegExp) => re.test(text);
-  const words = text.split(/\s+/).filter(Boolean).length;
+  const words = wordCount(text);
   return [
     {
       id: 'headings',
@@ -150,7 +157,7 @@ export function formatChecks(resumeText: string): FormatCheck[] {
     },
     { id: 'email', ok: has(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i) },
     { id: 'phone', ok: has(/\+?\d[\d\s().-]{7,}\d/) },
-    { id: 'length', ok: words >= 250 && words <= 1200 },
+    { id: 'length', ok: words >= RESUME_WORDS.min && words <= RESUME_WORDS.max },
     { id: 'dates', ok: has(/\b(19|20)\d{2}\b/) },
   ];
 }
@@ -211,18 +218,6 @@ const ACTION_VERBS = new Set(
     'supported tested deployed integrated maintained modernised modernized partnered spearheaded'
   ).split(' '),
 );
-const CLICHES = [
-  'team player',
-  'hard-working',
-  'hardworking',
-  'detail-oriented',
-  'go-getter',
-  'self-starter',
-  'think outside the box',
-  'results-driven',
-  'synergy',
-  'responsible for',
-];
 
 export interface WritingCheck {
   id: 'verbs' | 'numbers' | 'firstPerson' | 'cliches' | 'longBullets';
@@ -246,10 +241,10 @@ export function writingChecks(resumeText: string): WritingCheck[] {
   const lines = bullets(text);
   const weak = lines.filter((l) => !ACTION_VERBS.has(l.split(/\s+/)[0]?.toLowerCase() ?? ''));
   const noNumbers = lines.filter((l) => !/\d/.test(l));
-  const firstPerson = lines.filter((l) => /\b(I|me|my|myself)\b/.test(l));
+  const firstPerson = lines.filter((l) => FIRST_PERSON.test(l));
   const lower = text.toLowerCase();
   const cliches = CLICHES.filter((c) => lower.includes(c));
-  const long = lines.filter((l) => l.split(/\s+/).length > 35);
+  const long = lines.filter((l) => wordCount(l) > LONG_BULLET_WORDS);
   const some = (list: string[]) => list.slice(0, 3);
   return [
     // Most bullets should start with an action verb and carry a number.

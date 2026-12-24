@@ -9,6 +9,7 @@
  * (packages/shared/match-score) is left alone.
  */
 import type { JobKeyword } from '@jobdeputy/shared/match-score';
+import { ODD_DATE, YEAR } from '@jobdeputy/shared/resume-rules';
 import type { AtsReport } from '@/lib/ats-check.ts';
 import type { LayoutIssue } from '@/lib/ats-file.ts';
 
@@ -73,9 +74,6 @@ const isHeadingLine = (line: string) => {
 const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/;
 const LINKEDIN = /linkedin\.com\/in\//i;
-const YEAR = /\b(19|20)\d{2}\b/;
-/** Dates an ATS may misread: '19, 01/19, 2019/20. */
-const ODD_DATE = /(['’]\d{2}\b)|(\b\d{1,2}\/\d{2}\b(?!\/))|(\b(19|20)\d{2}\/\d{2}\b)/;
 const TITLE =
   /\b(engineer|developer|manager|designer|analyst|lead|director|consultant|specialist|architect|scientist|intern|administrator|officer|coordinator|associate|head of)\b/i;
 
