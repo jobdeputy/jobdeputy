@@ -43,3 +43,90 @@ export function respelled(query: string): string | undefined {
   });
   return right === query ? undefined : right;
 }
+
+/**
+ * #1033: the places where most of the jobs are, as they are written. Not those one letter from a
+ * common word: "Leeds" and "leads", "Reading".
+ */
+const PLACES =
+  'San Francisco|San Jose|San Diego|Los Angeles|Sacramento|Seattle|Bellevue|Redmond|Portland|Denver|Boulder|Phoenix|Las Vegas|Salt Lake City|Austin|Dallas|Houston|San Antonio|Chicago|Detroit|Minneapolis|Milwaukee|Indianapolis|Columbus|Cincinnati|Cleveland|Pittsburgh|Philadelphia|New York|Brooklyn|Boston|Baltimore|Washington|Arlington|Charlotte|Raleigh|Nashville|Atlanta|Orlando|Tampa|Miami|California|Texas|Florida|Virginia|Massachusetts|Pennsylvania|Illinois|Colorado|Arizona|Georgia|Michigan|Minnesota|Tennessee|Connecticut|Maryland|New Jersey|North Carolina|Bangalore|Bengaluru|Hyderabad|Chennai|Mumbai|Kolkata|Ahmedabad|Gurgaon|Gurugram|Noida|Delhi|Coimbatore|London|Manchester|Birmingham|Edinburgh|Glasgow|Bristol|Cambridge|Liverpool|Sheffield|Newcastle'
+    .split('|')
+    // The longest first: "New York" before "York".
+    .sort((a, b) => b.length - a.length);
+
+/** Those places as they are typed: in as many words, or as one ("sanfrancisco"). */
+const WRITTEN = PLACES.flatMap((place) => {
+  const known = place.toLowerCase();
+  const asIs = { place, known, long: known.split(' ').length };
+  return asIs.long === 1 ? [asIs] : [asIs, { place, known: known.replaceAll(' ', ''), long: 1 }];
+});
+
+/** Places, names and words of their own, a letter or two from one of those. */
+const OTHER_NAMES = new Set(
+  'bolton|cortland|columbia|abington|georgian|georgina|virginian|virginias|texan|texts|taxes|bristow|delphi|cartridge|new yorker|new work|new world|plattsburgh|minneola|warrington|wallington|suffield|orland|orland park|parkland|brookline|milwaukie|loudon|loudoun|coronado|lyndon|settler|sacrament|bounder|boulter|maitland|dalles|houlton|phenix|chisago|belleview|new port|new dorp|new core|santiago|biltmore'.split(
+    '|',
+  ),
+);
+
+/** How many letters to add, leave out, change or swap to make `a` into `b`. */
+function slips(a: string, b: string): number {
+  const differ =
+    a.length === b.length ? [...a].flatMap((_, at) => (a[at] === b[at] ? [] : [at])) : [];
+  const [one = 0, two = 0] = differ;
+  // Two letters in each other's place: "Chigaco".
+  if (differ.length === 2 && a[one] === b[two] && a[two] === b[one]) return 1;
+  let row = Array.from({ length: b.length + 1 }, (_, at) => at);
+  for (const [i, letter] of [...a].entries()) {
+    const next = [i + 1];
+    for (let j = 1; j <= b.length; j += 1)
+      next.push(
+        Math.min(
+          (row[j] ?? 0) + 1,
+          (next[j - 1] ?? 0) + 1,
+          (row[j - 1] ?? 0) + (letter === b[j - 1] ? 0 : 1),
+        ),
+      );
+    row = next;
+  }
+  return row[b.length] ?? 0;
+}
+
+/** The longest line read for places: each is compared with every few of its words. */
+const MOST_WORDS = 16;
+
+/**
+ * #1033: the search with its misspelled places put right: "java in san fransisco" is "java in San
+ * Francisco". Undefined when there are none. For a search that found nothing, and words no place was read
+ * in: a small town is not to become the city its name is like.
+ */
+export function placesRespelled(query: string): string | undefined {
+  // "Seatle/Austin" is two places.
+  const words = query.replaceAll('/', ' / ').split(/\s+/).filter(Boolean);
+  if (words.length > MOST_WORDS) return undefined;
+  let isChanged = false;
+  for (const { place, known, long } of WRITTEN) {
+    for (let at = 0; at + long <= words.length; at += 1) {
+      const text = words.slice(at, at + long).join(' ');
+      // The letters alone: "(Seatle)", "Seatle, WA".
+      const from = text.search(/\p{L}/u);
+      const typed = (/\p{L}[\p{L} ]*/u.exec(text)?.[0] ?? '').trimEnd();
+      const end = text.slice(from + typed.length);
+      const said = typed.toLowerCase();
+      if (said.length < 5 || /\p{L}/u.test(end) || said[0] !== known[0] || OTHER_NAMES.has(said))
+        continue;
+      if (said.split(' ').some((word) => JOB_WORDS.includes(word) || OTHER_WORDS.has(word)))
+        continue;
+      const count = slips(said, known);
+      // Of the typed words too: "Poland" is two from "Portland", "virgin" from "Virginia".
+      // "Sanfrancisco" is right but for the space.
+      if (
+        said === place.toLowerCase() ||
+        count > (Math.min(said.length, known.length) >= 8 ? 2 : 1)
+      )
+        continue;
+      words.splice(at, long, ...`${text.slice(0, from)}${place}${end}`.split(' '));
+      isChanged = true;
+    }
+  }
+  return isChanged ? words.join(' ').replaceAll(' / ', '/') : undefined;
+}

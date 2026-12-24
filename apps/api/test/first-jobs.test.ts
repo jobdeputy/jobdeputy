@@ -282,6 +282,64 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(body(none)).not.toHaveProperty('understood');
   });
 
+  it('reads a misspelled place, only when nothing is found and no place is known (#1033)', async () => {
+    const { deps, search } = person();
+    const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
+    search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([found('1')]));
+    const res = await route(typed({ query: 'data engineer in san fransisco' }), deps);
+    expect(search.mock.calls[1]?.[0]).toMatchObject({
+      query: 'data engineer',
+      country: 'US',
+      place: ['San Francisco'],
+    });
+    expect(body(res)).toMatchObject({
+      total: 1,
+      understood: { query: 'data engineer', place: 'San Francisco' },
+    });
+
+    // The job misspelled too.
+    search.mockClear();
+    search
+      .mockResolvedValueOnce(answer([]))
+      .mockResolvedValueOnce(answer([]))
+      .mockResolvedValueOnce(answer([found('1')]));
+    const both = await route(typed({ query: 'sofware enginer in seatle' }), deps);
+    expect(body(both).understood).toEqual({ query: 'software engineer', place: 'Seattle' });
+
+    // The country read after it, or the state: the city was not.
+    for (const [query, place] of [
+      ['data engineer san fransisco usa', 'San Francisco'],
+      ['data engineer in seatle, wa', 'Seattle'],
+    ] as const) {
+      search.mockReset();
+      search.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([found('1')]));
+      const res = await route(typed({ query }), deps);
+      expect(body(res).understood).toMatchObject({ query: 'data engineer', place });
+    }
+
+    // With words no job lists, too.
+    search.mockReset();
+    search.mockImplementation(async (asked) =>
+      answer(asked.query === 'java developer' && asked.place ? [found('1')] : []),
+    );
+    const wide = await route(typed({ query: 'java developer 5 years experience in seatle' }), deps);
+    expect(body(wide)).toMatchObject({ total: 1, understood: { place: 'Seattle' } });
+
+    // A wrong guess at a place: the misspelled job word is still put right without it.
+    search.mockReset();
+    search.mockImplementation(async (asked) =>
+      answer(asked.query === 'software engineer bostan' ? [found('1')] : []),
+    );
+    const wrong = await route(typed({ query: 'sofware engineer bostan' }), deps);
+    expect(body(wrong)).toMatchObject({ total: 1 });
+
+    // A place we know stays, whatever city its name is like.
+    search.mockClear();
+    search.mockResolvedValue(answer([]));
+    await route(typed({ query: 'data engineer in Charleston' }), deps);
+    expect(search.mock.calls.every(([asked]) => asked.place?.[0] === 'Charleston')).toBe(true);
+  });
+
   it('leaves out the words no job lists, only when nothing is found (#925)', async () => {
     const { deps, search } = person();
     const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
