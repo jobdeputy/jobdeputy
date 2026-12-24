@@ -304,7 +304,14 @@ describe('who asks, and of what employer (#999)', () => {
     'software engineer with equity and good benefits',
     'software engineer at a faang or fortune 500 company',
     'software engineer faang/big tech',
+    'software engineer at a startup or big tech company',
+    'software engineer at faang or startup',
   ])('%s is software engineer', (typed) => expect(widened(typed)).toBe('software engineer'));
+
+  it.each([
+    'software engineer in Seattle with good benefits',
+    'software engineer with equity in Seattle',
+  ])('%s keeps its place', (typed) => expect(widened(typed)).toBe('software engineer in Seattle'));
 
   it('leaves "paid" out after an internship too', () =>
     expect(widened('data internship paid summer 2027')).toBe('data internship summer 2027'));

@@ -54,7 +54,7 @@ const IT_OF_INDUSTRY: readonly (readonly [RegExp, string])[] = [
 ];
 /** #999: the kind of employer, one or more: "at a FAANG or Fortune 500 company". */
 const KIND_OF_EMPLOYER =
-  '(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies))\\b';
+  '(?:(?:faang|maang|big[ -]tech|fortune[ -](?:50|100|500|1000)|yc|y combinator)(?: (?:compan(?:y|ies)|start-?ups?))?|(?:top|best)(?: tech)? compan(?:y|ies)|(?:early[ -]stage )?start-?ups?)\\b';
 const KINDS_OF_EMPLOYER = new RegExp(
   `,? ?\\b(?:(?:at|in|for)(?: an?| the)? )?${KIND_OF_EMPLOYER}(?:(?:,? (?:or|and) | ?[/,] ?)(?:an? )?${KIND_OF_EMPLOYER}){0,3}`,
   'gi',
@@ -65,8 +65,9 @@ const KINDS_OF_EMPLOYER = new RegExp(
  */
 const BENEFIT =
   '(?:(?:(?:good|great|best|full) )?benefits|unlimited (?:pto|vacation)|equity|stock options)';
+const BENEFITS_SAID = `${BENEFIT}(?:(?:,? and |, ?| )${BENEFIT}){0,2}(?=\\s*$| (?:in|near)\\b)`;
 const BENEFITS = new RegExp(
-  `(?<=\\b(?:engineer|developer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|jobs?|roles?|remote|intern|internship)s?),? (?:with )?${BENEFIT}(?:(?:,? and |, ?| )${BENEFIT}){0,2}\\s*$`,
+  `,? with ${BENEFITS_SAID}|(?<=\\b(?:engineer|developer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|job|role|remote|intern|internship)s?),? ${BENEFITS_SAID}`,
   'gi',
 );
 /** What a person says of themselves or the employer, which no job lists. */
@@ -74,7 +75,7 @@ const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
-  /(?:,? ?\b(?:at|in|for)(?: an?)?)? ?\b(?:early[ -]stage )?start-?ups?\b/gi,
+  KINDS_OF_EMPLOYER,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
   // #954: "remote US only", "Seattle only".
@@ -92,7 +93,6 @@ const UNLISTED = [
   /,? ?\b(?:self[- ]taught|career[- ]chang(?:e|er|ers|ing))\b/gi,
   // #999: who is asking. Not the work of a "veteran affairs analyst".
   /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b(?!['’]| (?:affairs|health\w*|services?|benefits)\b)/gi,
-  KINDS_OF_EMPLOYER,
   BENEFITS,
   /(?<=\bintern(?:s|ships?)?),? paid\b/gi,
   UNSAID_OF_INTERNSHIPS,
