@@ -888,11 +888,13 @@ export function placeLast(typed: string, home: readonly string[]): string | unde
     const work = words.slice(n).filter((word) => !/^(?:remote|hybrid|on-?site)$/i.test(word));
     if (work.length === 0 || IS_FIELD.test(said)) continue;
     if (!work.every((word) => WORK_WORD.test(word))) continue;
+    // "Data science full time and part time": both, not the last.
+    if (filters && [work[0], work.at(-1)].some((word) => /^(?:and|&)$/i.test(word ?? ''))) continue;
     // Two such words are the work again: "machine learning", "help desk". Not "Power jobs".
     const named = work.filter((word) => !WHO_OR_JOBS.test(word));
     if (named.length === 1 && VAGUE_WORD.test(named[0] ?? '')) continue;
     if (placeAlone(said, home))
-      return `${first}${words.slice(n).join(' ')} ${near} ${inCodes(said, home) ?? said}${filters}`;
+      return `${first}${words.slice(n).join(' ')} ${near} ${(inCodes(said, home) ?? said).replace(/ or$/, ' OR')}${filters}`;
   }
   return undefined;
 }
