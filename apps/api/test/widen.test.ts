@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { aloneWords, inSupportLines, widened, withoutSkills } from '../src/widen.js';
+import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from '../src/widen.js';
+
+type Call = ReturnType<typeof readWish>['call'];
 
 describe('widened (#925)', () => {
   it.each([
@@ -815,6 +817,342 @@ describe('a job without its skills, the last try (#958)', () => {
   it('leaves a grade: "software engineer l2"', () => {
     expect(inSupportLines('software engineer l2')).toBeUndefined();
   });
+});
+
+describe('a support job without its tier (#1091)', () => {
+  it.each([
+    ['help desk tier 1', 'help desk'],
+    ['tier 1 help desk', 'help desk'],
+    ['help desk technician, tier 2, remote', 'help desk technician, remote'],
+    ['help desk (tier 1)', 'help desk'],
+    ['IT support - tier 1', 'IT support'],
+    ['IT support 1st line', 'IT support'],
+    ['L1/L2 support', 'IT support'],
+    ['L3 / L2 support in Austin', 'IT support in Austin'],
+    ['1st, 2nd & 3rd line support', 'IT support'],
+    ['tier 1, 2 or 3 help desk', 'help desk'],
+    ['help desk Portland OR tier 1', 'help desk Portland OR'],
+    ['help desk tier 1 and 2-3 years experience', 'help desk'],
+    ['technical support engineer L2', 'technical support engineer'],
+    ['technical support representative tier 1', 'technical support representative'],
+    ['java support L2', 'java support'],
+    ['NOC support engineer L1', 'NOC support engineer'],
+    ['SOC analysts tier 1', 'SOC analysts'],
+    ['SOC tier 1 analyst', 'SOC analyst'],
+    ['soc l1, Austin', 'SOC analyst, Austin'],
+    ['SOC L1 entry level', 'SOC analyst entry level'],
+    ['SOC support analyst tier 2', 'SOC support analyst'],
+    ['help desk tier 1 visa sponsorship', 'help desk visa sponsorship'],
+    ['remote tier 1 support', 'remote IT support'],
+    ['L1-L4 support', 'IT support'],
+    ['L0/L1 support', 'IT support'],
+    ['2nd level support', 'IT support'],
+    ['help-desk tier 1', 'help-desk'],
+    ['L1 support engineer visa sponsorship', 'support engineer visa sponsorship'],
+    ['looking for tier 1 help desk', 'help desk'],
+    ['looking for L2 support', 'IT support'],
+    ['contract L2 support', 'contract IT support'],
+    ['tier 1–2 help desk', 'help desk'],
+    ['L1 - L3 support', 'IT support'],
+    ['SOC L2 senior analyst', 'SOC senior analyst'],
+    ['help desk tier 1 in New York or New Jersey', 'help desk in New York or New Jersey'],
+    ['tier 1 help desk remote or hybrid', 'help desk remote or hybrid'],
+    ['help desk tier 1 $25/hr', 'help desk $25/hr'],
+    ['TS/SCI help desk tier 2', 'TS/SCI help desk'],
+    ['24/7 help desk tier 1', '24/7 help desk'],
+    ['remote SOC L1', 'remote SOC analyst'],
+    ['SOC L1 Austin', 'SOC analyst Austin'],
+    ['SOC tier 1 jobs', 'SOC analyst jobs'],
+    ['SOC L1 openings', 'SOC analyst openings'],
+    ['senior SOC L2', 'senior SOC analyst'],
+    ['senior L2 support', 'senior IT support'],
+    ['L2 support vacancies', 'IT support vacancies'],
+    ['L2-support', 'IT support'],
+    ['Office 365 support L2', 'Office 365 support'],
+    ['help desk tier 1 - 6 month contract', 'help desk, contract'],
+    ['cybersecurity SOC tier 1', 'cybersecurity SOC analyst'],
+    ['SOC tier 1 2nd shift', 'SOC analyst 2nd shift'],
+    ['SOC L1 24/7', 'SOC analyst 24/7'],
+    ['help desk IN tier 1', 'help desk IN'],
+    ['help desk tier 1, 2 or 3 years experience', 'help desk'],
+    ['help desk tier 1, 2 or more years experience', 'help desk'],
+    ['contract L2 operations support', 'operations support contract'],
+    ['L1 support executive', 'support executive'],
+    ['L2 support Linux', 'support Linux'],
+    ['office support tier 1', 'office support'],
+    ['SOC tier 1 at Deloitte', 'SOC analyst at Deloitte'],
+    ['L2 support at Visa', 'IT support at Visa'],
+    ['SOC - L1 Analyst', 'SOC Analyst'],
+    ['NOC - L1 Engineer', 'NOC Engineer'],
+    ['Help Desk, Tier 1 Analyst', 'Help Desk, Analyst'],
+    ['IT Support - Senior L2 Engineer', 'IT Support Senior Engineer'],
+    ['support engineer (L2) - Austin', 'support engineer Austin'],
+    ['NOC engineer - tier 1', 'NOC engineer'],
+    ['a tier 1 support job in Austin', 'an IT support job in Austin'],
+    ['the L2 support', 'the IT support'],
+    ['intern L1 support', 'intern IT support'],
+    ['lead senior L2 support', 'lead senior IT support'],
+    ['2nd shift tier 1 support', '2nd shift IT support'],
+    ['night shift L2 support', 'night shift IT support'],
+    ['24/7 tier 1 support', '24/7 IT support'],
+    ['SOC L1 night shift', 'SOC analyst night shift'],
+    ['helpdesk analyst L2', 'helpdesk analyst'],
+    ['L1 support or L2 in Austin', 'IT support in Austin'],
+    [
+      'L2 application support and maintenance engineer',
+      'application support and maintenance engineer',
+    ],
+    ['NOC/L1 analyst', 'NOC analyst'],
+    ['help desk L2 experience', 'help desk'],
+    ['security operations analyst L1', 'security operations analyst'],
+    ['support for L2 in Austin', 'IT support in Austin'],
+    ['L2 support at Infosys', 'IT support at Infosys'],
+    ['L2 support night shift', 'IT support night shift'],
+    ['L2 support for SAP', 'support for SAP'],
+    ['tier 1 support for night shift', 'IT support for night shift'],
+    ['L1 and/or L2 support', 'IT support'],
+    ['help desk tier 1 and/or tier 2', 'help desk'],
+    ['help desk tier 1 h1b visa', 'help desk h1b visa'],
+    ['tier 1 help desk Fort Wayne, IN', 'help desk Fort Wayne, IN'],
+    ['help desk L1 and 2nd line in Austin', 'help desk in Austin'],
+    ['L1 or 2nd line support', 'IT support'],
+    ['tier 1 help desk portland or', 'help desk portland or'],
+    ['support jobs with tier 1 and tier 2', 'IT support jobs'],
+    ['support for L2', 'IT support'],
+    ['jobs in L2 support', 'jobs in IT support'],
+    ['L2 support job openings', 'IT support job openings'],
+    ['SOC L1 job openings', 'SOC analyst job openings'],
+    ['search engine support L2', 'search engine support'],
+    ['support engineer with L2/L3 experience', 'support engineer'],
+    ['help desk with tier 1 and tier 2 experience', 'help desk'],
+    ['L2 onsite support', 'onsite IT support'],
+    ['remote desktop support L2', 'remote desktop support'],
+    ['help desk tiers 1 and 2', 'help desk'],
+    ['support L1 5 years experience', 'IT support'],
+    ['L2 support 5 years experience', 'IT support'],
+    ['L2 support no degree', 'IT support'],
+    ['L2 support W2', 'IT support'],
+    ['L1 support fresher', 'IT support entry level'],
+    ['L2 support C2C', 'IT support contract'],
+    ['get me L2 support', 'IT support'],
+    ['please find me L2 support', 'IT support'],
+    ['we need L2 support', 'IT support'],
+    ['looking for any SOC L1', 'SOC analyst'],
+    ['help desk tier 1, 3 pm to 11 pm', 'help desk, 3 pm to 11 pm'],
+    ['help desk tier 1, 2 to 11 pm', 'help desk, 2 to 11 pm'],
+    ['help desk tier 1, 4:30', 'help desk, 4:30'],
+    ['help desk tier 1 and 3 month contract', 'help desk contract'],
+    ['help desk L2+', 'help desk'],
+    ['help desk tier 2+, remote', 'help desk, remote'],
+    ['looking for tier 1 helpdesk', 'helpdesk'],
+    ['I need L1 NOC', 'NOC'],
+    ['in-office L2 support engineer', 'support engineer in-office'],
+    ['fully-remote L2 desktop support', 'desktop support fully-remote'],
+    ['L2 support or L3', 'IT support'],
+    ['tier 1 or help desk', 'help desk'],
+    ['remote or hybrid tier 1 help desk', 'remote or hybrid help desk'],
+    ['fully remote L2 desktop support', 'desktop support fully remote'],
+    ['senior remote tier 1 desktop support', 'senior desktop support remote'],
+    ['on site L1 support engineer', 'support engineer on site'],
+    ['SOC security analyst tier 1', 'SOC security analyst'],
+    ['Seattle desktop support tier 1', 'desktop support in Seattle'],
+    ['technical support L1, 4 lpa', 'technical support, 4 lpa'],
+    ['help desk L1, 3 to 4 lakhs', 'help desk, 3 to 4 lakhs'],
+    ['PL/SQL support L2', 'PL/SQL support'],
+    ['production support and maintenance L2', 'production support and maintenance'],
+    ['L2+ support', 'IT support'],
+    ['help desk tier 2 or higher', 'help desk'],
+    ['L2 level support', 'IT support'],
+    ['help desk tier 1, 2-3 days a week', 'help desk, 2-3 days a week'],
+    ['help desk tier 1, 4/10 schedule', 'help desk, 4/10 schedule'],
+    ['help desk tier 1, 3 nights a week', 'help desk, 3 nights a week'],
+    ['onsite L1 support engineer', 'support engineer onsite'],
+    ['remote tier 1 desktop support', 'desktop support remote'],
+    ['hybrid L2 support', 'IT support hybrid'],
+    ['L2 support engineer C++', 'support engineer C++'],
+    ['help desk tier 1 day shift', 'help desk day shift'],
+    ['I’m looking for L2 support', 'IT support'],
+    ['Sr SOC L2', 'Sr SOC analyst'],
+    ['1st line/L1 support', 'IT support'],
+    ['L2 support jobs', 'IT support jobs'],
+    ['I need L2 support', 'IT support'],
+    ['looking for SOC L1', 'SOC analyst'],
+    ['L1.5 support engineer', 'support engineer'],
+    ['L1+L2 support', 'IT support'],
+    ['help desk tier 1, 3-month contract', 'help desk, contract'],
+    ['Austin L2 support', 'IT support in Austin'],
+    ['IT support L2, 3 month contract', 'IT support, contract'],
+    ['help desk tier 1, 3 days a week', 'help desk, 3 days a week'],
+  ])('reads "%s" as "%s"', (typed, left) => {
+    expect(withoutTier(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'software engineer l2',
+    'SoC design engineer L2',
+    '1st line manager',
+    'help desk',
+    'IT support L1 visa',
+    'help desk at L3 Harris',
+    'L3Harris help desk',
+    'L3-Harris help desk',
+    'L1 support and L2 support',
+    'L2 support, L3 support',
+    'help desk no tier 1',
+    'application support at a tier 1 bank',
+    'help desk at a level 1 trauma center',
+    'help desk level 3 security clearance',
+    'help desk level 3 clearance required',
+    'service desk analyst NPPV level 3',
+    'social media support L1',
+    'tier 1 help desk Columbus, IN',
+    'help desk with level 3 clearance',
+    'CMMC level 2 support',
+    'NVQ level 3 support worker',
+    'L1 support/L2 support',
+    'L2 support to L3',
+    'L1 support plus L2',
+    'L1 support up to L3',
+    'network support L2/L3 switching',
+    'network support engineer L2 L3 protocols',
+    'tier 1 investment bank application support',
+    'level 1 trauma center help desk',
+    'EV level 2 charger support',
+    'software engineer L2 customer support',
+    'product manager L3 support tools',
+    'help desk other than tier 1',
+    'support above L1',
+    'anything but L1 support',
+    'support engineer, avoid L1',
+    'help desk, not L1',
+    'L1 support, no L2',
+    'tier 1 help desk, not tier 2',
+    'L1 support, not L2 or L3',
+    'help desk in tier 1 city',
+    'SoC verification L2',
+    'software engineer L2, customer support',
+    'software engineer L2 - customer support',
+    'software engineer (L2) customer support',
+    'customer support, L2 software engineer',
+    'technical support engineer C++',
+    'help desk level 2+ years',
+    'L1 support/network engineer',
+    'help desk -',
+    'Level 3 Communications support engineer',
+    'H1B or L1 help desk',
+    'IT support L2 visa',
+    'IT support tier 4 visa',
+    'IT support visa L1',
+    'help desk L1 work visa',
+    'IT support tier 2 visa',
+    'help desk LI',
+    'SoC, verification engineer L3',
+    'help desk L2 EAD',
+    'L3 Technologies help desk',
+    'design verification engineer L3, SoC',
+    'software engineer L2 or support engineer L1',
+    'IT support L1 or H1B',
+    'IT support IAT level 2',
+    'help desk IAT level II',
+    'IT support entry level 2-3 years',
+  ])(
+    'leaves "%s": a grade, a visa, a certificate, an employer, years, two jobs, or no tier',
+    (typed) => {
+      expect(withoutTier(typed, ['US'])).toBeUndefined();
+    },
+  );
+});
+
+it('leaves a line with a word it does not know as it is (#1091)', () => {
+  const words = [
+    'clearance',
+    'trauma center',
+    'charger',
+    'supplier',
+    'patient',
+    'not',
+    'other than',
+    'city',
+  ];
+  for (const word of words)
+    for (const tier of ['L1', 'tier 2', '2nd line'])
+      for (const job of ['support', 'help desk', 'SOC analyst'])
+        for (const typed of [
+          `${word} ${tier} ${job}`,
+          `${tier} ${word} ${job}`,
+          `${job} ${tier} ${word}`,
+        ])
+          expect(withoutTier(typed, ['US']), typed).toBeUndefined();
+});
+
+// As `typed-combinations.test.ts`: a loaded CI runner takes many times a laptop's time.
+it('never ends as any support, nor loses another wish, however a tier is typed (#1091)', {
+  timeout: 60_000,
+}, () => {
+  const starts = [
+    '',
+    'looking for ',
+    'jobs in ',
+    'a ',
+    'intern ',
+    '2nd shift ',
+    'senior ',
+    'remote ',
+    'contract ',
+    'Austin ',
+  ];
+  const tiers = ['L1', 'tier 2', 'L1/L2', 'tier 1-3', '2nd line', 'L2+'];
+  const jobs = ['support', 'help desk', 'support engineer', 'desktop support', 'SOC'];
+  const ends = [
+    '',
+    ' in Austin',
+    ', hybrid',
+    ' 5 years experience',
+    ' no degree',
+    ' $25/hr',
+    ' job openings',
+  ];
+  const wishes = ({ remote, workplace, employmentType, minPay, place }: Call) => ({
+    remote,
+    workplace,
+    employmentType,
+    minPay,
+    place,
+  });
+  let tried = 0;
+  for (const start of starts)
+    for (const tier of tiers)
+      for (const job of jobs)
+        for (const end of ends)
+          for (const typed of [`${start}${tier} ${job}${end}`, `${start}${job} ${tier}${end}`]) {
+            const left = withoutTier(typed, ['US']);
+            if (left === undefined) continue;
+            tried += 1;
+            const [was, is] = [typed, left].map((line) => readWish(line, ['US']).call) as [
+              Call,
+              Call,
+            ];
+            expect(is.query, typed).not.toMatch(/^(?:support|soc)$/i);
+            expect({ typed, ...wishes(is) }).toEqual({
+              typed,
+              ...wishes(was),
+              place: was.place ?? is.place,
+            });
+          }
+  expect(tried).toBeGreaterThan(2_000);
+});
+
+it.each([
+  'remote tier 1 desktop support',
+  'onsite L1 support engineer',
+  'hybrid L2 support',
+  'remote L2 help desk in Texas',
+])('keeps where "%s" is worked (#1091)', (typed) => {
+  const where = (line = '') => {
+    const { remote, workplace, place } = readWish(line, ['US']).call;
+    return { remote, workplace, place };
+  };
+  expect(where(withoutTier(typed, ['US']))).toEqual(where(typed));
 });
 
 describe('words that name no work, alone (#963)', () => {

@@ -353,7 +353,7 @@ const queryWithoutFillers = (query: string): string => {
   return length === 0 ? query : typed.slice(0, length).join(' ');
 };
 /** #813: words that only link the others: "engineer at Databricks". */
-const LINKS = new Set('a an the at of in for with'.split(' '));
+export const LINKS = new Set('a an the at of in for with'.split(' '));
 /**
  * The search without them, and without "jobs" at its end or before one of them: "job openings at
  * Databricks". Not split at "&": "AT&T" is a name.
@@ -380,7 +380,7 @@ function withoutLinks(query: string): string {
   return kept.reverse().join(' ');
 }
 /** Beside "developer" these name no field: a "senior developer" is not every senior engineer. */
-const NO_FIELD = new Set(
+export const NO_FIELD = new Set(
   [
     'senior junior lead staff principal mid middle entry level experienced associate head chief',
     'intern interns internship internships trainee apprentice graduate grad new early career',

@@ -1,6 +1,6 @@
 import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
-import { CONTRACT, TEMPORARY_WORK } from './catalog-search.js';
+import { NO_FIELD as CATALOG_NO_FIELD, CONTRACT, LINKS, TEMPORARY_WORK } from './catalog-search.js';
 import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish, SAID } from './typed-wish.js';
 
 /**
@@ -618,6 +618,227 @@ export function inSupportLines(line: string): string | undefined {
     one ? 'first line' : 'second line',
   );
   return left === line ? undefined : left;
+}
+
+/**
+ * #1091: a support tier, or a few: "L1", "tier 2", "level 1/2", "L1 or L2", "1st, 2nd & 3rd line".
+ * Not "IAT level 2", "entry level 2 years", the years of "tier 1 and 2 years", or "L3 Harris".
+ */
+const TIER = (() => {
+  const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&+] ?|, ?)';
+  const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\bat )';
+  // "LI" is Long Island.
+  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:levels?|tiers?)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
+  const end =
+    '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?[-–] ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
+  // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
+  const count =
+    '(?!:|-\\d|/\\d\\d| to \\d|[ -]?(?:am|pm|on-?site|openings?|weeks?|days?|nights?|times|hours?|hrs?|shifts?|lpa|lakhs?|lacs?)\\b| (?:or|-) \\d+ (?:lpa|lakhs?|lacs?)\\b)';
+  const nth = '(?:1st|2nd|3rd|first|second|third)';
+  const named = '[ -](?:line|level|tier)';
+  const grades = `${grade}${end}(?:${and}(?:${grade}|[0-4]${count}|i{2,3})${end}){0,3}`;
+  const lines = `${nth}(?:(?:${named})?${and}${nth}){0,2}${named}`;
+  return new RegExp(`(?<!\\w)(?:${grades}|${lines})(?!\\w)`, 'gi');
+})();
+/** Work done in tiers. "Software engineer L2" and "SoC design engineer L2" are grades. */
+const TIERED_WORK =
+  /\b(?:support|help[ -]?desk|service[ -]?desk|noc|soc (?:(?:senior|junior|lead|security|cyber ?security) ){0,2}analysts?|(?:security|network) operations (?:cent(?:er|re)|analyst|engineer|technician|specialist)s?)\b/i;
+/**
+ * A job by its field and noun: "software engineer L2, customer support" has the engineer's grade.
+ * "SOC - L1 analyst" names no other field.
+ */
+const NAMED_JOB =
+  /(?<!\w)(?!(?:senior|sr|junior|jr|lead|staff|principal)\b)[a-z][\w+#.]* (?:engineer|developer|analyst|administrator|admin|architect|manager|scientist|designer|consultant|programmer|tester)s?\b/i;
+/** Beside `NO_FIELD` and `LINKS`, words before "support" that name no field: "2nd shift support". */
+const NO_SUPPORT_FIELD = new Set(
+  [
+    'sr snr jr jnr all my our some any good urgent urgently hiring immediate bilingual and or',
+    'day days night nights evening evenings morning weekend weekends weekday weekdays overnight',
+    'graveyard swing rotating rotational shift shifts first second third 1st 2nd 3rd 24 7 24x7',
+    'job jobs role roles position positions work opening openings vacancy vacancies career careers',
+    'on site office person home based local nearby new best top paid paying high well experience now asap please',
+  ].flatMap((words) => words.split(' ')),
+);
+/** The words of a support job. */
+const SUPPORT_JOB = new Set(
+  [
+    'support help desk helpdesk service servicedesk noc soc security network operations center centre',
+    'it ict technical tech desktop deskside application applications app software hardware system',
+    'systems infrastructure production product cloud database server end user customer client field',
+    'computer pc device mobile web website platform enterprise remote office maintenance cyber',
+    'cybersecurity cyber information data search engine business process',
+    'engineer engineers analyst analysts technician technicians specialist specialists agent agents',
+    'associate associates executive executives representative representatives consultant consultants',
+    'administrator administrators admin admins manager managers coordinator officer professional',
+    'supervisor advisor operator operators staff team fully week schedule 365 sap salesforce',
+  ].flatMap((words) => words.split(' ')),
+);
+/**
+ * Whether every word is one of a support job, a filler, a skill, or an employer after "at". Where one
+ * is not, the tier may be its own: "level 3 clearance", "L2 switching", "tier 1 bank", "not L1".
+ */
+function isAllSupport(work: string): boolean {
+  // A clearance has levels of its own, and `askedSkills` would hide it here.
+  if (/\b(?:clear(?:ances?|ed|able)|vetted|vetting|nppv)\b/i.test(work)) return false;
+  const said = work
+    .replace(/ at [^,]+$/i, '')
+    // "3 pm to 11 pm", "4:30", "2-3 days", "4/10".
+    .replace(
+      /\b\d{1,2}(?::\d\d)?(?: ?[ap]m)?(?:(?: to | ?[-–/] ?)\d{1,2}(?::\d\d)?)?(?: ?[ap]m)?\b/gi,
+      ' ',
+    );
+  const words = (askedSkills(said)?.rest ?? said).toLowerCase().split(/[^a-z0-9+#]+/);
+  return (
+    // "Software engineer L2 customer support": the engineer's grade.
+    !/\b(?:engineer|analyst|administrator|admin|manager|consultant|coordinator|supervisor)s?\b.*\b(?:support|(?:help|service)?desk|noc|soc)\b/i.test(
+      said,
+    ) &&
+    // "L1 support/L2 support" is two.
+    !['support', 'noc', 'soc', 'desk'].some(
+      (one) => words.indexOf(one) !== words.lastIndexOf(one),
+    ) &&
+    words.every(
+      (word) =>
+        !word ||
+        SUPPORT_JOB.has(word) ||
+        NO_SUPPORT_FIELD.has(word) ||
+        LINKS.has(word) ||
+        CATALOG_NO_FIELD.has(word),
+    )
+  );
+}
+/** Support with nothing that says of what: "support executive" and "support for SAP" say it. */
+function isAny(kind: 'support' | 'soc', work: string): boolean {
+  const [before = '', after] = work.toLowerCase().split(new RegExp(`\\b${kind}\\b(.*)`, 's'), 2);
+  // "Office support" is a kind of work; "in office support" says where.
+  if (after === undefined || /(?<!\b(?:in|from)[ -])\b(?:office|home|career)s? $/.test(before))
+    return false;
+  if (/^ (?:associate|lead|staff)s?\b/.test(after)) return false;
+  return `${before} ${after.replace(/ at .*$/, '')}`
+    .split(/[^a-z0-9]+/)
+    .every(
+      (word) =>
+        !word ||
+        NO_SUPPORT_FIELD.has(word) ||
+        (kind === 'soc' && /^(?:cyber|cybersecurity|security|clearance|cleared)$/.test(word)) ||
+        LINKS.has(word) ||
+        CATALOG_NO_FIELD.has(word),
+    );
+}
+/** "L1 visa", "L1 or H1B", "L2 EAD": the visa. */
+const L_VISA =
+  /\bl-?[12](?: (?:visas?|ead|sponsor(?:ship|ed|s)?|transfer)|(?: or | and | ?\/ ?)h-?[14]-?b?)\b|\bh-?[14]-?b?(?: or | and | ?\/ ?)l-?[12]\b/i;
+/** A visa named by its tier or grade ("tier 4 visa", "visa L1"): without it, "visa" finds the company. */
+const SOME_VISA = /(?<!\b(?:h-?1-?b|sponsor(?:s|ing)?|at) )\bvisas?\b(?! sponsor)/i;
+/** Before a job of one word, where the wish reader leaves them. */
+const OPENING =
+  /^(?:(?:i|i['’]?m|i am|we|we['’]?re|we are|please) )?(?:want|need|looking for|searching for|search for|find(?: me)?|show me|get me) (?:(?:an?|some|any) )?/i;
+/** Where the work is done, as people say it. */
+const WORKPLACE =
+  /\b(?:(?:fully|100%)[ -])?(?:remote|hybrid|on[ -]?site|in[ -](?:office|person)|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
+/** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
+const TWO_JOBS =
+  /(?:^| )or |\bsupport, support\b|\b(?:support|(?:help|service)?desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?!(?:maintenance|operations)\b)(?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
+
+/**
+ * #1091: a support job without its tier, wherever that stands, as titles seldom say one: "help desk
+ * tier 1" is "help desk". After `inSupportLines`, which keeps the line.
+ */
+export function withoutTier(typed: string, home: readonly string[] = []): string | undefined {
+  const line = typed
+    .replace(/ [-–] (?=\d{1,2}[ -]?(?:month|week|year)s?[ -]contract)/gi, ', ')
+    .replace(/[()[\]]| [-–|] (?![$£€₹\d])/g, ' ')
+    .replace(/\band ?\/ ?or\b/gi, 'or')
+    // "Tier 1, 2 or 3 years experience" is one tier. No job lists the years.
+    .replace(
+      /,? ?\b\d{1,2} or (?:more|\d{1,2})\+? ?(?:years?|yrs?)\b(?: of)?(?: experience)?/gi,
+      ' ',
+    )
+    .split(/\s+/)
+    .join(' ')
+    .trim();
+  if (line.search(TIER) < 0 || SOME_VISA.test(line)) return undefined;
+  if (L_VISA.test(line) || line.search(UK_VISA) >= 0) return undefined;
+  const marked = line
+    .replace(TIER, ' \n ')
+    // "NOC/L1 analyst", and "L1 support or L2 in Austin".
+    .replace(/\/ +(?=\n)/g, ' ')
+    .replace(
+      /(?<=\n.*\b(?:support|desk|noc|soc|analyst|engineer|technician)s?) (?:or|and) +(?=\n +(?:$|,|in |near |remote|hybrid))/gi,
+      ' ',
+    )
+    // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
+    .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
+  // "At a tier 1 bank": the employer's.
+  if (/ at [^,]*\n/i.test(marked)) return undefined;
+  const isGrade = typed
+    // "Software engineer L2 - customer support", "software engineer (L2) customer support".
+    .replace(/[)\]]| [-–|] (?![$£€₹\d])/g, ',')
+    .replace(TIER, ' \n ')
+    .split(',')
+    .some(
+      (part) =>
+        part.includes('\n') &&
+        NAMED_JOB.test(part) &&
+        !/\b(?:support|(?:help|service)?desk|noc|soc|operations)\b/i.test(part),
+    );
+  if (isGrade) return undefined;
+  const left = marked
+    .replace(/(?: with(?: an?)?)? +\n +experience\b/gi, ' ')
+    // "Support for L2 in Austin".
+    .replace(
+      /(?<=\b(?:support|(?:help|service)?desk|noc|soc|analyst|engineer|technician|specialist)s?(?: jobs?| roles?)?)(?: (?:with|for|in|as|at|of)){1,3} +(?=\n)/gi,
+      (words) => (/ IN\b/.test(words) && /[a-z]/.test(line) ? words : ' '),
+    )
+    .replace(/(?: (?:with|for|in|as|at|of)){1,3} +\n *$/, '')
+    // "Tier 1 and 3 month contract": the word that joined them.
+    .replace(/\n +(?:and|&|or) (?=\d)/gi, ' ')
+    // "L2 support or L3". "Portland OR tier 1" is a place, as is "tier 1 help desk portland or".
+    .replace(/^ *\n +(?:or|and) | (?:or|and) +\n *$/g, ' ')
+    .split(/\s+/)
+    .join(' ')
+    .replace(/(?: ?,)+/g, ',')
+    .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
+    .trim();
+  // First without what no job lists, or "support 5 years experience" would end as any support. This
+  // reads "Seattle desktop support" too.
+  const asked = left.replace(OPENING, '');
+  const job = widened(asked, home) ?? asked;
+  // Of the work alone, as `withoutSkills`: a place may have its own "or".
+  const work = (readWish(job, home).call.query ?? '')
+    .replace(
+      /^(?:senior|sr\.?|junior|jr\.?|staff|principal|lead|mid[ -]level|entry[ -]level|remote|hybrid|on-?site) /i,
+      '',
+    )
+    .replace(/^(?:jobs?|roles?|positions?|work|openings?|vacancies|careers?) (?:in|for) /i, '')
+    .replace(/(?: (?:jobs?|roles?|positions?|work|openings?|vacanc(?:y|ies)|careers?)){1,3}$/i, '');
+  if (!isAllSupport(work)) return undefined;
+  // "SOC" and "support" with nothing beside them are IT's; "SoC verification engineer" is a chip's.
+  const named = isAny('soc', work)
+    ? job.replace(/\bsoc\b/i, 'SOC analyst')
+    : isAny('support', work) && !TWO_JOBS.test(work)
+      ? job.replace(/\bsupport\b/i, 'IT support').replace(/\ba (?=IT support)/i, 'an ')
+      : TIERED_WORK.test(work) && !TWO_JOBS.test(work)
+        ? job
+        : undefined;
+  if (named === undefined) return undefined;
+  // "Remote desktop support" and "onsite support" are kinds of work: the wish then goes last.
+  const isKept = (one: string) => {
+    const [was, is] = [line, one].map((said) => readWish(said, home).call);
+    // "Onsite support" may say more once it is "onsite IT support", never less.
+    return (
+      (was?.remote ?? is?.remote) === is?.remote &&
+      (was?.workplace ?? is?.workplace) === is?.workplace &&
+      (!was?.employmentType || is?.employmentType !== undefined) &&
+      (!was?.place || JSON.stringify(was.place) === JSON.stringify(is?.place))
+    );
+  };
+  const wishLast = (wish: RegExp) => {
+    const [said = ''] = wish.exec(named) ?? [];
+    return `${named.replace(wish, ' ')} ${said.replace(',', '')}`.split(/\s+/).join(' ').trim();
+  };
+  // "Contract operations" is work too.
+  return [named, wishLast(WORKPLACE), wishLast(/\bcontract\b,?/i)].find(isKept);
 }
 
 /** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */

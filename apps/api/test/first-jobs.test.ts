@@ -468,6 +468,22 @@ describe('GET /me/open-jobs (#875)', () => {
     ]);
   });
 
+  it('looks for a support job without its tier after its line, and says so (#1091)', async () => {
+    const { deps, search } = person();
+    const none = { jobs: [], total: 0, countries: ['US'] };
+    search
+      .mockResolvedValueOnce(none)
+      .mockResolvedValueOnce(none)
+      .mockResolvedValueOnce({ jobs: [found('1')], total: 1, countries: ['US'] });
+    const res = await route(typed({ query: 'tier 1 help desk' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.query)).toEqual([
+      'tier 1 help desk',
+      'first line help desk',
+      'help desk',
+    ]);
+    expect(body(res)).toMatchObject({ total: 1, understood: { query: 'help desk' } });
+  });
+
   it('reads "stem opt" alone before it is searched, and as typed when that finds none (#963)', async () => {
     const { deps, search } = person();
     search.mockResolvedValueOnce({ jobs: [found('1')], total: 1, countries: ['US'] });
@@ -521,6 +537,8 @@ describe('GET /me/open-jobs (#875)', () => {
       'l2 support engineer',
       'second line support engineer no degree',
       'second line support engineer',
+      // #1091: its tier left out.
+      'support engineer',
     ]);
   });
 
