@@ -982,6 +982,9 @@ describe('the work, not a filter, after a place (#1122)', () => {
     'seattle data science full time and part time',
     'seattle full time and part time data science',
     'seattle data engineering and h1b',
+    'portland full time or part time data science',
+    'portland full time or remote data science',
+    'portland h1b or data science',
   ])('leaves "%s"', (line) => {
     expect(placeLast(line, ['US'])).toBeUndefined();
   });

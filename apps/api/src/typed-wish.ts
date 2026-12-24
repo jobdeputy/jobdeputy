@@ -872,7 +872,10 @@ const FILTERS =
 export function placeLast(typed: string, home: readonly string[]): string | undefined {
   // #1122: other filters go last: "Seattle H1B data engineering".
   const filters = (typed.match(FILTERS) ?? []).map((said) => ` ${said.trim()}`).join('');
-  const line = spaced(typed.replace(FILTERS, ''));
+  const without = typed.replace(FILTERS, ' \n');
+  // "Portland full time or part time data science": either, and not Oregon.
+  if (/\n ?(?:(?:or|and|to)\b|[&/])/i.test(without)) return undefined;
+  const line = spaced(without.replaceAll('\n', ''));
   if (IS_SCHOOL.test(line)) return undefined;
   // "Remote Seattle data science": what is said before the place stays before the work.
   const [first] =
