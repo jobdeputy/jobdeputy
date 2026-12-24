@@ -316,7 +316,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         error={<ProfileFailed onRetry={retry} />}
         className={cn(
           'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
-          settingUp
+          // Not once the code has failed: its error shows before the profile says this is the
+          // set-up, and would jump up as it does (a press on Try again then lands beside it).
+          settingUp && !code.isError
             ? 'pt-2 pb-3 sm:py-5 lg:self-start lg:pt-[clamp(0.5rem,5vh,4rem)] lg:pb-2 [@media(min-width:1024px)_and_(max-height:780px)]:pt-0'
             : 'py-8 md:py-14',
         )}
