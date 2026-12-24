@@ -62,6 +62,11 @@ function kept(
   return file;
 }
 
+/** Says an install that worked left the kept packages. */
+const complete = () => writeFileSync(join(debs, 'complete'), '');
+/** The packages in the folder. */
+const packages = () => readdirSync(debs).filter((name) => name.endsWith('.deb'));
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'playwright-deps-'));
   bin = join(dir, 'bin');
@@ -83,11 +88,17 @@ case "$1" in
   cp|mv) "$@" ;;
   tee) case "$2" in "$TEST_DIR"/*) cat > "$2" ;; *) cat > /dev/null ;; esac ;;
   fuser) exit 1 ;; # nobody holds dpkg's lock: no waiting for it
+  timeout) # apt-get update: the first $FAIL_UPDATES stall
+    updates=$(cat "$TEST_DIR/updates" 2>/dev/null || echo 0); updates=$((updates + 1)); echo "$updates" > "$TEST_DIR/updates"
+    [ "$updates" -gt "\${FAIL_UPDATES:-0}" ] ;;
   *) exit 0 ;;
 esac`,
   );
-  // timeout: runs the command (after its own options and the seconds).
-  standIn('timeout', `while [[ "$1" == --* ]]; do shift; done; shift; exec "$@"`);
+  // timeout: notes the seconds, and runs the command (after its own options).
+  standIn(
+    'timeout',
+    `while [[ "$1" == --* ]]; do shift; done; echo "limit $1" >> "$LOG"; shift; exec "$@"`,
+  );
   standIn('fuser', 'exit 1');
   standIn('sha256sum', 'shasum -a 256 "$@"');
   // dpkg-deb -W --showformat=… <file>: what the file says it is.
@@ -110,11 +121,14 @@ tries=$(cat "$TEST_DIR/tries" 2>/dev/null || echo 0); tries=$((tries + 1)); echo
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(env: Record<string, string> = {}): { status: number; out: string } {
+function run(
+  env: Record<string, string> = {},
+  how = ['install-deps'],
+): { status: number; out: string } {
   try {
     const out = execFileSync(
       'bash',
-      [SCRIPT, '@jobdeputy/web', 'install-deps', 'chromium', 'firefox', 'webkit'],
+      [SCRIPT, '@jobdeputy/web', ...how, 'chromium', 'firefox', 'webkit'],
       {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -150,7 +164,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     expect(noted()).toContain('install sees: libav_1.0_amd64.deb libgtk_2%3a3.24_amd64.deb');
     expect(out).toContain('Put 2 kept packages');
     // Checked against today's signed list, not the one the runner image came with.
-    expect(noted().indexOf('apt-get update')).toBeLessThan(noted().indexOf('sudo cp'));
+    expect(noted().indexOf('update -q')).toBeLessThan(noted().indexOf('sudo cp'));
   });
 
   // apt takes a package it finds already downloaded by its size alone, and installs it as
@@ -163,7 +177,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     expect(status).toBe(0);
     expect(noted()).toContain('install sees: libav_1.0_amd64.deb \n');
     expect(out).toContain('Put 1 kept packages where apt looks before it downloads; dropped 1');
-    expect(readdirSync(debs)).not.toContain(changed);
+    expect(packages()).not.toContain(changed);
   });
 
   it('drops one the signed list no longer has (an older version: apt downloads the new)', () => {
@@ -183,14 +197,15 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
   it('keeps what apt has after an install that worked, and tells the workflow the set changed', () => {
     kept('libav', '1.0');
     expect(run({ JD_DEBS_DIR: debs }).status).toBe(0);
-    expect(readdirSync(debs).sort()).toEqual(['libav_1.0_amd64.deb', 'try1_1.0_amd64.deb']);
+    expect(packages().sort()).toEqual(['libav_1.0_amd64.deb', 'try1_1.0_amd64.deb']);
     expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}\n$/);
   });
 
   it('says nothing to the workflow when the set is as it was restored (no save)', () => {
     kept('libav', '1.0');
+    complete();
     expect(run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' }).status).toBe(0);
-    expect(readdirSync(debs)).toEqual(['libav_1.0_amd64.deb']);
+    expect(packages()).toEqual(['libav_1.0_amd64.deb']);
     expect(key()).toBe('');
   });
 
@@ -210,13 +225,13 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     const { status, out } = run({ JD_DEBS_DIR: debs });
     expect(status).toBe(0);
     expect(out).not.toContain('Put ');
-    expect(readdirSync(debs)).toEqual(['try1_1.0_amd64.deb']);
+    expect(packages()).toEqual(['try1_1.0_amd64.deb']);
     expect(key()).toMatch(/^JD_DEBS_KEY=/);
   });
 
   it('reads ~ as the home folder (a workflow’s env does not)', () => {
     expect(run({ JD_DEBS_DIR: '~/kept' }).status).toBe(0);
-    expect(readdirSync(join(dir, 'kept'))).toEqual(['try1_1.0_amd64.deb']);
+    expect(packages()).toEqual(['try1_1.0_amd64.deb']);
   });
 
   it('keeps nothing when no folder is given (the other workflows), and still installs', () => {
@@ -232,7 +247,7 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
     const { status } = run({ JD_DEBS_DIR: debs, FAIL_TRIES: '3' });
     expect(status).toBe(1);
     expect(noted().match(/install sees/g)).toHaveLength(3);
-    expect(readdirSync(debs).sort()).toEqual([
+    expect(packages().sort()).toEqual([
       'try1_1.0_amd64.deb',
       'try2_1.0_amd64.deb',
       'try3_1.0_amd64.deb',
@@ -330,6 +345,176 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(list()).toBe(`${MAIN}/\tpriority:1\n`);
     });
   });
+
+  // On 2026-12-24 the first update stalled, the first try then spent 8 minutes on the same
+  // mirror, and a part of main's browser tests ran out of time: the release was held (#1093).
+  describe('a mirror that stalls does not use up the tests’ time (#1097)', () => {
+    const MAIN = 'https://archive.ubuntu.com/ubuntu';
+    const limits = () => noted().match(/^limit \d+$/gm);
+    beforeEach(() =>
+      writeFileSync(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'),
+    );
+
+    it('is left at its first stall, before the install', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1' });
+      expect(status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+      // Its list is read before the kept packages are checked against it.
+      expect(out.indexOf(`Ubuntu sources now use ${MAIN}`)).toBeGreaterThan(-1);
+      expect(out.indexOf(`Ubuntu sources now use ${MAIN}`)).toBeLessThan(out.indexOf('Put 1 kept'));
+      expect(noted().match(/install sees/g)).toHaveLength(1);
+    });
+
+    it('is kept when it answers', () => {
+      kept('libav', '1.0');
+      expect(run({ JD_DEBS_DIR: debs }).out).not.toContain('Switching the Ubuntu mirror');
+    });
+
+    it('takes each other mirror once, whether an update or an install stalled', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '2' });
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://us-east-1.ec2.archive.ubuntu.com/ubuntu',
+      ]);
+    });
+
+    it('is tried again when the only other mirror fails the install', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1', FAIL_TRIES: '2' });
+      expect(status).toBe(0);
+      // For one try only: it did stall.
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+    });
+
+    it('is left too when it cannot be reached, which apt-get alone calls a success', () => {
+      kept('libav', '1.0');
+      run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '1' });
+      expect(noted().match(/sudo timeout 60 apt-get .*/g)).toEqual([
+        'sudo timeout 60 apt-get -o APT::Update::Error-Mode=any update -q',
+        'sudo timeout 60 apt-get -o APT::Update::Error-Mode=any update -q',
+      ]);
+    });
+
+    it('has 8 minutes when no mirror gave today’s list: what is new is then not known', () => {
+      kept('libav', '1.0');
+      complete();
+      run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2' });
+      expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('is passed over, with no install tried on it, when its first update stalls', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      complete();
+      // The runner's own and Azure's stall; the main archive answers.
+      expect(run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2' }).status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+      expect(limits()).toEqual(['limit 180']);
+    });
+
+    it('leaves the runner’s own mirrors in place when none answers, to check the packages with', () => {
+      kept('libav', '1.0');
+      const { status, out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '9' });
+      expect(status).toBe(0);
+      expect(readFileSync(mirrors, 'utf8')).toBe(
+        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n',
+      );
+      expect(out).toContain('Put 1 kept packages');
+    });
+
+    it('takes another mirror for the second try when none answered at first', () => {
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2', FAIL_TRIES: '1' });
+      // Passed over before the first try, which is on the runner's own; then taken again.
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+      expect(readFileSync(mirrors, 'utf8')).toBe(`${MAIN}/\tpriority:1\n`);
+    });
+
+    it('ends on the mirror that answered, not on one that was passed over', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      kept('libav', '1.0');
+      const { out } = run({ JD_DEBS_DIR: debs, FAIL_UPDATES: '2', FAIL_TRIES: '2' });
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([
+        'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+        'Switching the Ubuntu mirror to http://us-east-1.ec2.archive.ubuntu.com/ubuntu',
+        `Switching the Ubuntu mirror to ${MAIN}`,
+      ]);
+    });
+
+    it('gives the second and third tries different mirrors, also when none answers', () => {
+      writeFileSync(mirrors, 'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n');
+      const { out } = run({ FAIL_UPDATES: '2', FAIL_TRIES: '2' });
+      const azure = 'Switching the Ubuntu mirror to https://azure.archive.ubuntu.com/ubuntu';
+      const main = `Switching the Ubuntu mirror to ${MAIN}`;
+      // Both stall after the first try; Azure's is back for the third.
+      expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([azure, main, azure]);
+    });
+
+    it('names a saved set after its run and attempt too, so a later one can replace it', () => {
+      run({ JD_DEBS_DIR: debs, GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '2' });
+      expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}-42-2\n$/);
+    });
+
+    it('does not call a set complete when the run was cancelled part way', () => {
+      // The install stands in for a cancelled job: it ends the script itself.
+      standIn('pnpm', 'touch "$JD_APT_ARCHIVES/half_1.0_amd64.deb"; kill -TERM "$PPID"; sleep 0.2');
+      run({ JD_DEBS_DIR: debs });
+      expect(packages()).toEqual(['half_1.0_amd64.deb']);
+      expect(existsSync(join(debs, 'complete'))).toBe(false);
+    });
+
+    it('has 3 minutes for the first try when the packages are here already, then 8', () => {
+      kept('libav', '1.0');
+      complete();
+      run({ JD_DEBS_DIR: debs, FAIL_TRIES: '1' });
+      expect(limits()).toEqual(['limit 180', 'limit 480']);
+    });
+
+    it('has 8 minutes when there is much to download: no packages kept, or the browsers too', () => {
+      run({ JD_DEBS_DIR: debs });
+      expect(limits()).toEqual(['limit 480']);
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs }, ['install', '--with-deps']);
+      expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('has 8 minutes when kept packages are out of date', () => {
+      kept('libav', '1.0');
+      kept('libpng', '1.5', { signed: false });
+      complete();
+      run({ JD_DEBS_DIR: debs });
+      expect(limits()).toEqual(['limit 480']);
+    });
+
+    it('has 8 minutes with what a failed run left, and 3 once a run has worked', () => {
+      run({ JD_DEBS_DIR: debs, FAIL_TRIES: '3' });
+      for (const file of packages()) {
+        writeFileSync(join(debs, file), `${file.split('_')[0]} 1.0 amd64\n`);
+        const sum = createHash('sha256')
+          .update(readFileSync(join(debs, file)))
+          .digest('hex');
+        writeFileSync(join(dir, 'signed', `${file.split('_')[0]}=1.0`), sum);
+      }
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+      expect(limits()).toEqual(['limit 480']);
+      writeFileSync(log, '');
+      run({ JD_DEBS_DIR: debs, NOTHING_NEW: '1' });
+      expect(limits()).toEqual(['limit 180']);
+    });
+  });
 });
 
 describe('the Web workflow keeps the packages in the cache', () => {
@@ -346,6 +531,16 @@ describe('the Web workflow keeps the packages in the cache', () => {
     const start = job.indexOf(`- name: ${name}\n`);
     return start === -1 ? '' : job.slice(start, job.indexOf('\n      - ', start + 1));
   };
+
+  // #1097: a change to the script alone ran no browser test, on its PR or on main.
+  it('runs the browser tests when this script changes, on a PR and on main', () => {
+    expect(web.slice(0, web.indexOf('\npermissions:'))).toContain(
+      '\n      - scripts/playwright-deps.sh\n',
+    );
+    const pattern = /^ +pattern='(.+)'$/m.exec(web)?.[1] ?? '';
+    expect('scripts/playwright-deps.sh').toMatch(new RegExp(pattern));
+    expect('scripts/other.sh').not.toMatch(new RegExp(pattern));
+  });
 
   it('in each of the three jobs that install them: the newest set is brought back first', () => {
     expect(installing.map((job) => job.split(':')[0])).toEqual([
