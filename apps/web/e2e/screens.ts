@@ -414,6 +414,22 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toJobNoFacts,
   },
+  // #1023: before any résumé, Why? open: the skills the job names, by name, and the first question
+  // (matches-job-facts has it closed); then a job no AI scored, with its lines and no number.
+  {
+    name: 'matches-fit-question',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toFitQuestion,
+  },
+  {
+    name: 'matches-fit-no-score',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toFitNoScore,
+  },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
   {
     name: 'jobs-apply-ask',
@@ -2276,8 +2292,8 @@ async function toJobsPreview(page: Page) {
 }
 
 /** #1020: Matches after a board whose first job has every fact, and its third none; one open. */
-async function openFactsJob(page: Page, title: string) {
-  await findJobs(page, 'boards.greenhouse.io/job-facts');
+async function openFactsJob(page: Page, title: string, board = 'job-facts') {
+  await findJobs(page, `boards.greenhouse.io/${board}`);
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByRole('button', { name: title }).click();
@@ -2287,6 +2303,20 @@ async function toJobFacts(page: Page) {
   await openFactsJob(page, 'Senior Backend Engineer');
   // Its level and skills come with the job's own read.
   await page.getByRole('heading', { name: 'Skills in the posting' }).waitFor();
+}
+
+/** #1023: Why? opened before a résumé is tailored: a question for each skill not in the profile. */
+async function toFitQuestion(page: Page) {
+  await toJobFacts(page);
+  await openFold(page.locator('details').filter({ has: page.getByText('Why?', { exact: true }) }));
+  await page.getByRole('button', { name: /^I have this: / }).waitFor();
+}
+
+/** #1023: a job found without AI: no score, its fit lines all the same. */
+async function toFitNoScore(page: Page) {
+  await openFactsJob(page, 'Senior Backend Engineer', 'job-facts-no-ai');
+  await page.getByText(/skills it names\./).waitFor();
+  await page.getByText(/skills to check$/).waitFor();
 }
 
 async function toJobNoFacts(page: Page) {

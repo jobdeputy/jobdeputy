@@ -117,7 +117,7 @@ export function JobPreview({
       </header>
       <div className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:pb-8">
         {/* #847: how well the job fits, with why, then how much of it the résumé covers. */}
-        <FitBox job={summary} match={match} />
+        <FitBox job={summary} full={job.data} match={match} />
         <div className="grid gap-3">
           {actions}
           {/* #554: visa sponsorship, for a person who needs it in the job's country. */}

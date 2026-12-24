@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useApi } from '@/lib/api/index.ts';
+import { skillsChanged } from '@/lib/api/jobs.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
@@ -54,6 +55,7 @@ export function SkillsSection({
     setFailed(null);
     try {
       await save();
+      skillsChanged(queries);
       say(fill(done, { skill }));
     } catch {
       setFailed(fill(text.failed, { skill }));

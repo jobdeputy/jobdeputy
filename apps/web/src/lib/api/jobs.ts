@@ -11,7 +11,12 @@ import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import type { FitLines } from '@jobdeputy/shared/fit-lines';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  useInfiniteQuery,
+  useQuery,
+} from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
@@ -117,7 +122,7 @@ export interface Job extends JobSummary {
   skills?: string[];
   /**
    * #1023: its skills and level next to what the person saved, only the lines both sides can
-   * back; absent when there is none. No screen shows it yet.
+   * back; absent when there is none.
    */
   fitLines?: FitLines;
   description?: string;
@@ -150,6 +155,15 @@ export function useJob(jobId: string | null) {
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
+}
+
+/**
+ * #1023: a skill was saved or answered: every job read before has fit lines from before it. The
+ * open one (`jobId`) is read again now, the rest when they are next opened.
+ */
+export function skillsChanged(queries: QueryClient, jobId?: string) {
+  void queries.invalidateQueries({ queryKey: ['jobs'], refetchType: 'none' });
+  if (jobId) void queries.invalidateQueries({ queryKey: ['jobs', jobId] });
 }
 
 /**

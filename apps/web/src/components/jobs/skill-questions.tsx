@@ -1,3 +1,4 @@
+import type { FitLines } from '@jobdeputy/shared/fit-lines';
 import type { SkillAnswerKind } from '@jobdeputy/shared/skill-answers';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useReducer, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import { Alert } from '@/components/jobs/tailor-section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
+import { type Job, skillsChanged } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import {
   answerFor,
@@ -22,9 +24,10 @@ const text = copy.matchesPage.tailor;
  * answers to them, each asked once: I have this saves the skill to the profile (`POST
  * /me/profile/skills`), so the next run may use it; I'll learn it and Not for me are kept apart
  * (#614) and can be undone. #854: held by the fit box, so what an answer says stays seen and read
- * out even once Why? is closed.
+ * out even once Why? is closed. #1023: with no résumé scored for the job yet, the skills asked about
+ * are those the posting names that aren't in the profile (`full`, the job as read).
  */
-export function useSkillGaps(job: { jobId: string; companyKey: string }) {
+export function useSkillGaps(job: { jobId: string; companyKey: string }, full?: Job) {
   const { jobId } = job;
   const api = useApi();
   const queries = useQueryClient();
@@ -32,7 +35,9 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
   const working = isTailoring(versions?.[0]);
   const version = versions?.find((v) => v.status === 'ready');
   const score = version?.scores?.find((s) => s.jobId === jobId);
-  const keywords = score?.missingUnproven ?? [];
+  // Only once the versions are read: never one list, then the other in its place.
+  const named = versions && !score ? full?.fitLines?.skills : undefined;
+  const words = named ? { ...text, ...text.before } : text;
   const profile = useProfile();
   const answers = useSkillAnswers();
   const entries = answers.data?.entries;
@@ -44,6 +49,9 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
   const [done, setDone] = useState<string | null>(null);
   /** The last answer given here that Undo takes back. */
   const [last, setLast] = useState<string | null>(null);
+  const keywords = named
+    ? namedNotHeld(full?.skills, named, addedHere)
+    : (score?.missingUnproven ?? []);
   // A new version asks its own questions, from the start.
   const [asked, setAsked] = useState(version?.documentId);
   if (asked !== version?.documentId) {
@@ -62,7 +70,7 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
     addedHere.has(skill) || onProfile.has(skill.toLocaleLowerCase('en'));
   // #614: one not for them is left out (but for one answered here, which stays with its Undo
   // until the pane is opened again).
-  const shown = keywords.filter(
+  const known = keywords.filter(
     (k) => added(k) || answeredHere.has(k) || answerFor(entries, k) !== 'not_for_me',
   );
   // Asked once what was answered before is read (or can't be): never one already answered.
@@ -74,8 +82,11 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
     (k) => !open.includes(k),
   ).length;
 
+  // Before a résumé, all of them answered on another day leaves nothing to ask or to undo here.
+  const shown = named && open.length + doneHere === 0 ? [] : known;
+
   /** True once saved: the caller places the focus. */
-  async function answer(skill: string, kind: SkillAnswerKind | undefined, words: string) {
+  async function answer(skill: string, kind: SkillAnswerKind | undefined, saidOf: string) {
     if (saving !== null) return false;
     setSaving(skill);
     setSaid(null);
@@ -83,7 +94,8 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
       const next = await answerSkill(api, skill, kind, kind === 'learning' ? jobId : undefined);
       setAnsweredHere((was) => new Set(was).add(skill));
       queries.setQueryData(SKILL_ANSWERS_KEY, next);
-      setDone(fill(words, { skill }));
+      skillsChanged(queries, jobId);
+      setDone(fill(saidOf, { skill }));
       setLast(kind ? skill : null);
       return true;
     } catch {
@@ -104,9 +116,10 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
     try {
       await addSkill(api, skill);
       setAdded((was) => new Set(was).add(skill));
-      setDone(fill(text.added, { skill }));
+      setDone(fill(words.added, { skill }));
       setLast(null);
       void queries.invalidateQueries({ queryKey: ['profile'] });
+      skillsChanged(queries, jobId);
       return true;
     } catch (error) {
       setDone(null);
@@ -119,6 +132,13 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
   return {
     /** Keywords the résumé backs, that the draft couldn't fit in. */
     proven: score?.missingProven ?? [],
+    /** #1023: asked before a résumé is scored for the job: its own words, not the résumé's. */
+    before: named !== undefined,
+    /**
+     * #1023: the skills the posting names next to the profile: only known to have no scored résumé.
+     * Once there is one, its own skills are the box's one story: the two lists can disagree.
+     */
+    named,
     shown,
     open,
     /** Which question this is, of how many: those answered here count. */
@@ -131,10 +151,28 @@ export function useSkillGaps(job: { jobId: string; companyKey: string }) {
     done: working ? null : done,
     last,
     learn: (skill: string) => answer(skill, 'learning', text.learnSaid),
-    skip: (skill: string) => answer(skill, 'not_for_me', text.skipSaid),
+    skip: (skill: string) => answer(skill, 'not_for_me', words.skipSaid),
     undo: (skill: string) => answer(skill, undefined, text.undoSaid),
     have,
   };
+}
+
+/**
+ * #1023: the skills the posting names that the profile didn't have when the pane opened, in the
+ * posting's order: one just added stays, as Added, so the questions keep their count and place.
+ */
+function namedNotHeld(
+  inOrder: readonly string[] | undefined,
+  { have, notInProfile, learning, notForMe }: NonNullable<FitLines['skills']>,
+  addedHere: ReadonlySet<string>,
+): string[] {
+  const names = new Set([
+    ...notInProfile,
+    ...learning,
+    ...notForMe,
+    ...have.filter((skill) => addedHere.has(skill)),
+  ]);
+  return [...new Set([...(inOrder ?? []), ...names])].filter((skill) => names.has(skill));
 }
 
 type SkillGaps = ReturnType<typeof useSkillGaps>;
@@ -161,10 +199,10 @@ export function RaiseScore({ gaps }: { gaps: SkillGaps }) {
     <section aria-labelledby={title} className="grid gap-3">
       <div className="grid gap-1">
         <h4 id={title} className="m-0 text-sm font-[700]">
-          {text.raise}
+          {gaps.before ? text.before.title : text.raise}
         </h4>
         <p className="m-0 text-sm text-muted-foreground">
-          {shown.length > 0 ? text.gapsLine : text.gapsLineProven}
+          {gaps.before ? text.before.line : shown.length > 0 ? text.gapsLine : text.gapsLineProven}
         </p>
       </div>
       {shown.length > 0 && <SkillQuestions gaps={gaps} />}
@@ -190,6 +228,7 @@ export function RaiseScore({ gaps }: { gaps: SkillGaps }) {
  */
 function SkillQuestions({ gaps }: { gaps: SkillGaps }) {
   const { shown, open, saving, last } = gaps;
+  const words = gaps.before ? text.before : text;
   const [all, setAll] = useState(false);
   const ids = { question: useId(), line: useId() };
   const box = useRef<HTMLDivElement>(null);
@@ -268,7 +307,10 @@ function SkillQuestions({ gaps }: { gaps: SkillGaps }) {
   return (
     <div ref={box} className="grid gap-3">
       {all ? (
-        <ul aria-label={text.missingUnproven} className="m-0 grid list-none gap-2 p-0">
+        <ul
+          aria-label={gaps.before ? text.before.title : text.missingUnproven}
+          className="m-0 grid list-none gap-2 p-0"
+        >
           {shown.map((each) => (
             <li
               key={each}
@@ -309,7 +351,7 @@ function SkillQuestions({ gaps }: { gaps: SkillGaps }) {
             tabIndex={-1}
             className="m-0 font-[650] text-ink outline-none [overflow-wrap:anywhere]"
           >
-            {skill !== undefined ? fill(text.question, { skill }) : text.questionsDone}
+            {skill !== undefined ? fill(words.question, { skill }) : words.questionsDone}
           </p>
           {skill !== undefined && (
             <div className="flex flex-wrap gap-2">{answers(skill, () => 'question')}</div>

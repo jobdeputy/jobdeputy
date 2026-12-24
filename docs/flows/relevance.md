@@ -161,13 +161,15 @@ One delivery scores a crawl at a time. The one that starts the run holds it for 
 
 ## Why a job fits, in lines (#1023)
 
-When one job opens, `GET /me/jobs/{jobId}` also answers `fitLines` (`packages/shared/src/fit-lines.ts`): what the posting says next to what the person saved. Rules only: no AI, nothing stored, and the score is neither read nor changed. No screen shows them yet.
+When one job opens, `GET /me/jobs/{jobId}` also answers `fitLines` (`packages/shared/src/fit-lines.ts`): what the posting says next to what the person saved. Rules only: no AI, nothing stored, and the score is neither read nor changed. The job's pane shows them in its fit box.
 
 - **Skills:** the skills the posting names, sorted into in the profile, not in the profile yet, learning, and not for me. The names come from the catalog's facts of a found job, else from the job's own text (`readItFacts`, in code). They are compared as the match score compares them (`holdsSkill`, `skillKey`). The list can't tell a must-have from a nice-to-have, so it is "skills it names". A count comes with 3 names or more (`MIN_WORD_LIST_SKILLS`).
 - **Level:** the catalog's level of a found job, next to the levels the person asked for: those of the role it fits best, else of every role its title matched, else the search's. It is what they want, not what they are.
 - **A line needs both sides.** No skill in the profile, no level on the job, or a role that takes any level: that line is left out. A brought job gets no level, since its match may be wrong.
 - The person's side is read at the same time as the catalog's. If any of those reads fails, the job is shown without its lines.
 - Only the web app's own token gets them: never a list, the extension, or an assistant.
+- **On screen** (`apps/web/src/components/jobs/fit-lines.tsx`): the count and the level in one line under the score, and the skills by name under *Why?*. A job with no score shows them without a number. The skills show only until a résumé is scored for the job, and not while the résumés are being read: after that the box says only what that résumé lacks, since the two lists can disagree. The level always shows.
+- **The skill question, before tailoring:** until a tailored résumé has a score for the job, the pane asks about the skills not in the profile yet, one at a time. The answers go where they go after tailoring (`POST /me/profile/skills`, `PUT /me/skill-answers`), with no AI. The job is then read again, so its lines follow. Once a résumé is scored, the pane asks about the skills that résumé lacks instead.
 
 ## What a job's state can be
 
