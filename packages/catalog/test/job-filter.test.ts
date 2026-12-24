@@ -18,6 +18,9 @@ import {
 } from '../src/job-filter.js';
 import { fill, growth, LINEAR } from './scaling.js';
 
+// Built once, outside a test's own time, as the classifier's tests do: seconds on a slow runner.
+const classify = createClassifier({ packs: FIELD_PACKS, isPlace: isCountryPlace });
+
 /** Synthetic profiles and jobs only (never real people or postings). */
 const role = (over: Partial<FilterRole> = {}): FilterRole => ({
   roleId: 'R1',
@@ -1624,9 +1627,13 @@ describe('a role’s other names (#794)', () => {
   });
 
   it('names only jobs of the role’s own family, whose files the daily picks read', () => {
-    const classify = createClassifier({ packs: FIELD_PACKS, isPlace: isCountryPlace });
+    // Each title is read once: many are in several rows.
+    const read = new Map<string, string>();
     const at = (title: string) => {
+      const known = read.get(title);
+      if (known !== undefined) return known;
       const { field, family } = classify({ title });
+      read.set(title, `${field} ${family}`);
       return `${field} ${family}`;
     };
     for (const [title, others] of OTHER_NAMES) {
