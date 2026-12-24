@@ -532,6 +532,16 @@ describe('the Web workflow keeps the packages in the cache', () => {
     return start === -1 ? '' : job.slice(start, job.indexOf('\n      - ', start + 1));
   };
 
+  // #1097: a change to the script alone ran no browser test, on its PR or on main.
+  it('runs the browser tests when this script changes, on a PR and on main', () => {
+    expect(web.slice(0, web.indexOf('\npermissions:'))).toContain(
+      '\n      - scripts/playwright-deps.sh\n',
+    );
+    const pattern = /^ +pattern='(.+)'$/m.exec(web)?.[1] ?? '';
+    expect('scripts/playwright-deps.sh').toMatch(new RegExp(pattern));
+    expect('scripts/other.sh').not.toMatch(new RegExp(pattern));
+  });
+
   it('in each of the three jobs that install them: the newest set is brought back first', () => {
     expect(installing.map((job) => job.split(':')[0])).toEqual([
       'last-failed',
