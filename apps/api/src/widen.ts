@@ -710,7 +710,10 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     )
     // Only beside a tier that went, as "IN" and "or" may be Indiana and Oregon: "L1 and 2nd line".
     .replace(/\n +(?:(?:and|or|&|,|\/) +)?(?=\n)/gi, '');
-  const isGrade = marked
+  const isGrade = typed
+    // "Software engineer L2 - customer support", "software engineer (L2) customer support".
+    .replace(/[)\]]| [-–|] (?![$£€₹\d])/g, ',')
+    .replace(TIER, ' \n ')
     .split(',')
     .some(
       (part) =>
