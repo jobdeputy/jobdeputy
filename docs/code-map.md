@@ -362,8 +362,11 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `shared/src/letter-checks.ts` | #51 PR D, moved here by #273 (re-exported by `llm/src/letter-checks.ts`): #160: `claimIssues`, the claim checks shared by letters and drafted answers (placeholders, numbers, links, unproven keywords, unknown names, puffery); #51 PR D: the honesty checks on a cover letter (numbers, links, unproven keywords, unknown names, placeholders, the company named, 200–400 words) and `plainLetter` (drops a greeting or sign-off the model added); deterministic, so our letters and an assistant's (`save_letter_draft`, the API) are checked by the same code |
 | `test-fixtures/src/index.ts` | synthetic PDF, DOCX, zip bomb, EICAR |
 | `llm/src/task.ts` | `defineTask`, `runTask`: 3 turns, token caps, timeout, strict zod output, `partial`, usage (the only Strands caller, 0009) |
-| `llm/src/models.ts` | `resolveModel`: the platform model on Bedrock in the cell Region, or the user's OpenAI or Anthropic key; no client retries |
-| `llm/src/metrics.ts` | `recordTaskMetrics`: one Embedded Metric Format line per task call (no user IDs) |
+| `llm/src/chat.ts` | #857 (0036): `runChat`, one message of the in-app chat on the person's own key, as a stream of events (`ChatRunEvent`). `CHAT_LIMITS`: 3 model calls (the last may call no tool), 4 read-only tool calls, 2,000 output tokens a call, 40,000 tokens in all, 8,000 characters of each tool result (less when the budget is nearly used), 55 seconds. Checks each tool's input, puts each result in a data block, and gives a provider's failure as a reason (`ChatFailure`, `no-tool-use` among them), never its message. Its own loop, not Strands' `Agent` (the file says why) |
+| `llm/src/chat-prompt.ts` | #857: `chatSystemPrompt`, the data rules and the last call's note, versioned as `chat@v1` (`chatFingerprint` in `eval/versions.json`) |
+| `llm/src/until-aborted.ts` | `untilAborted`: a model's stream, ended as soon as the signal aborts (#550) |
+| `llm/src/models.ts` | `resolveModel`: the platform model on Bedrock in the cell Region, or the user's OpenAI or Anthropic key; no client retries; #857: a call that may use no tool, and a signal that ends the request |
+| `llm/src/metrics.ts` | `recordTaskMetrics`: one Embedded Metric Format line per task call or chat message (no user IDs) |
 | `llm/src/key-check.ts`, `llm/src/logging.ts` | one small call checks a user's key (and the dev-only `stub`); Strands logs with keys masked |
 | `llm/src/prompt.ts`, `llm/src/grounding.ts` | data blocks and the rules against prompt injection; keep only the IDs we sent (0010) |
 | `llm/src/stub-model.ts` | `@jobdeputy/llm/testing`: scripted model for unit and integration tests |

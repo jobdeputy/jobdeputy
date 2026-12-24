@@ -1,5 +1,5 @@
 import { LLM_METRICS_NAMESPACE } from '@jobdeputy/shared';
-import type { TaskResult } from './task.js';
+import type { ResultBase } from './task.js';
 
 // T08b3 (decision 0009): how LLM tasks behave, as CloudWatch metrics and one log line per
 // task call, never with a user ID (0004: aggregated, non-personal). The line uses CloudWatch's
@@ -22,11 +22,18 @@ export interface TaskMetricExtras {
   scoreSpread?: number;
 }
 
+/** What is measured of a finished task call (`TaskResult`) or chat message (`ChatResult`). */
+export type Measured = ResultBase & {
+  status: 'ok' | 'partial' | 'failed';
+  reason?: string;
+  usage: { toolCalls?: number };
+};
+
 const FULL_DIMENSIONS = ['task', 'modelId', 'promptVersion', 'keySource'];
 
 /** One Embedded Metric Format line for a finished task call. */
 export function taskMetricsLine(
-  result: TaskResult<unknown>,
+  result: Measured,
   extras: TaskMetricExtras = {},
   detail: MetricsDetail = 'task',
   at: Date = new Date(),
@@ -62,9 +69,11 @@ export function taskMetricsLine(
     provider: result.provider,
     modelId: result.modelId,
     status: result.status,
-    ...(result.status === 'partial' ? { reason: result.reason } : {}),
+    ...(result.status !== 'ok' ? { reason: result.reason } : {}),
     // A property of the log line, not a metric: field names and codes only (#550).
     ...(result.rejectedFields ? { rejectedFields: result.rejectedFields } : {}),
+    // Also a property only: a metric of its own would be paid for every month.
+    ...(result.usage.toolCalls !== undefined ? { toolCalls: result.usage.toolCalls } : {}),
     ...Object.fromEntries(Object.entries(values).map(([name, [value]]) => [name, value])),
   };
 }
@@ -74,7 +83,7 @@ export function taskMetricsLine(
  * `LLM_METRICS_DETAIL` (set by the stack per stage) chooses the detail.
  */
 export function recordTaskMetrics(
-  result: TaskResult<unknown>,
+  result: Measured,
   extras: TaskMetricExtras = {},
   write: (line: string) => void = (line) => console.log(line),
 ): void {
