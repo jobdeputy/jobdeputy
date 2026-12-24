@@ -514,6 +514,22 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^site reliability$/, ['site reliability engineer']],
   [/^embedded(?: systems?(?: (?:engineers?|developers?))?)?$/, ['embedded engineer']],
   [/^firmware$/, ['firmware engineer']],
+  // #1113: few titles name the language beside the phone. Android's are skills the jobs are read for.
+  [
+    /^(?=.*\b(?:ios|objective c)\b)(?=.*\b(?:swift|objective c)\b)(?:(?:ios|swift|objective c|mobile|app|developers?|engineers?)(?: |$)){1,6}$/,
+    ['ios developer'],
+  ],
+  // #1114
+  [/^cc(?:na|np|ie)$/, ['network engineer']],
+  [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
+  [
+    /^(?:autonomous (?:vehicles?|cars?|driving)|self driving(?: (?:cars?|vehicles?))?)$/,
+    ['autonomous driving', 'autonomous vehicle', 'self driving'],
+  ],
+  [
+    /^(?:autonomous (?:vehicles?|cars?|driving)|self driving(?: (?:cars?|vehicles?))?) engineers?$/,
+    ['autonomous driving engineer', 'autonomous vehicle engineer', 'self driving engineer'],
+  ],
   [/^cloud computing$/, ['cloud engineer']],
   // #1048
   [/^(?:qa automation|automation qa|automated testing)$/, ['qa automation engineer']],

@@ -1544,6 +1544,58 @@ describe('the catalog search (#608)', () => {
       expect(await found(query), query).toEqual([]);
   });
 
+  it('reads iOS with its languages as iOS jobs (#1113)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior iOS Engineer' }),
+          line('2', { title: 'Mobile Developer (iOS)' }),
+          line('3', { title: 'Android Developer' }),
+          line('4', { title: 'Software Engineer' }),
+          line('5', { title: 'SWIFT Payments Analyst' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of [
+      'iOS developer Swift',
+      'swift ios engineer',
+      'iOS Swift jobs',
+      'iOS developer Objective-C',
+      'objective c developer',
+    ])
+      expect((await found(query)).sort(), query).toEqual(['1', '2']);
+    expect(await found('senior iOS developer Swift')).toEqual(['1']);
+    expect(await found('swift payments')).toEqual(['5']);
+    expect(await found('iOS Swift designer')).toEqual([]);
+  });
+
+  it('reads a certificate or a field by the name its jobs have (#1114)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Senior Network Engineer' }),
+          line('2', { title: 'Java Engineer, Security' }),
+          line('3', { title: 'Perception Engineer, Autonomous Driving' }),
+          line('4', { title: 'Engineer, Autonomous Systems' }),
+          line('5', { title: 'JavaScript Developer' }),
+          line('6', { title: 'Product Manager, Autonomous Driving' }),
+          line('7', { title: 'Software Engineer, Autonomous Vehicles' }),
+          line('8', { title: 'Self-Driving Engineer' }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['CCNA', 'ccnp jobs']) expect(await found(query), query).toEqual(['1']);
+    for (const query of ['java microservices', 'Java microservices developer'])
+      expect(await found(query), query).toEqual(['2']);
+    // Not every autonomous system is a car.
+    for (const query of ['autonomous vehicles', 'self-driving cars', 'autonomous driving'])
+      expect((await found(query)).sort(), query).toEqual(['3', '6', '7', '8']);
+    for (const query of ['autonomous vehicles engineer', 'self-driving car engineers'])
+      expect((await found(query)).sort(), query).toEqual(['3', '7', '8']);
+  });
+
   it('reads a field typed alone as the jobs in it too (#972)', async () => {
     const { search } = searcher(
       published({
