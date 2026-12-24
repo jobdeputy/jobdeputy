@@ -188,12 +188,20 @@ describe('the MCP server (#122, deployed)', () => {
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     if (stackName() === 'jobdeputy-dev-iad') {
       expect(first.body).toMatchObject({ jobs: expect.any(Array) });
-      // #1025: how many her saved search finds, counted on the published files.
-      expect(first.body.counts).toMatchObject({
-        matching: { total: expect.any(Number) },
-        addable: { total: expect.any(Number) },
-        countries: ['US'],
-      });
+      // #1025: how many her saved search finds, counted on the published files. The counts are
+      // left out while the catalog gives nothing out (cost-paused, say), so they are asked for
+      // only when it plainly answered: a job listed means it counted too.
+      if (first.body.jobs.length > 0) expect(first.body.counts).toBeDefined();
+      if (first.body.counts !== undefined) {
+        expect(first.body.counts).toMatchObject({
+          matching: { total: expect.any(Number) },
+          addable: { total: expect.any(Number) },
+          countries: ['US'],
+        });
+        expect(first.body.counts.matching.total).toBeGreaterThanOrEqual(
+          first.body.counts.addable.total,
+        );
+      }
       for (const job of first.body.jobs) {
         expect(job).toMatchObject({
           title: expect.any(String),
