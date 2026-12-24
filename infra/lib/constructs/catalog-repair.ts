@@ -186,7 +186,6 @@ export class CatalogRepair extends Construct {
       // empty to not, so each week's failure is told.
       retentionPeriod: Duration.days(6),
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
     });
     fn.configureAsyncInvoke({
       retryAttempts: 0,

@@ -43,7 +43,6 @@ export function addQueueWorker(scope: Construct, props: QueueWorkerProps): Queue
     queueName: `${props.queueName}-dlq`,
     retentionPeriod: Duration.days(14),
     encryption: QueueEncryption.SQS_MANAGED,
-    enforceSSL: true,
   });
   const queue = new Queue(scope, 'Queue', {
     queueName: props.queueName,
@@ -51,7 +50,6 @@ export function addQueueWorker(scope: Construct, props: QueueWorkerProps): Queue
     retentionPeriod: Duration.days(4),
     ...(props.deliveryDelay ? { deliveryDelay: props.deliveryDelay } : {}),
     encryption: QueueEncryption.SQS_MANAGED,
-    enforceSSL: true,
     deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: props.maxReceives },
   });
 

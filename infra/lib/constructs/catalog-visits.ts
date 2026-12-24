@@ -101,7 +101,6 @@ export class CatalogVisits extends Construct {
       fifo: true,
       retentionPeriod: Duration.days(14),
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
     });
     this.queue = new Queue(this, 'Queue', {
       queueName: `${name}.fifo`,
@@ -118,14 +117,12 @@ export class CatalogVisits extends Construct {
       // message can be delivered again.
       visibilityTimeout: VISIT_HIDDEN,
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
       deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: VISIT_DELIVERIES },
     });
     this.pipeDeadLetterQueue = new Queue(this, 'PipeDeadLetterQueue', {
       queueName: `${name}-pipe-dlq`,
       retentionPeriod: Duration.days(14),
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
     });
     // Dead letters here. Waiting messages have their own alarm below, on the oldest message's
     // age (a message expires at 47 hours without reaching a dead-letter queue); the health

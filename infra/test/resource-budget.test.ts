@@ -13,8 +13,6 @@ const RESOURCE_BUDGET = 450;
 interface Resource {
   Type: string;
   Properties: Record<string, unknown>;
-  DeletionPolicy?: string;
-  UpdateReplacePolicy?: string;
 }
 
 /** Every stack of an app, by name, as synthesized. */
@@ -111,13 +109,11 @@ describe('API Gateway may call each Lambda behind an API through one permission 
   });
 });
 
-describe('each queue policy is kept when it leaves the template (#1009, step 1 of 2)', () => {
-  // Deleting an AWS::SQS::QueuePolicy clears its queue's policy, and CloudFormation deletes the old
-  // policies after it has written the shared one that replaces them. Kept, they go without a request.
-  const withQueues = stacks.filter(([, r]) => ofType(r, 'AWS::SQS::QueuePolicy').length > 0);
+describe('one policy refuses plain HTTP on every queue (#1009)', () => {
+  const withQueues = stacks.filter(([, r]) => ofType(r, 'AWS::SQS::Queue').length > 0);
 
   it('covers the dev, prod, PR, and personal cells', () => {
-    expect(withQueues.map(([name]) => name).sort()).toEqual(
+    expect(withQueues.map(([name]) => name)).toEqual(
       expect.arrayContaining([
         'jobdeputy-dev-iad',
         'jobdeputy-dev-nava-iad',
@@ -127,12 +123,51 @@ describe('each queue policy is kept when it leaves the template (#1009, step 1 o
     );
   });
 
-  it.each(withQueues)('%s keeps every queue policy', (_name, resources) => {
-    const policies = ofType(resources, 'AWS::SQS::QueuePolicy');
-    expect(policies.length).toBeGreaterThan(0);
-    for (const policy of policies) {
-      expect(policy.DeletionPolicy).toBe('Retain');
-      expect(policy.UpdateReplacePolicy).toBe('Retain');
-    }
-  });
+  it.each(withQueues)(
+    '%s: each queue is in exactly one policy, which refuses plain HTTP',
+    (_name, resources) => {
+      const queueIds = Object.entries(resources)
+        .filter(([, r]) => r.Type === 'AWS::SQS::Queue')
+        .map(([id]) => id);
+      const policies = ofType(resources, 'AWS::SQS::QueuePolicy').map(
+        (p) =>
+          p.Properties as {
+            Queues: { Ref: string }[];
+            PolicyDocument: { Statement: Record<string, unknown>[] };
+          },
+      );
+      for (const id of queueIds) {
+        const holding = policies.filter((p) => p.Queues.some((q) => q.Ref === id));
+        // A queue holds one policy: a second would overwrite the first, whichever CloudFormation
+        // wrote last.
+        expect(holding, id).toHaveLength(1);
+        const refusal = holding[0]?.PolicyDocument.Statement.find(
+          (st) =>
+            st.Effect === 'Deny' &&
+            JSON.stringify(st.Principal) === JSON.stringify({ AWS: '*' }) &&
+            st.Action === 'sqs:*' &&
+            JSON.stringify(st.Condition) ===
+              JSON.stringify({ Bool: { 'aws:SecureTransport': 'false' } }),
+        );
+        // Its own ARN, or, in the shared policy, every queue of the stack's account and Region.
+        const own = { 'Fn::GetAtt': [id, 'Arn'] };
+        const written = JSON.stringify(refusal?.Resource);
+        const everyQueue =
+          /^\{"Fn::Join":\["",\["arn:",\{"Ref":"AWS::Partition"\},":sqs:[a-z0-9-]+:",\{"Ref":"AWS::AccountId"\},":\*"\]\]\}$/;
+        expect(
+          written === JSON.stringify(own) || everyQueue.test(written),
+          `${id}: ${written}`,
+        ).toBe(true);
+      }
+      // SQS refuses a statement with more than one resource ("Each statement in the policy should
+      // have exactly one resource"): found when this was first tried on a real stack (#1009).
+      for (const policy of policies) {
+        for (const statement of policy.PolicyDocument.Statement) {
+          expect(Array.isArray(statement.Resource), JSON.stringify(statement)).toBe(false);
+        }
+      }
+      // The point of #1009: a few policies, not one a queue.
+      expect(policies.length).toBeLessThanOrEqual(5);
+    },
+  );
 });

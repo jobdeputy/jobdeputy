@@ -32,7 +32,6 @@ import {
 import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
-  CfnDeletionPolicy,
   CfnOutput,
   Duration,
   Fn,
@@ -74,14 +73,21 @@ import {
 } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import {
+  AnyPrincipal,
+  Effect,
+  type IRole,
+  Policy,
+  PolicyDocument,
+  PolicyStatement,
+} from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, MetricFilter, QueryDefinition, QueryString } from 'aws-cdk-lib/aws-logs';
 
 import { ARecord, HostedZone, RecordTarget, TxtRecord } from 'aws-cdk-lib/aws-route53';
 import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
-import { CfnQueuePolicy } from 'aws-cdk-lib/aws-sqs';
+import { CfnQueuePolicy, Queue } from 'aws-cdk-lib/aws-sqs';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { CELLS, type CellId } from '../config/cells.js';
@@ -285,19 +291,6 @@ export class CellStack extends Stack {
     super(scope, id, props);
 
     Tags.of(this).add('project', 'jobdeputy');
-    // #1009, step 1 of 2: each queue's own policy (it refuses plain HTTP) is kept when it leaves the
-    // template. A queue holds one policy, and deleting an `AWS::SQS::QueuePolicy` clears it, after
-    // CloudFormation has already written the shared policy that step 2 puts in their place. Kept,
-    // they go without a request, and the queue keeps the shared one. A queue that is deleted takes
-    // its policy with it, so nothing is left behind.
-    Aspects.of(this).add({
-      visit(node) {
-        if (node instanceof CfnQueuePolicy) {
-          node.cfnOptions.deletionPolicy = CfnDeletionPolicy.RETAIN;
-          node.cfnOptions.updateReplacePolicy = CfnDeletionPolicy.RETAIN;
-        }
-      },
-    });
     Tags.of(this).add('stage', props.stage);
     Tags.of(this).add('cell', props.cell);
     if (props.owner) Tags.of(this).add('owner', props.owner);
@@ -2588,6 +2581,38 @@ export class CellStack extends Stack {
       new CfnOutput(this, 'PingQueueUrl', { value: ping.pipeline.queue.queueUrl });
       new CfnOutput(this, 'PingDeadLetterQueueUrl', {
         value: ping.pipeline.deadLetterQueue.queueUrl,
+      });
+    }
+    // #1009: plain HTTP is refused on every queue of this stack. A queue holds one policy, so a
+    // queue with a policy of its own (EventBridge may send to it) gets the refusal in that policy;
+    // the others share one policy, in place of one each (`enforceSSL`), which used 24 of the
+    // stack's resources in dev. Found here, last, so a queue added anywhere is covered; an infra
+    // test checks that each is, in exactly one policy.
+    const refusePlainHttp = (resources: string[]) =>
+      new PolicyStatement({
+        effect: Effect.DENY,
+        principals: [new AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources,
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      });
+    const queues = this.node
+      .findAll()
+      .filter((c): c is Queue => c instanceof Queue && Stack.of(c) === this);
+    const shared: Queue[] = [];
+    for (const queue of queues) {
+      // CDK keeps a queue's own policy as its child `Policy`.
+      if (queue.node.tryFindChild('Policy')) {
+        queue.addToResourcePolicy(refusePlainHttp([queue.queueArn]));
+      } else shared.push(queue);
+    }
+    if (shared.length > 0) {
+      new CfnQueuePolicy(this, 'QueuesRefusePlainHttp', {
+        queues: shared.map((q) => q.queueUrl),
+        policyDocument: new PolicyDocument({
+          // SQS takes one resource a statement, so not a list of the queues: every queue here.
+          statements: [refusePlainHttp([this.formatArn({ service: 'sqs', resource: '*' })])],
+        }),
       });
     }
   }

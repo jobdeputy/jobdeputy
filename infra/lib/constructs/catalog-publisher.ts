@@ -67,7 +67,6 @@ export class CatalogPublisher extends Construct {
       queueName: `${name}-failures`,
       retentionPeriod: Duration.days(14),
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
     });
     // Any message here is a batch that was not published.
     props.health?.watch(name, this.failureQueue, this.failureQueue);
