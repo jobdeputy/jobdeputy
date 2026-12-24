@@ -302,6 +302,8 @@ describe('how students say it in the UK and India (#994)', () => {
     ['0-1 years experience', 'jobs entry level'],
     ['data analyst 0 to 1 year exp', 'data analyst entry level'],
     ['data analyst 0-2 years', 'data analyst'],
+    ['placement year in industry', 'internship'],
+    ['software engineer placement year', 'software engineer internship'],
   ])('%s is %s', (typed, asked) => expect(widened(typed)).toBe(asked));
 
   it.each([
@@ -311,13 +313,31 @@ describe('how students say it in the UK and India (#994)', () => {
     ['btech 2026 batch', 'jobs entry level'],
     ['btech jobs in Bangalore', 'jobs in Bangalore entry level'],
     ['btech in Pune', 'jobs in Pune entry level'],
+    ['btech/mtech jobs', 'jobs entry level'],
+    ['btech or mca jobs', 'jobs entry level'],
+    ['btech jobs remote', 'jobs remote entry level'],
+    ['data analyst bca or mca', 'data analyst'],
+    ['btech jobs senior data engineer', 'jobs senior data engineer'],
+    ['btech jobs 5 years experience', 'jobs'],
     ['mca java developer', 'java developer'],
     ['software engineer btech', 'software engineer'],
   ])('%s in India is %s', (typed, asked) => expect(widened(typed, ['IN'])).toBe(asked));
 
-  it.each(['mca sales', 'btech jobs', 'batch engineer', 'sandwich maker', 'industrial engineer'])(
-    '%s is searched as typed elsewhere',
-    (typed) => expect(widened(typed, ['US'])).toBeUndefined(),
+  it.each([
+    'mca sales',
+    'btech jobs',
+    'batch engineer',
+    'sandwich maker',
+    'industrial engineer',
+    'industrial placement consultant',
+    'sandwich placement coordinator',
+  ])('%s is searched as typed elsewhere', (typed) =>
+    expect(widened(typed, ['US'])).toBeUndefined(),
+  );
+
+  it.each(['data analyst 2 year in industry', 'data analyst 1 year in the industry'])(
+    '%s asks for no internship',
+    (typed) => expect(widened(typed) ?? typed).not.toMatch(/intern/),
   );
 });
 

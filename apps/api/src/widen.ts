@@ -148,16 +148,19 @@ const INTERNSHIP =
 const SPONSORS_UK = new RegExp(`\\b(sponsor(?:s|ing)?)(?: for)?(?: an?)? ${UK_VISA.source}`, 'gi');
 /** #936: a student's year in work, not a "placement officer" or an "ad placement". */
 const PLACEMENT =
-  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:industrial )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
+  /(?<!\b(?:ads?|product|job|student|recruitment|media|private|permanent|executive|staff|temp|temporary|career|nurse|care) )\b(?:(?:industrial|sandwich) )?placements?(?: (?:years?|students?))?\b(?! (?:officers?|consultants?|coordinators?|managers?|advis[eo]rs?|specialists?|executives?|teams?|services?|administrators?|assistants?|recruiters?|recruitment|agenc(?:y|ies)|leads?|support|directors?|counsell?ors?|fees?|tests?)\b)/gi;
 /** #994: the UK's other names for that year. */
 const YEAR_IN_WORK =
-  /\b(?:(?:sandwich|industrial|placement) )?year in (?:an? )?industry\b(?: placements?\b)?|\b(?:sandwich|industrial) (?:years?|placements?|courses?)(?: (?:years?|placements?|students?))?\b(?! (?:officers?|coordinators?|managers?|advis[eo]rs?|administrators?|tutors?|leads?)\b)/gi;
+  /(?<!\b(?:\d{1,2}\+?|one|two|three|a|first|last|per)[ -])\b(?:(?:sandwich|industrial|placement) )?year in (?:an? )?industry\b(?: placements?\b)?|\b(?:sandwich|industrial) year\b(?: (?:placements?|students?)\b)?/gi;
 /** #994: how India's new graduates say it: "2026 batch", "off campus drive", "0-1 years". */
 const NEW_IN_INDIA =
   /,? ?\b(?:(?:20[2-4]\d )?(?:batch|pass(?:ed)?[ -]?outs?) (?:of )?20[2-4]\d|20[2-4]\d (?:batch|pass(?:ed)?[ -]?outs?)|(?:off|on|pool)[ -]campus(?: (?:drives?|hiring|recruitment|placements?|interviews?))?|0 ?(?:-|–|to) ?1 ?(?:years?|yrs?)(?: of)?(?: (?:work )?(?:experience|exp))?)\b/gi;
 /** A degree, which no title says. */
-const DEGREE_IN_INDIA =
-  /,? ?\b(?:(?:for|with) )?(?:b\.? ?tech|m\.? ?tech|b\.e|bca|mca|b\.?sc|m\.?sc)\b\.?(?: (?:degree|graduates?|students?|candidates?))?(?! [\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\b)/gi;
+const DEGREE = '(?:b\\.? ?tech|m\\.? ?tech|b\\.e|bca|mca|b\\.?sc|m\\.?sc)\\b\\.?';
+const DEGREE_IN_INDIA = new RegExp(
+  `,? ?\\b(?:(?:for|with) )?${DEGREE}(?:(?: ?[/,&] ?| or | and )${DEGREE}){0,4}(?: (?:degree|graduates?|students?|candidates?)\\b)?(?! [\\w-]+ (?:teacher|tutor|professor|lecturer|faculty)\\b)`,
+  'gi',
+);
 /** #942: a field of study, or what is done all day, for the job itself. */
 const STUDY = '(?:computer science|comp sci|cs)';
 const CODING = '(?:computer )?(?:coding|programming)';
@@ -388,10 +391,16 @@ export function widened(query: string, home: readonly string[] = []): string | u
   take(PERMANENT_OR);
   if (home[0] === 'GB') line = line.replace(/\bftc\b/gi, 'fixed term');
   const isNewInIndia = take(NEW_IN_INDIA);
-  // The degree alone, or with "jobs" and a place: who has just taken it.
-  const isNewByDegree =
-    home[0] === 'IN' && take(DEGREE_IN_INDIA) && /^\s*(?:jobs?|in|near|$)(?:\s|$)/i.test(line);
-  if (isNewByDegree) line = line.replace(/^\s*(?=(?:in|near)\s)/i, 'jobs ');
+  // The degree with no work beside it, only "jobs", a place or a filter: who has just taken it.
+  let isNewByDegree = false;
+  if (home[0] === 'IN' && take(DEGREE_IN_INDIA)) {
+    const rest = `jobs ${line.trim().replace(/^(?:jobs?|roles?)\b/i, '')}`
+      .trim()
+      .replace(/ +/g, ' ');
+    const { query, level } = readWish(rest, home).call;
+    isNewByDegree = !level && !/\d/.test(rest) && (!query || rest === 'jobs');
+    if (isNewByDegree) line = rest;
+  }
   line = line.replace(YEAR_IN_WORK, 'internship');
   // Before "temporary" goes: a "temporary placement" is no internship.
   line = line.replace(PLACEMENT, 'internship');
