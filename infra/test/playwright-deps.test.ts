@@ -462,9 +462,9 @@ describe('the browsers’ system libraries (scripts/playwright-deps.sh)', () => 
       expect(out.match(/Switching the Ubuntu mirror to \S+/g)).toEqual([azure, main, azure]);
     });
 
-    it('names a saved set after its run too, so a later run can replace it', () => {
-      run({ JD_DEBS_DIR: debs, GITHUB_RUN_ID: '42' });
-      expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}-42\n$/);
+    it('names a saved set after its run and attempt too, so a later one can replace it', () => {
+      run({ JD_DEBS_DIR: debs, GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '2' });
+      expect(key()).toMatch(/^JD_DEBS_KEY=[0-9a-f]{32}-42-2\n$/);
     });
 
     it('does not call a set complete when the run was cancelled part way', () => {

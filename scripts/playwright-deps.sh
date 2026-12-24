@@ -165,11 +165,11 @@ keep_debs() {
   elif [ "$dropped" -gt 0 ]; then
     rm -f "$debs/complete"
   fi
-  # With the run's id, as a saved entry cannot be written again: a set a failed run saved last
+  # With the run's id and attempt, as a saved entry cannot be written again: a set a failed run saved last
   # would stay the newest. The parts of one run still save one entry.
   now=$(kept_set)
   echo "Kept $(find "$debs" -name '*.deb' | wc -l | tr -d ' ') packages for the next run."
-  if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now${GITHUB_RUN_ID:+-$GITHUB_RUN_ID}" >>"$GITHUB_ENV"; fi
+  if [ "$now" != "$restored" ] && [ -n "${GITHUB_ENV:-}" ]; then echo "JD_DEBS_KEY=$now${GITHUB_RUN_ID:+-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}}" >>"$GITHUB_ENV"; fi
 }
 trap keep_debs EXIT
 
