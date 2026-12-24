@@ -14,6 +14,7 @@ import {
   type McpDeps,
   refusedToolCall,
   route,
+  verifyToken,
 } from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
@@ -355,6 +356,33 @@ describe('isTokenFault (#122)', () => {
     expect(isTokenFault(new errors.JwtParseError('bad'))).toBe(true);
     expect(isTokenFault(new errors.FetchError('https://x', 'down'))).toBe(false);
     expect(isTokenFault(new Error('anything'))).toBe(false);
+  });
+});
+
+describe('verifyToken (#1100: a token from another issuer is a bad token, not our fault)', () => {
+  const ours = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_abcdefghi';
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const token = (iss: string) =>
+    `${b64({ alg: 'RS256', kid: 'k' })}.${b64({ iss, token_use: 'access', client_id: 'mcp', exp: 9999999999 })}.c2ln`;
+
+  it('answers undefined, never throws, through the real verifier', async () => {
+    const { CognitoJwtVerifier } = await import('aws-jwt-verify');
+    const verifier = CognitoJwtVerifier.create({
+      userPoolId: 'us-east-1_abcdefghi',
+      tokenUse: 'access',
+      clientId: ['mcp', 'other'],
+    });
+    await expect(
+      verifyToken(verifier, ours, token('https://issuer.example.com')),
+    ).resolves.toBeUndefined();
+    await expect(verifyToken(verifier, ours, 'not.a.jwt')).resolves.toBeUndefined();
+  });
+
+  it('still checks a token of ours, and still throws a fault of ours', async () => {
+    const verify = vi.fn(async () => ({ sub: 'u1' }));
+    await expect(verifyToken({ verify }, ours, token(ours))).resolves.toEqual({ sub: 'u1' });
+    const down = { verify: async () => Promise.reject(new Error('jwks down')) };
+    await expect(verifyToken(down, ours, token(ours))).rejects.toThrow('jwks down');
   });
 });
 

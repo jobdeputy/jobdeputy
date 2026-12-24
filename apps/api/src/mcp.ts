@@ -109,6 +109,7 @@ import {
   JwtWithoutValidKidError,
   KidNotFoundInJwksError,
 } from 'aws-jwt-verify/error';
+import { decomposeUnverifiedJwt } from 'aws-jwt-verify/jwt';
 import type { APIGatewayProxyEventV2, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { z } from 'zod';
@@ -2330,6 +2331,27 @@ export function isTokenFault(error: unknown): boolean {
   return TOKEN_FAULTS.some((fault) => error instanceof fault);
 }
 
+/**
+ * The token's claims, or undefined for a bad token; throws only for a fault of ours (the keys
+ * can't be fetched). #1100: a token another issuer signed is the token's fault too. The verifier
+ * calls it a setup error (`issuer not configured`), which once answered 503 and tripped prod's
+ * 5xx alarm, so its `iss` is compared with ours first.
+ */
+export async function verifyToken(
+  verifier: { verify(token: string): Promise<unknown> },
+  issuer: string,
+  token: string,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    if (decomposeUnverifiedJwt(token).payload.iss !== issuer) return undefined;
+    return (await verifier.verify(token)) as Record<string, unknown>;
+  } catch (error) {
+    // The token's own fault: a bad token. Anything else (the keys can't be fetched): rethrown.
+    if (isTokenFault(error)) return undefined;
+    throw error;
+  }
+}
+
 let deps: McpDeps | undefined;
 
 function defaultDeps(): McpDeps {
@@ -2337,6 +2359,7 @@ function defaultDeps(): McpDeps {
   if (!USER_POOL_ID || !MCP_CLIENT_IDS || !MCP_RESOURCE) {
     throw new Error('USER_POOL_ID, MCP_CLIENT_IDS and MCP_RESOURCE must be set');
   }
+  const issuer = `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`;
   const verifier = CognitoJwtVerifier.create({
     userPoolId: USER_POOL_ID,
     tokenUse: 'access',
@@ -2415,17 +2438,9 @@ function defaultDeps(): McpDeps {
     : undefined;
   return {
     ...(grants ? { grants } : {}),
-    verify: async (token) => {
-      try {
-        return (await verifier.verify(token)) as unknown as Record<string, unknown>;
-      } catch (error) {
-        // The token's own fault: a bad token. Anything else (the keys can't be fetched): rethrown.
-        if (isTokenFault(error)) return undefined;
-        throw error;
-      }
-    },
+    verify: (token) => verifyToken(verifier, issuer, token),
     resource: MCP_RESOURCE,
-    issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
+    issuer: () => issuer,
     profile: (event) => profile.route(event, profileDeps),
     // #700: the profile function's marker: one container's visits, one write a person a day.
     ...(profileDeps.seen ? { seen: profileDeps.seen } : {}),
