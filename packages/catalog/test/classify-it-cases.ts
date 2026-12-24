@@ -1273,6 +1273,52 @@ export const SOLUTIONS_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/** #1005: titles on dev's boards that were in no field. */
+export const GAP_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
+    'ServiceNow Integration Developer (Project)',
+    'Senior-Level ServiceNow Developer',
+    'SharePoint Developer - Senior',
+    'Dynamics 365 CRM Developer',
+    'MS Dynamics Developer',
+    'Oracle E-Business Suite Developer',
+    'Dynamics 365 Business Central Developer',
+    'Oracle ERP Technical Developer',
+    'Oracle Cloud HCM Fast Formula Developer',
+    'Power Platform Developer',
+    'Software Integration Engineer',
+    'Integrations Developer',
+    'Lead Gameplay Programmer',
+    'Graphics Programmer',
+    'Senior Engine Programmer, Verse Framework',
+    'Quantitative Developer - Python',
+    'Quant Developer',
+  ),
+  ...it(
+    'cloud',
+    'Network Operations Engineer',
+    'Senior Network Automation Engineer',
+    'Cloud Support Specialist',
+    'Cloud Systems Engineer',
+  ),
+  ...it('it-support', 'Data Center Network Operations Technician'),
+  ...it('security', 'Computer Network Defense Analyst 3'),
+  ...not(
+    'The same words in other fields (#1005).',
+    'Network Operations Manager',
+    'Pharmacy Network Operations Associate',
+    'Fiber Network Operations Technician',
+    'Oracle Business Developer',
+    'Oracle Partner Developer Manager',
+    'Vehicle Dynamics Engineer',
+    'CNC Engine Programmer',
+    'Graphics Editor, News',
+    'Color Developer - Apparel',
+    'Product Developer - Haircare',
+  ),
+];
+
 /** Every case the pack must get right. */
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...FAMILY_CASES,
@@ -1284,6 +1330,7 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...LEADERSHIP_CASES,
   ...UNCLASSIFIED_515_CASES,
   ...SOLUTIONS_CASES,
+  ...GAP_CASES,
 ];
 
 /**

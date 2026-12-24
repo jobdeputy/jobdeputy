@@ -422,6 +422,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   10: '6e43ba1c86f2ab7a',
   // #1004: a nurse on "NOC" shift, and weld, fire, substation and materials managers, are not IT.
   11: '2e92470dc8b2d282',
+  // #1005: developers of named technologies, network operations engineers, game programmers.
+  12: '989c25b6f98bd183',
 };
 
 /**

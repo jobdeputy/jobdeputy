@@ -430,6 +430,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'ict security' },
       { phrase: 'information technology security' },
       { phrase: 'computer security' },
+      // #1005
+      { phrase: 'computer network defense' },
       { phrase: 'system security' },
       { phrase: 'data security' },
       { phrase: 'network security' },
@@ -537,6 +539,8 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['devops'] },
       { phrase: 'site reliability' },
       { phrase: 'cloud engineer' },
+      // #1005
+      { phrase: 'cloud system engineer' },
       { phrase: 'cloud architect' },
       { phrase: 'cloud developer' },
       { phrase: 'cloud administrator' },
@@ -560,8 +564,18 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network engineer', none: NOT_DATA_NETWORKS },
       { phrase: 'network architect', none: NOT_DATA_NETWORKS },
       { phrase: 'noc engineer' },
+      // #1005: the engineer only; a health plan has a "Network Operations Manager".
+      ...['network operation engineer', 'network automation engineer'].map((phrase) => ({
+        phrase,
+        none: NOT_DATA_NETWORKS,
+      })),
     ),
-    ...coded(NETWORK_SUPPORT, { phrase: 'cloud support engineer' }),
+    ...coded(
+      NETWORK_SUPPORT,
+      { phrase: 'cloud support engineer' },
+      // #1005
+      { phrase: 'cloud support specialist' },
+    ),
     ...coded(
       SYSTEMS_ADMINISTRATOR,
       { phrase: 'network administrator', none: NOT_DATA_NETWORKS },
@@ -633,6 +647,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network support', none: NOT_DATA_NETWORKS },
       { phrase: 'network technician', none: NOT_DATA_NETWORKS },
       { phrase: 'network operation center' },
+      // #1005
+      { phrase: 'network operation technician', none: NOT_DATA_NETWORKS },
       // #1004: a nurse's "NOC" is the night shift.
       { all: ['noc'], none: ['nurse', 'nursing', 'lpn', 'lvn', 'rn', 'cna', 'caregiver', 'carer'] },
     ),
@@ -689,6 +705,16 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'game developer' },
       { phrase: 'game programmer' },
       { phrase: 'game engineer' },
+      // #1005: a game's programmers. A "Graphics Engineer" may build chips, an artist's team too.
+      ...['gameplay', 'graphics', 'rendering', 'engine'].map((what) => ({
+        phrase: `${what} programmer`,
+        none: ['cnc'],
+      })),
+      { phrase: 'gameplay engineer' },
+      { phrase: 'software integration engineer' },
+      { phrase: 'integration developer', none: NOT_TECHNOLOGY_LEAD },
+      { phrase: 'quantitative developer' },
+      { phrase: 'quant developer' },
       { phrase: 'tech lead' },
       { phrase: 'developer advocate' },
       { phrase: 'developer relation' },
@@ -734,6 +760,14 @@ const IT_RULES: readonly TitleRule[] = [
           ...SYSTEMS_ANALYST,
         },
       ]),
+      // #1005: a developer of a named technology, with its module between ("Oracle ERP Technical
+      // Developer"). Java's and Salesforce's come from the plain rules below.
+      ...[...NAMED_TECHNOLOGIES, ['ms', 'dynamics'], ['power', 'platform']].map((tech) => ({
+        all: [...tech, 'developer'],
+        none: NOT_TECHNOLOGY_LEAD,
+        // The phrase only: "E-Business Suite" and "Business Central" are products.
+        noneOf: ['business developer'],
+      })),
       // #379: an architect of a named technology.
       ...NAMED_TECHNOLOGIES.flatMap((tech) => [
         {
