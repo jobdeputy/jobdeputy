@@ -628,7 +628,7 @@ const TIER = (() => {
   const and = '(?:,? (?:or|and|to|through|&) | ?[-–/&+] ?|, ?)';
   const notThese = '(?<!\\b(?:entry|mid|iat|iam|iasae)[ -]|\\b(?:at|with) )';
   // "LI" is Long Island.
-  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?= )| (?:or|and) (?:higher|above|up)\\b)?`;
+  const grade = `${notThese}(?:l[ -]?[0-4](?:\\.5)?(?: (?:level|tier)(?! ?\\d))?|(?:level|tier)[ -]?(?:[0-4](?:\\.5)?|i{1,3}))(?:\\+(?=[ ,]|$)| (?:or|and) (?:higher|above|up)\\b)?`;
   const end =
     '(?!\\w|\\+(?! ?(?:l|level|tier)?[ -]?[0-4])|\\.\\d|[ -]?harris\\b| (?:communications|technologies)\\b|(?: ?-? ?\\d+| to \\d+)?\\+?[ -]?(?:years?|yrs?|months?)\\b)';
   // "Tier 1 day shift" is a tier, "tier 1, 3 days a week" one and a count.
@@ -651,7 +651,7 @@ const OPENING =
   /^(?:(?:i['’]?m |i am )?(?:looking|searching) for|i (?:need|want)|find(?: me)?|show me|search(?: for)?) (?:an? )?/i;
 /** Where the work is done, as people say it. */
 const WORKPLACE =
-  /\b(?:(?:fully|100%) )?(?:remote|hybrid|on[ -]?site|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
+  /\b(?:(?:fully|100%)[ -])?(?:remote|hybrid|on[ -]?site|in[ -](?:office|person)|work from home|wfh)(?:(?: or | and | ?\/ ?)(?:remote|hybrid|on[ -]?site))?\b,?/i;
 /** Two jobs, which `eitherJob` reads. "Windows/Linux support" and "support and maintenance" are one. */
 const TWO_JOBS =
   /(?:^| )or |\b(?:support|desk|noc|analyst|engineer|developer|technician|administrator|manager)s? ?(?:\/|and (?=.{0,60}\b(?:support|desk|noc|soc|analyst|engineer|developer|technician|administrator|manager)s?\b))/i;
@@ -673,6 +673,8 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .join(' ')
     .replace(/(?: ?,)+/g, ',')
     .replace(/^[-–/&+:, ]{1,9}|(?:[-–/&:, ]| \+){1,9}$/g, '')
+    // "L2 support or L3". "Portland OR" is a place.
+    .replace(/^(?:or|and) | (?:or|and)$/g, '')
     .trim();
   // Of the work alone, as `withoutSkills`: a place may have its own "or".
   const work = (readWish(job, home).call.query ?? '')
@@ -701,7 +703,7 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
     .split(/\s+/)
     .join(' ')
     .trim();
-  const kept = [left, last].find(isKept);
+  const kept = [left, last].find(isKept)?.replace(OPENING, '');
   // "Seattle desktop support": its place, as `widened` reads it.
   return kept && (widened(kept, home) ?? kept);
 }
