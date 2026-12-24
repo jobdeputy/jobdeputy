@@ -32,6 +32,7 @@ import {
 import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
+  CfnDeletionPolicy,
   CfnOutput,
   Duration,
   Fn,
@@ -80,6 +81,7 @@ import { ARecord, HostedZone, RecordTarget, TxtRecord } from 'aws-cdk-lib/aws-ro
 import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
+import { CfnQueuePolicy } from 'aws-cdk-lib/aws-sqs';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { CELLS, type CellId } from '../config/cells.js';
@@ -283,6 +285,19 @@ export class CellStack extends Stack {
     super(scope, id, props);
 
     Tags.of(this).add('project', 'jobdeputy');
+    // #1009, step 1 of 2: each queue's own policy (it refuses plain HTTP) is kept when it leaves the
+    // template. A queue holds one policy, and deleting an `AWS::SQS::QueuePolicy` clears it, after
+    // CloudFormation has already written the shared policy that step 2 puts in their place. Kept,
+    // they go without a request, and the queue keeps the shared one. A queue that is deleted takes
+    // its policy with it, so nothing is left behind.
+    Aspects.of(this).add({
+      visit(node) {
+        if (node instanceof CfnQueuePolicy) {
+          node.cfnOptions.deletionPolicy = CfnDeletionPolicy.RETAIN;
+          node.cfnOptions.updateReplacePolicy = CfnDeletionPolicy.RETAIN;
+        }
+      },
+    });
     Tags.of(this).add('stage', props.stage);
     Tags.of(this).add('cell', props.cell);
     if (props.owner) Tags.of(this).add('owner', props.owner);
