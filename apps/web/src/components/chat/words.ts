@@ -1,7 +1,9 @@
 import { nextUtcMidnight } from '@jobdeputy/shared/crawl';
+import { MAX_ROLES } from '@jobdeputy/shared/profile';
 import { waitText } from '@/components/setup/parts.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import type { ChatProblem } from '@/lib/chat/conversation.ts';
+import { companyName } from '@/lib/api/jobs.ts';
+import type { ChatCard, ChatProblem } from '@/lib/chat/conversation.ts';
 
 /** The one thing to do about a problem: again, the key's page, the sign-in, or nothing for now. */
 export type ChatStep = 'retry' | 'key' | 'sign-in' | 'none';
@@ -53,4 +55,30 @@ export function problemWords(
     return { words: fill(copy.chat.problems[code], { time }), step };
   }
   return { words: text[known] ?? copy.chat.problems.unknown, step };
+}
+
+/** What became of a card, in the words the app's own pages use where they refuse the same save. */
+export function cardWords({ change, state, problem = 'failed' }: ChatCard): string {
+  const text = copy.chat.card;
+  if (state === 'open' || state === 'making') return '';
+  if (state !== 'refused') return text[state];
+  const errors = copy.setUp.errors;
+  switch (problem) {
+    case 'cooling-down':
+      return copy.matchesPage.apply.coolingRefused;
+    case 'full':
+      return fill(copy.setUp.roles.full, { max: String(MAX_ROLES) });
+    case 'unsure':
+      return errors.unknownOutcome;
+    case 'signed-out':
+      return errors.signedOut;
+    case 'forbidden':
+      return errors.accountClosed;
+    default: {
+      if (change.kind !== 'stage')
+        return problem === 'offline' ? errors.saveFailed : errors.tryLater;
+      const words = copy.applicationsPage.stage[problem];
+      return fill(words, { title: change.title, company: companyName(change) });
+    }
+  }
 }

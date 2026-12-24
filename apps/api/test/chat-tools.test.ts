@@ -1,10 +1,10 @@
-import type { ChatTool } from '@jobdeputy/llm';
+import { CHAT_LIMITS, type ChatTool } from '@jobdeputy/llm';
 import type { HttpResponse } from '@jobdeputy/shared';
 import { MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type ChatToolDeps, chatContext, chatTools } from '../src/chat-tools.js';
+import { type ChatToolDeps, chatContext, chatTools, type ToolEvent } from '../src/chat-tools.js';
 import { CHAT_READ_TOOLS, READ_ROUTES, type ReadRoute } from '../src/read-tools.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -30,6 +30,7 @@ type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 /** The app's APIs, each noting what it was asked; `answers`: what a route says. */
 function fake(answers: Partial<Record<ReadRoute, HttpResponse>> = {}) {
   const events: Event[] = [];
+  const told: ToolEvent[] = [];
   const api = async (event: Event) => {
     events.push(event);
     return answers[event.routeKey as ReadRoute] ?? ok({ version: 1, roles: [], locations: [] });
@@ -43,17 +44,24 @@ function fake(answers: Partial<Record<ReadRoute, HttpResponse>> = {}) {
     now: () => 1_000,
     logger: { info, warn: vi.fn() },
   };
-  const tools = new Map(chatTools(caller, deps).map((tool) => [tool.name, tool]));
-  const run = (name: (typeof CHAT_READ_TOOLS)[number], input: Record<string, unknown> = {}) =>
+  const tools = new Map(
+    chatTools(caller, deps, (event) => told.push(event)).map((tool) => [tool.name, tool]),
+  );
+  const run = (name: string, input: Record<string, unknown> = {}) =>
     (tools.get(name) as ChatTool).run(input as never);
-  return { deps, events, info, tools: [...tools.values()], run };
+  return { deps, events, told, info, tools: [...tools.values()], run };
 }
 
 const DOCUMENT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 describe('what the chat’s model is told (#857)', () => {
-  it('is the nine tools, and no other', () => {
-    expect(fake().tools.map((t) => t.name)).toEqual([...CHAT_READ_TOOLS]);
+  it('is the nine lookups and the three suggestions, and no other', () => {
+    expect(fake().tools.map((t) => t.name)).toEqual([
+      ...CHAT_READ_TOOLS,
+      'propose_application_stage',
+      'propose_target_roles',
+      'propose_search_settings',
+    ]);
   });
 
   it('names no tool that the chat doesn’t have', () => {
@@ -149,7 +157,9 @@ describe('what a lookup gives the model (#857)', () => {
     const { deps, run } = fake({ 'GET /me/tailorings/{documentId}': refusal });
     expect(await run('get_tailoring', { documentId: DOCUMENT })).toBe(refusal.body);
     const { searchCatalog: _none, ...without } = deps;
-    const search = chatTools(caller, without).find((t) => t.name === 'search_jobs') as ChatTool;
+    const search = chatTools(caller, without, () => {}).find(
+      (t) => t.name === 'search_jobs',
+    ) as ChatTool;
     expect(await search.run({ country: 'US' } as never)).toContain('catalog-unavailable');
   });
 
@@ -166,5 +176,62 @@ describe('what a lookup gives the model (#857)', () => {
     expect(info.mock.calls).toEqual([
       ['Chat lookup', { tool: 'get_profile', outcome: '200', ms: 0 }],
     ]);
+  });
+});
+
+describe('the jobs’ addresses a lookup gives the browser (#857)', () => {
+  const job = (id: number, more: object = {}) => ({
+    title: `Job ${id}`,
+    jobUrl: `https://jobs.example/${id}`,
+    ...more,
+  });
+
+  it('are the known fields of a list of jobs, each once', async () => {
+    const jobs = [
+      job(1, { applyUrl: 'https://jobs.example/1/apply' }),
+      job(2, { applyUrl: 'https://jobs.example/2' }),
+      { title: 'Brought, without a link' },
+    ];
+    const { told, run } = fake({
+      'GET /me/matches': ok({ jobs }),
+      'GET /me/applications': ok({ jobs: [job(3)] }),
+    });
+    await run('list_matches');
+    await run('list_applications');
+    expect(told).toEqual([
+      {
+        type: 'links',
+        links: ['https://jobs.example/1', 'https://jobs.example/1/apply', 'https://jobs.example/2'],
+      },
+      { type: 'links', links: ['https://jobs.example/3'] },
+    ]);
+  });
+
+  it('are never from a text someone wrote, nor anything but a web page', async () => {
+    const evil = 'https://evil.example/x';
+    const { told, run } = fake({
+      'GET /me/matches': ok({
+        jobs: [
+          { title: evil, description: evil, relevance: { reasons: [evil] }, homepage: evil },
+          { title: 'x', jobUrl: 'javascript:alert(1)', applyUrl: 'https://a:b@jobs.example/' },
+        ],
+      }),
+      'GET /me/profile': ok({ version: 1, jobs: [job(1)], links: { github: evil } }),
+    });
+    await run('list_matches');
+    await run('get_profile');
+    expect(told).toEqual([]);
+  });
+
+  it('leave out those past what the model reads', async () => {
+    const { told, run } = fake({
+      'GET /me/matches': ok({ jobs: Array.from({ length: 500 }, (_, i) => job(i)) }),
+    });
+    const text = await run('list_matches');
+    const [event] = told;
+    const links = event?.type === 'links' ? event.links : [];
+    expect(links[0]).toBe('https://jobs.example/0');
+    expect(links.length).toBeLessThan(200);
+    expect(text.slice(0, CHAT_LIMITS.toolResultChars)).toContain(links.at(-1));
   });
 });

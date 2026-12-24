@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changedSearch,
   createRoleInput,
   MAX_ROLES,
   profileInput,
@@ -141,5 +142,22 @@ describe('roles', () => {
     expect(roleId.safeParse('01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D').success).toBe(true);
     expect(roleId.safeParse('../../etc/passwd').success).toBe(false);
     expect(roleId.safeParse('01j8zq4y3n5w6x7y8z9a0b1c2d').success).toBe(false);
+  });
+});
+
+describe('changedSearch (#857)', () => {
+  const saved = {
+    ...{ version: 3, updatedAt: 'x', locations: [{ country: 'US' }], workplace: ['remote'] },
+    minSalary: { amount: 1, currency: 'USD', period: 'year' },
+  };
+  it('changes only what is given, on what is saved, at its version', () => {
+    expect(
+      changedSearch(saved, { workplace: [], sponsorsOnly: undefined, version: 9 }).data,
+    ).toEqual({
+      ...{ version: 3, locations: [{ country: 'US' }], workplace: [], minSalary: saved.minSalary },
+      ...{ employmentTypes: [], seniority: [], excludeKeywords: [] },
+    });
+    expect(changedSearch(saved, { minSalary: null }).data).not.toHaveProperty('minSalary');
+    expect(changedSearch(saved, { workplace: ['moon'] }).success).toBe(false);
   });
 });

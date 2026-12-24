@@ -45,6 +45,18 @@ describe('reading the stream', () => {
     expect(await all(readEvents(bodyOf([bytes(text)])))).toEqual([{ type: 'text', text: 'Hi' }]);
   });
 
+  it('goes on past a kind of event newer than this page, and a change that isn’t one', async () => {
+    const sent = [
+      { type: 'something-new', links: [1] },
+      { type: 'change', change: { kind: 'delete-account' } },
+      { type: 'change', change: { kind: 'stage', jobId: 'x', before: 'new', after: 'offer' } },
+      { type: 'links', links: ['https://jobs.example/1'] },
+      { type: 'done', usage: { inputTokens: 1, outputTokens: 1 } },
+    ].map((event) => `data: ${JSON.stringify(event)}\n\n`);
+    const read = await all(readEvents(bodyOf([bytes(sent.join(''))])));
+    expect(read.map((event) => event.type)).toEqual(['links', 'done']);
+  });
+
   it('knows every notice of the contract', async () => {
     const events = CHAT_NOTICES.map((notice): ChatEvent => ({ type: 'notice', notice }));
     expect(await all(readEvents(bodyOf([streamed(events)])))).toEqual(events);

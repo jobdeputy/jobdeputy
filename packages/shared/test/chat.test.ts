@@ -4,9 +4,13 @@ import {
   CHAT_MAX_TURNS,
   CHAT_MESSAGE_MAX_CHARS,
   type ChatTurn,
+  chatChange,
   chatEvent,
   chatRequest,
   encodeChatEvent,
+  sameValue,
+  searchSettingsLike,
+  webAddress,
 } from '../src/chat.js';
 
 /** `n` exchanges, numbered from 1. */
@@ -97,5 +101,64 @@ describe('encodeChatEvent (#857)', () => {
     const sent = encodeChatEvent(event);
     expect(sent).toMatch(/^data: [^\n\r]+\n\n$/);
     expect(chatEvent.parse(JSON.parse(sent.slice('data: '.length)))).toEqual(event);
+  });
+});
+
+describe('chatChange (#857): a card’s fields', () => {
+  const stage = {
+    ...{ kind: 'stage', jobId: 'a'.repeat(32), title: 'Engineer', companyKey: 'lever:acme' },
+    ...{ before: 'applied', after: 'offer' },
+  };
+  const role = { roleId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', title: 'Engineer', version: 1 };
+  const roles = { kind: 'roles', before: [role], after: ['Engineer', 'Chef'] };
+  const search = { kind: 'search', before: { minSalary: null }, after: { workplace: [] } };
+
+  it('are only a change the app’s own route could take', () => {
+    expect(chatChange.parse(stage)).toEqual(stage);
+    expect(chatChange.parse(roles)).toEqual(roles);
+    const pay = { amount: 1, currency: 'USD', period: 'year' };
+    const good = { ...search, after: { minSalary: pay } };
+    expect(chatChange.parse(good)).toEqual(good);
+  });
+
+  it.each([
+    ['another kind', { ...stage, kind: 'auto-apply' }],
+    ['a field more', { ...stage, note: 'x' }],
+    ['no real ID', { ...stage, jobId: '../me' }],
+    ['the same stage', { ...stage, after: 'applied' }],
+    ['a stage the route refuses', { ...stage, before: 'new' }],
+    ['no roles left', { ...roles, after: [] }],
+    ['too many roles', { ...roles, after: Array(11).fill('Engineer') }],
+    ['other settings before than after', search],
+    ['no settings', { kind: 'search', before: {}, after: {} }],
+    ['a setting that isn’t one', { kind: 'search', before: { tier: 1 }, after: { tier: 2 } }],
+  ])('refuse %s', (_, change) => {
+    expect(chatChange.safeParse(change).success).toBe(false);
+  });
+
+  it('are compared with what is saved, one never saved as none', () => {
+    const like = { minSalary: null, sponsorsOnly: true, locations: [] };
+    expect(searchSettingsLike({ version: 0 }, like)).toEqual({
+      ...{ minSalary: null, sponsorsOnly: false, locations: [] },
+    });
+    expect(sameValue([{ a: 1, b: [2] }], [{ b: [2], a: 1, c: undefined }])).toBe(true);
+    expect(sameValue([1, 2], [2, 1])).toBe(false);
+    expect(sameValue(null, undefined)).toBe(false);
+  });
+});
+
+describe('webAddress (#857)', () => {
+  it('writes an address one way, and is none for anything but a web page’s', () => {
+    expect(webAddress('HTTPS://Jobs.Example:443/A?b=1')).toBe('https://jobs.example/A?b=1');
+    for (const address of [
+      'javascript:alert(1)',
+      '//jobs.example/1',
+      '/matches',
+      'https://user@jobs.example/',
+      'https://',
+      '',
+    ]) {
+      expect(webAddress(address), address).toBeUndefined();
+    }
   });
 });

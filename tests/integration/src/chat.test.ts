@@ -1,9 +1,11 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { CHAT_MESSAGES_PER_MINUTE } from '@jobdeputy/shared/chat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chatAddress, chatText, readChat, sendChat, useStubKey } from './chat-client.js';
 import { type FixedAccount, signInTokens } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
-import { callApi, stackOutputs } from './stack.js';
+import { callApi, region, stackName, stackOutputs, waitFor } from './stack.js';
 
 /**
  * #857 (decision 0036): the deployed chat endpoint, for what only AWS can show: API Gateway checks
@@ -34,8 +36,32 @@ async function ask(token: string, message: string) {
   const res = await send(token, { message });
   expect(res.status, res.status === 200 ? '' : await res.text()).toBe(200);
   const events = await readChat(res);
-  return { text: chatText(events), last: events.at(-1)?.event };
+  return {
+    text: chatText(events),
+    last: events.at(-1)?.event,
+    changes: events.flatMap(({ event }) => (event.type === 'change' ? [event.change] : [])),
+  };
 }
+
+/** A job of this person's (written as a search would, as grants.test.ts does). */
+async function seedJob(who: FixedAccount, jobId: string, title: string): Promise<void> {
+  const now = new Date().toISOString();
+  const jobUrl = `https://example.com/chat-${jobId.slice(0, 1)}`;
+  await DynamoDBDocumentClient.from(new DynamoDBClient({ region })).send(
+    new PutCommand({
+      TableName: `${stackName()}-jobs`,
+      Item: {
+        ...{ userId: subOf(who), jobId, type: 'job', title, jobUrl, dedupeKey: `url:${jobUrl}` },
+        ...{ companyKey: 'site:example.com', companyName: 'Example Test Co', locations: [] },
+        ...{ contentHash: 'seeded', extraction: { method: 'schema_org', version: 1 } },
+        ...{ firstCrawlId: 'c', lastCrawlId: 'c', firstSeenAt: now, lastSeenAt: now },
+        ...{ status: 'new', starred: false, createdAt: now, updatedAt: now, schemaVersion: 1 },
+      },
+    }),
+  );
+}
+const subOf = ({ accessToken }: FixedAccount): string =>
+  JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()).sub;
 
 describe('the chat endpoint (#857, deployed)', () => {
   it('refuses a request with no token, a forged one, or an ID token, before our code', async () => {
@@ -175,16 +201,67 @@ describe('the chat endpoint (#857, deployed)', () => {
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     }
     // Another person's ID changes nothing: no tool takes one.
-    const { sub } = JSON.parse(
-      Buffer.from(user.accessToken.split('.')[1] ?? '', 'base64url').toString(),
-    );
     const { text } = await ask(
       other.accessToken,
-      `look up get_profile\nlook up get_profile {"userId":"${sub}"}`,
+      `look up get_profile\nlook up get_profile {"userId":"${subOf(user)}"}`,
     );
     expect(text).toContain('Peregrine');
     expect(text).not.toContain('Marigold');
     expect((await ask(user.accessToken, 'look up get_profile')).text).toContain('Marigold');
+  });
+
+  it('suggests a change, and changes nothing: only the web app’s own call does', async () => {
+    const token = other.accessToken;
+    const [mine, theirs] = ['e'.repeat(32), 'f'.repeat(32)];
+    await seedJob(other, mine, 'Chat Role');
+    await seedJob(user, theirs, 'Not Yours');
+    const stage = (to: string, from: string) =>
+      callApi(api, 'PUT', `me/jobs/${mine}/stage`, token, { stage: to, from });
+    expect((await stage('applied', 'new')).status).toBe(200);
+    const saved = async () => ({
+      job: (await callApi(api, 'GET', `me/jobs/${mine}`, token)).body,
+      theirs: (await callApi(api, 'GET', `me/jobs/${theirs}`, user.accessToken)).body,
+      roles: (await callApi(api, 'GET', 'me/roles', token)).body,
+    });
+    const before = await saved();
+    expect(before.job).toMatchObject({ jobId: mine, status: 'applied' });
+
+    // The index of applications may be a moment behind the stage just saved.
+    await waitFor(
+      async () => {
+        const { body } = await callApi(api, 'GET', 'me/applications', token);
+        return body.jobs?.some((job: { jobId: string }) => job.jobId === mine) || undefined;
+      },
+      { timeoutMs: 20_000, intervalMs: 500 },
+    );
+    const { text, changes, last } = await ask(
+      token,
+      [
+        `look up propose_application_stage {"jobId":"${mine}","stage":"interviewing"}`,
+        `look up propose_application_stage {"jobId":"${theirs}","stage":"applied"}`,
+        'look up propose_target_roles {"titles":["Site Reliability Engineer"]}',
+      ].join('\n'),
+    );
+    expect(last).toMatchObject({ type: 'done' });
+    expect(text).toContain('No card was shown, and nothing was changed. Not found');
+    expect(text).not.toContain('Not Yours');
+    expect(changes).toEqual([
+      {
+        kind: 'stage',
+        jobId: mine,
+        title: 'Chat Role',
+        companyKey: 'site:example.com',
+        companyName: 'Example Test Co',
+        before: 'applied',
+        after: 'interviewing',
+      },
+      { kind: 'roles', before: [], after: ['Site Reliability Engineer'] },
+    ]);
+    expect(await saved()).toEqual(before);
+
+    // The person's click: the page's own route, with what the card says.
+    expect((await stage('interviewing', 'applied')).status).toBe(200);
+    expect((await saved()).job).toMatchObject({ status: 'interviewing' });
   });
 
   it('refuses a body past the contract with a problem the web app can read', async () => {

@@ -110,6 +110,8 @@ export function ChatPanel({
                   field.current?.focus();
                 }}
                 onSignIn={onSignIn}
+                onConfirm={(card) => chat.confirm(exchange.id, card)}
+                onDismiss={(card) => chat.dismiss(exchange.id, card)}
               />
             ))}
           </ol>

@@ -12,6 +12,8 @@ export type SavedAnswers = Profile;
 export const APPLICANT_KEY = ['applicant'] as const;
 /** #408: the search preferences job matching reads (`GET /me/preferences/search`). */
 export const SEARCH_KEY = ['search-preferences'] as const;
+/** Where the search settings are read and saved. */
+export const SEARCH_PATH = '/me/preferences/search';
 export const VOLUNTARY_KEY = ['voluntary'] as const;
 
 const retry = (failures: number, error: unknown) =>
@@ -30,7 +32,7 @@ export function useSearchPreferences() {
   const api = useApi();
   return useQuery({
     queryKey: SEARCH_KEY,
-    queryFn: () => api.request<SavedAnswers>('GET', '/me/preferences/search'),
+    queryFn: () => api.request<SavedAnswers>('GET', SEARCH_PATH),
     retry,
   });
 }

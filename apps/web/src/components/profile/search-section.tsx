@@ -4,20 +4,26 @@ import { SearchIcon } from '@/components/icons.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill, perPeriod } from '@/copy/index.ts';
-import { type SavedAnswers, SEARCH_KEY, useSearchPreferences } from '@/lib/api/answers.ts';
+import {
+  type SavedAnswers,
+  SEARCH_KEY,
+  SEARCH_PATH,
+  useSearchPreferences,
+} from '@/lib/api/answers.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { DailyEmailGroup } from './daily-email-group.tsx';
-import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
+import { type Done, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FormSpec, Resource } from './profile-form.tsx';
 import { ProfileSection, stateOf } from './profile-section.tsx';
+import { kindFacts, listOf, type Pay, whereFacts } from './search-facts.ts';
 import { SearchStatusGroup, statusFacts } from './search-status-group.tsx';
 import { SourceNote } from './source-note.tsx';
 
 const text = copy.profilePage.search;
 
 const SEARCH_RESOURCE: Resource = {
-  path: '/me/preferences/search',
+  path: SEARCH_PATH,
   queryKey: SEARCH_KEY,
   schema: searchInput as unknown as Resource['schema'],
   inputKeys: searchInput.keyof().options,
@@ -25,12 +31,6 @@ const SEARCH_RESOURCE: Resource = {
 
 const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
 const JOB_TYPES = ['full_time', 'part_time', 'contract', 'internship', 'temporary'] as const;
-
-type Place = { city?: string; region?: string; country: string };
-type Pay = { amount: number; currency: string; period: 'year' | 'month' | 'hour' };
-
-const listOf = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 
 /**
  * #674: the set-up's answers about the search, and the search settings job matching reads
@@ -101,40 +101,6 @@ export function SearchSection({
       />
     </ProfileSection>
   );
-}
-
-const names = (values: readonly string[], of: Record<string, string>) =>
-  values.map((value) => of[value] ?? value).join(', ') || undefined;
-
-export function kindFacts(saved: SavedAnswers): FactRow[] {
-  return [
-    [text.kind.levels, names(listOf(saved.seniority), text.levelNames)],
-    [text.kind.workplace, names(listOf(saved.workplace), text.workplaceNames)],
-    [text.kind.types, names(listOf(saved.employmentTypes), text.typeNames)],
-  ];
-}
-
-export function whereFacts(saved: SavedAnswers): FactRow[] {
-  const places = (Array.isArray(saved.locations) ? (saved.locations as Place[]) : []).map((p) =>
-    [p.city, p.region, copy.profilePage.countries[p.country] ?? p.country]
-      .filter(Boolean)
-      .join(', '),
-  );
-  const pay = saved.minSalary as Pay | undefined;
-  return [
-    [text.where.places, places],
-    [
-      text.where.pay,
-      pay
-        ? fill(text.where.payValue, {
-            amount: new Intl.NumberFormat(copy.locale).format(pay.amount),
-            currency: pay.currency,
-            period: perPeriod(pay.period),
-          })
-        : undefined,
-    ],
-    [text.where.exclude, listOf(saved.excludeKeywords).join(', ') || undefined],
-  ];
 }
 
 // ---- Level, where and how (the search settings) --------------------------------------------

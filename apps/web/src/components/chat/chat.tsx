@@ -15,16 +15,16 @@ import { createPortal } from 'react-dom';
 import { MENU_WORD_CLASS, menuItemClass } from '@/components/app-shell.tsx';
 import { spokenAnswer } from '@/components/chat/answer.tsx';
 import { ChatPanel } from '@/components/chat/chat-panel.tsx';
-import { problemWords } from '@/components/chat/words.ts';
+import { cardWords, problemWords } from '@/components/chat/words.ts';
 import { MenuEnd } from '@/components/header-aside.tsx';
 import { ChatIcon } from '@/components/icons.tsx';
 import { useSaying } from '@/components/setup/parts.tsx';
 import { Sheet, SheetContent } from '@/components/ui/sheet.tsx';
-import { copy } from '@/copy/index.ts';
+import { copy, plural } from '@/copy/index.ts';
 import { AI_QUERY_KEY } from '@/lib/api/ai.ts';
 import { useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
-import type { Exchange } from '@/lib/chat/conversation.ts';
+import type { ChatCard, Exchange } from '@/lib/chat/conversation.ts';
 import { forgetConversations } from '@/lib/chat/kept.ts';
 import { useChatEndpoint } from '@/lib/chat/service.ts';
 import type { ChatEndpoint } from '@/lib/chat/stream.ts';
@@ -73,7 +73,15 @@ function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }
   const onEnd = useCallback(
     (exchange: Exchange) => {
       // Read out once, whole: word by word would never be heard to the end.
-      if (exchange.state === 'done') say(`${text.deputy}: ${spokenAnswer(exchange.answer)}`);
+      if (exchange.state === 'done') {
+        const waiting = exchange.cards?.length ?? 0;
+        const answer = spokenAnswer(exchange.answer, exchange.links);
+        say(
+          [`${text.deputy}: ${answer}`, waiting > 0 && plural(text.card.waiting, waiting)]
+            .filter(Boolean)
+            .join('\n'),
+        );
+      }
       if (exchange.state === 'stopped') say(text.stopped);
       if (exchange.state === 'failed') {
         say(problemWords(exchange.problem ?? { code: 'unknown' }).words);
@@ -85,7 +93,8 @@ function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }
     },
     [say, queries],
   );
-  const chat = useChat(endpoint, userId, onEnd);
+  const onCard = useCallback((card: ChatCard) => say(cardWords(card)), [say]);
+  const chat = useChat(endpoint, userId, onEnd, onCard);
 
   const close = () => {
     setOpen(false);

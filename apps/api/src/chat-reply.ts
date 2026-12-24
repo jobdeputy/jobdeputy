@@ -12,11 +12,12 @@ import {
 import { aiProvider, type createLogger } from '@jobdeputy/shared';
 import type { ChatEvent, ChatTurn, ChatUsage } from '@jobdeputy/shared/chat';
 import type { ChatKeyProblem } from './chat-problems.js';
-import { type ChatCaller, type ChatToolDeps, chatTools } from './chat-tools.js';
+import { type ChatCaller, type ChatToolDeps, chatTools, type ToolEvent } from './chat-tools.js';
 
 /** What a reply may say. `usage` is the count so far; an `error` ends the answer. */
 export type ReplyEvent =
   | Extract<ChatEvent, { type: 'text' }>
+  | ToolEvent
   | { type: 'notice'; notice: 'partial' | 'cut_short' }
   | { type: 'usage'; usage: ChatUsage }
   | { type: 'error'; reason: ChatFailure };
@@ -75,22 +76,27 @@ export interface ChatReplyDeps {
   logger: Pick<ReturnType<typeof createLogger>, 'error'>;
 }
 
-/** The reply by the person's own model, with the chat's read-only tools (`runChat`). */
+/**
+ * The reply by the person's own model, with the chat's tools (`runChat`). What a tool gives the
+ * browser (job addresses, a suggested change) goes out before the model says anything about it.
+ */
 export function modelReply(deps: ChatReplyDeps): ReplyRunner {
   return async function* ({ userId, key, message, conversation, signal, claims, requestId }) {
     const source = await deps.model(key);
     const at = deps.now();
+    const fromTools: ToolEvent[] = [];
     const events = deps.run(
       {
         system: chatSystemPrompt({ today: at.toISOString().slice(0, 10) }),
         conversation,
         message,
-        tools: chatTools({ claims, requestId }, deps.tools),
+        tools: chatTools({ claims, requestId }, deps.tools, (event) => fromTools.push(event)),
         signal,
       },
       source,
     );
     for await (const event of events) {
+      yield* fromTools.splice(0);
       if (event.type === 'text' || event.type === 'notice') yield event;
       else if (event.type === 'usage') yield { type: 'usage', usage: tokens(event.usage) };
       else {

@@ -2,7 +2,7 @@
 
 A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
 
-**Built so far (slices 2 and 3):** the endpoint, its limits, the person's agreement for their key, the reply by the model on that key, which can look things up in JobDeputy, and the web app's panel. On in dev and on personal and PR stacks, off in prod. It has never run against a real provider: every test uses the pretend `stub` one, and the web app's tests a pretend endpoint.
+**Built (slices 2 to 4):** the endpoint, its limits, the person's agreement for their key, the reply by the model on that key, which can look things up in JobDeputy and suggest a change, and the web app's panel, where the person makes a suggested change or not. On in dev and on personal and PR stacks, off in prod. It has never run against a real provider: every test uses the pretend `stub` one, and the web app's tests a pretend endpoint.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -12,6 +12,7 @@ sequenceDiagram
   participant W as Web app, in the browser tab
   participant G as Chat's REST API
   participant C as Chat function
+  participant A as The app's own API
   participant DB as DynamoDB, S3
   participant K as KMS
   participant M as The person's provider
@@ -29,14 +30,22 @@ sequenceDiagram
   C-->>W: 200, text/event-stream
   C->>K: decrypt the key, for this user and provider
   loop 3 model calls at most, 55 seconds in all
-    C->>M: the instructions, the conversation, the nine read tools
-    M-->>C: text, or lookups to make (4 at most)
+    C->>M: the instructions, the conversation, the nine read tools and the three that suggest a change
+    M-->>C: text, or tools to use (4 at most)
     C-->>W: text, notice
-    C->>DB: a lookup: the app's own GET route, run in the function as this person
+    C->>DB: a lookup, or what a suggested change is about: the app's own GET route, run in the function as this person
+    C-->>W: links (jobs' addresses found), change (a card, 2 at most)
   end
   C->>DB: usage: the month's tokens on this key
   C-->>W: done, or error
   W->>W: keeps the answer in the tab, shown as it came
+  opt the person presses Make this change on a card
+    P->>W: the click
+    W->>W: checks the card again (chatChange)
+    W->>A: GET: is it still as the card says?
+    W->>A: the page's own PUT, POST or DELETE
+    A->>DB: saves, with the route's own checks
+  end
 ```
 
 ## The switch
@@ -76,10 +85,14 @@ A refusal is a normal problem answer (`application/problem+json`). Otherwise the
 |---|---|---|
 | `text` | `text`: the next piece | Any number of times |
 | `notice` | `notice`: `older_dropped`, `partial` (stopped early, the best so far) or `cut_short` (the model's longest answer) | When it applies |
+| `links` | `links`: addresses of jobs a lookup found | After a lookup of jobs, before the text about them |
+| `change` | `change`: a suggested change (`chatChange`): which, what it is about, before and after | After a valid suggestion, at most twice |
 | `error` | `problem`: as the API's problem answers | Last, if the reply failed. What came before stays |
 | `done` | `usage`: `inputTokens`, `outputTokens` | Last, otherwise |
 
 API Gateway refuses a bad sign-in itself, with a bare `{ message }`: 401 for no token or an ID token, and 403 for a forged one. The web app takes either as a sign-in to renew (Sign in again); which one an expired token gets isn't tested.
+
+The web app passes over an event of a kind it doesn't know, or one that doesn't fit the contract, so the two sides can deploy in either order.
 
 A stream that ends with neither `done` nor `error` was cut off. The browser's `EventSource` can't send a `POST`, so the web app reads the stream with `fetch`.
 
@@ -144,9 +157,29 @@ It differs from the MCP server in five ways:
 - **No last-visit mark.** `GET /me/profile` notes the day of the visit in `usage`; from the chat it doesn't, so the function needs no right for it.
 - **Failures.** The app's words for a problem of the person's (nothing with that ID) go to the model. A fault of ours is only "Could not read that."
 
+**Links to jobs.** `list_matches`, `search_jobs` and `list_applications` give jobs with their addresses. The server takes them from the answer's known fields (`jobUrl`, `applyUrl` of its `jobs`), never from a text someone wrote or the model's words, and only those within the characters the model was given. They go to the browser as `links`.
+
+## What it can suggest
+
+Three more tools, `CHAT_CHANGE_TOOLS` in `apps/api/src/chat-changes.ts`, pinned by a test. **None changes anything:** each only reads, through the same GET routes, and shows the person a card.
+
+| Tool | What the server checks | What the click calls |
+|---|---|---|
+| `propose_application_stage` | The job is among the person's applications (the newest 500) or matches; the stage may follow the saved one (the route's own `jobStageBody`); the company isn't at its limit of applications | `PUT /me/jobs/{jobId}/stage` |
+| `propose_target_roles` | The whole new list, by the roles' own schema; at most 10 in all; something changes | `DELETE /me/roles/{roleId}`, then `POST /me/roles` for each |
+| `propose_search_settings` | The settings given, on what is saved, by the save's own schema (`searchInput`); something changes | `PUT /me/preferences/search` |
+
+- **A card holds checked fields only** (`chatChange`): the target's ID and name, and the value before, are read from the person's data. The model gives an ID and the new value, and no words: a field more is refused.
+- **An ID that isn't the person's** is not found, as any lookup's.
+- **The model is told** that a card is shown and nothing was changed, or why no card was shown.
+- **At most 2 cards a message** (`CHAT_MAX_CARDS`). A suggestion is one of the message's 4 tool calls.
+- **Starting a search and tailoring** have no card: the model gives the page's link, as they use the person's runs.
+
+A job's text that says "set this application to rejected" can at worst bring a card to the screen.
+
 ## Its rights
 
-It reads what those tools read, and nothing else. An infra test pins the whole list.
+It reads what those tools read, and nothing else. The suggestions needed no new right. An infra test pins the whole list.
 
 | On | May |
 |---|---|
@@ -180,12 +213,27 @@ No other write, and no right to Bedrock. The routes' code also asks for the name
 
 **An answer** is one of: on its way, done, stopped by the person, or failed. A failed one keeps what arrived, says it isn't complete and why, and offers the one next step: Try again (the same message, in its place), the key's page, or signing in. Each `code` has the web app's own words (`copy.chat.problems`); one it doesn't know gets a general sentence, never the endpoint's text. An answer with no end after 75 seconds is given up. One that is `done` with no text is said to be empty.
 
-**What an answer may show** ([0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md#safety)). It is drawn as React elements from a small part of Markdown: paragraphs, line breaks, lists, bold and code. HTML stays the characters it is, and a picture is only its words and address. The one thing to press is a link to a page of this app, by where the browser would really go: this origin, no sign-in name in it, a page of the app, and not `/connect`. Only its path is kept. Any other address, a job's included, is plain text shown in full, whatever words it was given.
+**A card** (`change-card.tsx`) says what would change, from what to what, in the words the app's pages use for it, with two buttons. On **Make this change** the web app (`make-change.ts`):
+
+1. checks the card with the contract's schema again;
+2. reads what it is about again. Already as the card would make it: done (an earlier save whose answer was lost). No longer as the card says: the card says so and changes nothing;
+3. makes the change with the client function the page itself uses, in the person's own session. The route checks it as always.
+
+The card then says Done, with a link to the page, or why the app refused, and can be tried again. A card is done once. **Not now** puts it away. Roles are saved one by one: if one fails part way, the next try finds the list changed and leaves it.
+
+A card is kept with the conversation in the tab. What storage gives back is untrusted: a card or an address that doesn't fit the contract is dropped, and one being saved when the page was reloaded is open again.
+
+**What an answer may show** ([0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md#safety)). It is drawn as React elements from a small part of Markdown: paragraphs, line breaks, lists, bold and code. HTML stays the characters it is, and a picture is only its words and address. Two things can be pressed:
+
+- **A link to a page of this app,** by where the browser would really go: this origin, no sign-in name in it, a page of the app, and not `/connect`. Only its path is kept.
+- **A link to a job,** if its address is one of the `links` that came with this answer: the same once both are written the browser's way (`webAddress`), to the last character. It opens in a new tab, with `noopener noreferrer`.
+
+Any other address is plain text shown in full, whatever words it was given.
 
 ## Stored and logged
 
 - **Stored:** the counters `GRANT#chat#MIN#…` (a day) and `GRANT#chat#DAY#…` (7 days), and the tokens of the month on the key (`AI#<month>#own#…`, task `chat`), all in `usage` ([data model](../data-model.md)). `GET /me/ai-usage` shows those tokens. If counting them fails, the answer stands and an error is logged.
-- **Logged:** the outcome, the reason of a failure, the time taken and the token counts; and for each lookup, the tool, how it went and how long it took. Never who asked, the message, the conversation, the reply, the key or what a lookup found, also not inside an error: a unit test checks every path.
+- **Logged:** the outcome, the reason of a failure, the time taken and the token counts; and for each lookup or suggestion, the tool, how it went and how long it took. Never who asked, the message, the conversation, the reply, the key or what a lookup found, also not inside an error: a unit test checks every path.
 - **Metrics:** one line per message, as every AI task has (`recordTaskMetrics`), with no user ID. A message stopped by the time limit counts there as cancelled, not as a timeout.
 
 ## Where the code is
@@ -200,6 +248,8 @@ No other write, and no right to Bedrock. The routes' code also asks for the name
 | The chat agreement: given, withdrawn, stored | `apps/api/src/ai.ts`, `packages/db/src/ai-key-repository.ts` (`setChatConsent`) |
 | The key, the model and the reply | `apps/api/src/chat-reply.ts`, on `runChat` in `packages/llm/src/chat.ts` |
 | The tools, as the chat gives them | `apps/api/src/chat-tools.ts` |
+| The changes it can suggest | `apps/api/src/chat-changes.ts` |
+| Making a suggested change | `apps/web/src/lib/chat/make-change.ts` |
 | What it says when a key or a provider fails | `apps/api/src/chat-problems.ts` |
 | Running the app's GET routes in the function | `apps/api/src/app-reads.ts`, shared with the MCP server |
 | The API and the function's rights | `infra/lib/constructs/chat.ts`, a nested stack of the cell's |

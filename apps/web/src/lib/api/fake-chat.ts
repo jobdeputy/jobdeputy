@@ -1,7 +1,15 @@
-import { type ChatEvent, chatRequest, encodeChatEvent } from '@jobdeputy/shared/chat';
+import {
+  type ChatChange,
+  type ChatEvent,
+  chatRequest,
+  encodeChatEvent,
+} from '@jobdeputy/shared/chat';
 import type { ChatEndpoint } from '../chat/stream.ts';
 import type { AiKey, AiSettings } from './ai.ts';
+import type { SavedAnswers } from './answers.ts';
 import type { ApiClient } from './client.ts';
+import type { JobSummary, Matches } from './jobs.ts';
+import type { Role } from './roles.ts';
 
 /**
  * #857: the test build's in-app chat, beside its API (`fake.ts`): the same contract and refusals as
@@ -17,8 +25,11 @@ export const fakeChatOn = () => globalThis.sessionStorage?.getItem(ON_KEY) === '
 /**
  * How an answer goes: whole when unset. `slow` holds after its first parts until it is stopped;
  * `cut-off` ends without its end; `signed-out` is API Gateway's own 401; `thinking` says nothing;
- * a notice's name comes with that notice; anything else is a problem's `code`: a refusal's before
- * the answer, a provider's in the middle of it.
+ * a notice's name comes with that notice; `job-link` links to a job's page; `card-stage`,
+ * `card-roles` and `card-search` suggest a change to what is saved now. After `card-changed` the
+ * same setting is saved elsewhere, as from another tab, and `card-full` is for a job whose company
+ * takes no more applications for now (the "cooling" board): its save is refused. Anything else is a
+ * problem's `code`: a refusal's before the answer, a provider's in the middle of it.
  */
 export type FakeAnswer =
   | 'slow'
@@ -27,6 +38,12 @@ export type FakeAnswer =
   | 'thinking'
   | 'partial'
   | 'cut_short'
+  | 'job-link'
+  | 'card-stage'
+  | 'card-roles'
+  | 'card-search'
+  | 'card-changed'
+  | 'card-full'
   | (string & {});
 
 const REFUSALS: Readonly<Record<string, number>> = {
@@ -48,6 +65,52 @@ export const fakeAnswerParts = (origin: string): string[] => [
   `Both are open to applications. See them in ${origin}/mat`,
   'ches.',
 ];
+
+/** A job's address in the canned `job-link` answer, and one like it that no lookup gave. */
+export const FAKE_JOB_LINK = 'https://boards.greenhouse.io/acme/jobs/4567';
+
+/** What the endpoint's own checks make of a suggestion (apps/api/src/chat-changes.ts). */
+async function fakeChange(api: ApiClient, how: string): Promise<ChatChange | undefined> {
+  if (how === 'card-roles') {
+    const { roles } = await api.request<{ roles: Role[] }>('GET', '/me/roles');
+    const before = roles.map(({ roleId, title, version }) => ({ roleId, title, version }));
+    const kept = before.map((role) => role.title);
+    // The last goes where there are several: the card says so.
+    const stay = kept.length > 1 ? kept.slice(0, -1) : kept;
+    return { kind: 'roles', before, after: [...stay, 'Site Reliability Engineer'] };
+  }
+  if (how === 'card-search' || how === 'card-changed') {
+    const saved = await api.request<SavedAnswers>('GET', '/me/preferences/search');
+    const { minSalary = null, locations = [] } = saved as Partial<
+      Extract<ChatChange, { kind: 'search' }>['before']
+    >;
+    const pay = { amount: 150_000, currency: 'USD', period: 'year' as const };
+    const places = [{ city: 'Seattle', region: 'Washington', country: 'US' }];
+    if (how === 'card-changed') {
+      const { updatedAt: _, ...settings } = saved;
+      const elsewhere = { ...settings, locations: [{ country: 'CA' }] };
+      await api.request('PUT', '/me/preferences/search', elsewhere);
+    }
+    return {
+      kind: 'search',
+      before: { minSalary, locations },
+      after: { minSalary: pay, locations: places },
+    };
+  }
+  const [{ jobs: applied }, { jobs: matches }] = await Promise.all([
+    api.request<{ jobs: JobSummary[] }>('GET', '/me/applications?limit=50'),
+    api.request<Matches>('GET', '/me/matches'),
+  ]);
+  const full = matches.find((each) => each.coolingDownUntil);
+  const job = how === 'card-full' ? full : (applied[0] ?? matches[0]);
+  if (!job) return undefined;
+  const { jobId, title, companyKey, companyName, status: before = 'new' } = job;
+  const after = before === 'new' ? 'applied' : before === 'applied' ? 'interviewing' : 'offer';
+  return {
+    ...{ kind: 'stage', jobId, title, companyKey, before, after },
+    ...(companyName ? { companyName } : {}),
+  };
+}
 
 export function createFakeChat({
   api,
@@ -111,19 +174,36 @@ export function createFakeChat({
       const parts = fakeAnswerParts(globalThis.location?.origin ?? '');
       const text = parts.map((part): ChatEvent => ({ type: 'text', text: part }));
       const done: ChatEvent = { type: 'done', usage: { inputTokens: 900, outputTokens: 80 } };
+      const change = how?.startsWith('card-') ? await fakeChange(api, how) : undefined;
+      const say = (words: string): ChatEvent => ({ type: 'text', text: words });
       const events: ChatEvent[] =
         how === null
           ? [...text, done]
-          : how === 'slow' || how === 'cut-off'
-            ? text.slice(0, 3)
-            : how === 'thinking'
-              ? [{ type: 'notice', notice: 'cut_short' }, done]
-              : how === 'partial' || how === 'cut_short'
-                ? [...text.slice(0, 4), { type: 'notice', notice: how }, done]
-                : [
-                    ...text.slice(0, 3),
-                    { type: 'error', problem: { title: how, status: 503, code: how } },
-                  ];
+          : change
+            ? [
+                { type: 'change', change },
+                say('That fits what you told me. '),
+                say('Check the card, and choose if you want it.'),
+                done,
+              ]
+            : how === 'job-link'
+              ? [
+                  { type: 'links', links: [FAKE_JOB_LINK] },
+                  say(`Your best match is [Senior Backend Engineer](${FAKE_JOB_LINK}) at Acme.`),
+                  say(`\n\nIts page: ${FAKE_JOB_LINK}\n\n`),
+                  say(`Another address stays text: ${FAKE_JOB_LINK}8`),
+                  done,
+                ]
+              : how === 'slow' || how === 'cut-off'
+                ? text.slice(0, 3)
+                : how === 'thinking'
+                  ? [{ type: 'notice', notice: 'cut_short' }, done]
+                  : how === 'partial' || how === 'cut_short'
+                    ? [...text.slice(0, 4), { type: 'notice', notice: how }, done]
+                    : [
+                        ...text.slice(0, 3),
+                        { type: 'error', problem: { title: how, status: 503, code: how } },
+                      ];
       const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
         async start(controller) {
           try {

@@ -108,6 +108,45 @@ describe('where a conversation is kept (#857)', () => {
     ]);
   });
 
+  it('drops a card or a link that was altered into something else, and keeps the rest', () => {
+    const jobId = 'a'.repeat(32);
+    const change = {
+      ...{ kind: 'stage', jobId, title: 'Engineer', companyKey: 'greenhouse:acme' },
+      ...{ before: 'applied', after: 'offer' },
+    } as const;
+    const kept = {
+      ...exchange(1),
+      links: ['https://jobs.example/1', 'javascript:alert(1)', 7],
+      cards: [
+        { change, state: 'done' },
+        // Under way when the page was reloaded.
+        { change, state: 'making' },
+        { change, state: 'refused', problem: 'offline' },
+        { change, state: 'refused', problem: '<b>made up</b>' },
+        { change: { ...change, jobId: '../../me' }, state: 'open' },
+        { change: { ...change, before: 'new' }, state: 'open' },
+        { change: { ...change, extra: 1 }, state: 'open' },
+        { change: { ...change, kind: 'auto-apply' }, state: 'open' },
+        { change, state: 'made-up' },
+        null,
+      ],
+    };
+    sessionStorage.setItem('jobdeputy.chat:user-1', JSON.stringify([kept, exchange(2)]));
+    expect(loadConversation('user-1')).toEqual([
+      {
+        ...exchange(1),
+        links: ['https://jobs.example/1'],
+        cards: [
+          { change, state: 'done' },
+          { change, state: 'open' },
+          { change, state: 'refused', problem: 'offline' },
+          { change, state: 'refused' },
+        ],
+      },
+      exchange(2),
+    ]);
+  });
+
   it('is empty when what is kept doesn’t read, or storage is blocked', () => {
     for (const kept of [
       '{',

@@ -1,12 +1,14 @@
-import type { ChatTool } from '@jobdeputy/llm';
+import { CHAT_LIMITS, type ChatTool } from '@jobdeputy/llm';
 import {
   callerFromEvent,
   type createLogger,
   type HttpResponse,
   type SkillAnswer,
 } from '@jobdeputy/shared';
+import { type ChatEvent, webAddress } from '@jobdeputy/shared/chat';
 import type { AgentScope } from '@jobdeputy/shared/grants';
 import { apiEvent, type ReadApis, readAs } from './app-reads.js';
+import { changeTools } from './chat-changes.js';
 import { pageUrl } from './mcp-overview.js';
 import {
   CHAT_READ_TOOLS,
@@ -19,7 +21,8 @@ import {
 
 /**
  * #857 (decision 0036): the shared read tools as the in-app chat's model gets them: only
- * `CHAT_READ_TOOLS`, each reading as the person who sent the message. Nothing here can write.
+ * `CHAT_READ_TOOLS`, each reading as the person who sent the message; and beside them the changes it
+ * may suggest (chat-changes.ts). Nothing here can write.
  */
 
 /** What a chat may read, and no more: no write, and nothing a new scope would add by itself. */
@@ -103,9 +106,70 @@ const isOk = (res: HttpResponse) => res.statusCode >= 200 && res.statusCode < 30
 const isCatalogDown = (res: HttpResponse) =>
   res.statusCode === 503 && JSON.parse(res.body).code === 'catalog-unavailable';
 
-/** The chat's tools for one message, for `runChat`. */
-export function chatTools(caller: ChatCaller, deps: ChatToolDeps): ChatTool[] {
+/** The lookups whose answer lists jobs (`jobs`), each with its addresses in the fields below. */
+const JOB_LISTS: ReadonlySet<ChatToolName> = new Set([
+  'list_matches',
+  'search_jobs',
+  'list_applications',
+]);
+
+/**
+ * The jobs' addresses in a lookup's answer: from those two fields alone, never from a text that
+ * someone wrote (a title, a description). `text` is what the model gets: one past the size it reads
+ * is left out, so the list stays short.
+ */
+function jobLinks(name: ChatToolName, body: string, text: string): string[] {
+  if (!JOB_LISTS.has(name)) return [];
+  const { jobs } = JSON.parse(body) as { jobs?: { jobUrl?: unknown; applyUrl?: unknown }[] };
+  const read = text.slice(0, CHAT_LIMITS.toolResultChars);
+  const links = (jobs ?? [])
+    .flatMap(({ jobUrl, applyUrl }) => [jobUrl, applyUrl])
+    .filter((link): link is string => typeof link === 'string' && webAddress(link) !== undefined)
+    .filter((link) => read.includes(JSON.stringify(link)));
+  return [...new Set(links)];
+}
+
+/** What a tool gives the person's browser, beside its answer to the model. */
+export type ToolEvent = Extract<ChatEvent, { type: 'links' | 'change' }>;
+
+/** The chat's tools for one message, for `runChat`. `tell` hears what goes to the browser. */
+export function chatTools(
+  caller: ChatCaller,
+  deps: ChatToolDeps,
+  tell: (event: ToolEvent) => void,
+): ChatTool[] {
   const ctx = chatContext(caller, deps);
+  const changes = changeTools(ctx, (change) => tell({ type: 'change', change }));
+  return [...readTools(ctx, deps, tell), ...changes.map((tool) => logged(tool, deps))];
+}
+
+/** One log line for a suggestion: which tool, how long. Never what was suggested. */
+function logged(tool: ChatTool, deps: ChatToolDeps): ChatTool {
+  return {
+    ...tool,
+    run: async (input) => {
+      const started = deps.now();
+      let outcome = 'error';
+      try {
+        const answer = await tool.run(input);
+        outcome = 'answered';
+        return answer;
+      } finally {
+        deps.logger.info('Chat suggestion', {
+          tool: tool.name,
+          outcome,
+          ms: deps.now() - started,
+        });
+      }
+    },
+  };
+}
+
+function readTools(
+  ctx: ReadToolContext,
+  deps: ChatToolDeps,
+  tell: (event: ToolEvent) => void,
+): ChatTool[] {
   return CHAT_READ_TOOLS.map((name): ChatTool => {
     const tool: ReadTool = READ_TOOLS[name];
     const page = tool.page && pageUrl(deps.site, tool.page);
@@ -127,7 +191,10 @@ export function chatTools(caller: ChatCaller, deps: ChatToolDeps): ChatTool[] {
           if (res.unread?.length) outcome = `${outcome} partial: ${res.unread.join(', ')}`;
           const body = name === 'get_tailoring' ? withoutDownloads(res.body) : res.body;
           // First, so that a long answer cut to size keeps it.
-          return page ? `Open in JobDeputy: ${page}\n${body}` : body;
+          const text = page ? `Open in JobDeputy: ${page}\n${body}` : body;
+          const links = jobLinks(name, body, text);
+          if (links.length > 0) tell({ type: 'links', links });
+          return text;
         } finally {
           // Which tool, how it went, how long: never who, what was asked or what was found.
           deps.logger.info('Chat lookup', { tool: name, outcome, ms: deps.now() - started });
