@@ -42,6 +42,26 @@ export function SunIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** A speech bubble: the in-app chat, in the menu (#857). */
+export function ChatIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${className}`}
+    >
+      <path d="M5.5 4.75h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-6.75L7.5 20.5v-3.25h-2a2 2 0 0 1-2-2v-8.5a2 2 0 0 1 2-2z" />
+      <path d="M8 9.25h8M8 12.75h5" />
+    </svg>
+  );
+}
+
 /** A pencil: a group's Edit button on the Profile page. */
 export function EditIcon({ className = 'size-4' }: { className?: string }) {
   return (

@@ -98,7 +98,7 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
 
 ## Open
 
-- **Not decided:** whether a person without a key gets a small free amount of chat on JobDeputy's own model. Asked of the maintainer on 2026-12-23; settled before slice 3. Until then the chat needs the person's own key.
+- **Not decided:** whether a person without a key gets a small free amount of chat on JobDeputy's own model. Asked of the maintainer on 2026-12-23; still open. Slice 3 is built for the person's own key only; what someone without one sees is one component (`NoKey`), so either answer is a small change.
 - **Proved in slice 2a** (`tests/integration/src/chat.test.ts`, on a PR's own stack):
   - A Cognito access token with the web scope is accepted by a REST API's Cognito authorizer. API Gateway itself refuses no token and an ID token (401), and a forged token (403), before our code runs.
   - CORS works on a streamed answer: the preflight, the answer and the gateway's own refusals all name the web app's origin.
@@ -108,7 +108,13 @@ Job text can carry instructions aimed at the model, and wording alone doesn't st
   - The chat drops `get_tailoring`'s 5-minute links and gives the address of the app's page. It has its own words for the tools whose descriptions name one it doesn't have. The MCP server's answers are unchanged.
   - A model that can't use tools gets a plain message (`chat-no-tool-use`), and so does each other way a key or a provider can fail ([flow](../flows/chat.md#the-key-and-the-model)). The key check still doesn't test for tools.
   - The month's tokens are counted as 0009's other work does, in a write by itself: there is no result to store with them.
-- **Never run against a real provider.** Every test uses a pretend one, or the real provider code with only the network faked. Someone with a key of their own has to try it on dev before slice 3 ships. To measure then:
+- **Settled in slice 3b (the panel):**
+  - A conversation is kept under the person's ID in the tab, and also forgotten when the app opens with nobody signed in, as managed login's sign-out can leave the page before the app hears of it.
+  - An answer that is all thinking comes as `done` with no text. The web app says the model gave no answer, and offers Try again.
+  - Help says what the chat does today: it only answers. It names cards for changes once they exist (slice 4).
+- **For slice 4: links to job addresses need the tools' list in the stream.** An answer may link to a job address a tool gave (Safety), but the browser doesn't know which those are: the stream carries text only. Until it does, only JobDeputy's own pages are links, and every other address is plain text.
+- **Before the chat is on in prod:** people are told of the policy's change first, as the policy itself promises for an important one.
+- **Never run against a real provider.** Every test uses a pretend one, or the real provider code with only the network faked. Someone with a key of their own has to try it on dev before the chat is on in prod (slice 3 shipped to dev without it). To measure then:
   - Newer Claude models think by default, and thinking counts in the 2,000 output tokens of a call. An answer may be cut short, or be all thinking.
   - Whether a provider's wording for "this model can't use tools" is the one the code looks for. If not, the person gets `chat-model-refused`.
 - **Long conversations in some scripts leave no room for a lookup.** The budget counts 3 bytes as a token, to be safe. In English the longest conversation still leaves room (a unit test). 24,000 characters in a script with 3 bytes a character, such as Devanagari, don't: the model then answers without looking anything up.

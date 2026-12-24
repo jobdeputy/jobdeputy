@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MESSAGES_PER_DAY } from '@jobdeputy/shared/chat';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { PRIVACY_PATH } from '@/components/public/public-paths.ts';
@@ -5,7 +6,8 @@ import { QuestionList, TEXT_LINK_CLASS } from '@/components/public/question-list
 import { useConnect } from '@/components/public/use-connect.ts';
 import { Claude, ClaudeCode } from '@/components/settings/connect-page.tsx';
 import { useSaying } from '@/components/setup/parts.tsx';
-import { copy } from '@/copy/index.ts';
+import { copy, fill } from '@/copy/index.ts';
+import { useChatEndpoint } from '@/lib/chat/service.ts';
 import { type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { followLink } from '@/lib/router.ts';
 
@@ -24,6 +26,8 @@ export function HelpPage({
   const text = copy.helpPage;
   const { connect, pending } = useConnect(read);
   const { spoken, say } = useSaying();
+  // #857: only where the site has the in-app chat (not prod, nor the page as the build renders it).
+  const chat = Boolean(useChatEndpoint());
   return (
     <>
       <PageIntro id="help-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
@@ -70,6 +74,19 @@ export function HelpPage({
               </>
             ),
           },
+          ...(chat
+            ? [
+                {
+                  id: 'help-chat',
+                  title: text.chat.title,
+                  summary: (
+                    <p className="m-0">
+                      {fill(text.chat.summary, { count: String(DEFAULT_CHAT_MESSAGES_PER_DAY) })}
+                    </p>
+                  ),
+                },
+              ]
+            : []),
           {
             id: 'help-permissions',
             title: text.permissions.title,

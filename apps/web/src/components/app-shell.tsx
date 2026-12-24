@@ -1,4 +1,11 @@
-import { type MouseEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
+import {
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import {
   BriefcaseIcon,
   ClipboardIcon,
@@ -132,7 +139,14 @@ function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
  * place is marked (aria-current, and the prototype's 3px green edge, which survives forced
  * colours). `path` is the address shown.
  */
-export function AppNav({ path }: { path: string }) {
+export function AppNav({
+  path,
+  endRef,
+}: {
+  path: string;
+  /** After the last place: what a page puts there (MenuEnd; #857: the chat). */
+  endRef?: Ref<HTMLLIElement>;
+}) {
   const current = placeAt(path);
   const nav = useRef<HTMLElement>(null);
   useMenuBarHeight(nav);
@@ -149,13 +163,16 @@ export function AppNav({ path }: { path: string }) {
     >
       {/* Phones: one row of equal columns, a longer word taking the room it needs. #855: where the
           text is so large (200%) that the four words don't fit, their icons alone, larger, the
-          words still read out: never wider than the screen, no word broken. */}
-      <ul className="m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
+          words still read out: never wider than the screen, no word broken. #857: a fifth, the
+          chat, needs more room for the words. */}
+      <ul className="group/menu m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
         {PLACES.map((place) => (
           <li key={place.path} className="max-md:min-w-max max-md:flex-1">
             <PlaceLink place={place} current={place === current} />
           </li>
         ))}
+        {/* Empty, it is no item at all. */}
+        <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1" />
       </ul>
       <div className="max-md:hidden">
         <PlaceLink place={SETTINGS} current={SETTINGS === current} quiet />
@@ -163,6 +180,29 @@ export function AppNav({ path }: { path: string }) {
     </nav>
   );
 }
+
+/** How a place in the menu looks, and what stands beside them (#857: the chat's button). */
+export function menuItemClass({
+  current = false,
+  quiet = false,
+}: {
+  current?: boolean;
+  quiet?: boolean;
+} = {}): string {
+  return cn(
+    'flex items-center rounded-[11px] border border-transparent font-[650] whitespace-nowrap text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
+    'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px] max-md:@max-[12.5rem]:[&_svg]:size-6',
+    'md:min-h-12 md:gap-[13px] md:px-[13px] md:text-sm/tight md:focus-visible:outline-offset-2',
+    quiet && 'font-[550] text-muted-foreground',
+    // The green edge again on hover, or the link's own hover border paints over it.
+    current &&
+      'border-line bg-surface font-[700] text-ink max-md:border-b-green max-md:hover:border-b-green md:border-s-[3px] md:border-s-green md:ps-[11px] md:hover:border-s-green',
+  );
+}
+
+/** Its word, only read out where the bar has no room for the words (five of them need more). */
+export const MENU_WORD_CLASS =
+  'max-md:@max-[12.5rem]:sr-only max-md:@max-[17rem]:group-has-data-chat-entry/menu:sr-only';
 
 function PlaceLink({
   place,
@@ -179,18 +219,10 @@ function PlaceLink({
       href={place.path}
       aria-current={current ? 'page' : undefined}
       onClick={(event) => openPlace(event, place.path)}
-      className={cn(
-        'flex items-center rounded-[11px] border border-transparent font-[650] whitespace-nowrap text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
-        'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px] max-md:@max-[12.5rem]:[&_svg]:size-6',
-        'md:min-h-12 md:gap-[13px] md:px-[13px] md:text-sm/tight md:focus-visible:outline-offset-2',
-        quiet && 'font-[550] text-muted-foreground',
-        // The green edge again on hover, or the link's own hover border paints over it.
-        current &&
-          'border-line bg-surface font-[700] text-ink max-md:border-b-green max-md:hover:border-b-green md:border-s-[3px] md:border-s-green md:ps-[11px] md:hover:border-s-green',
-      )}
+      className={menuItemClass({ current, quiet })}
     >
       {place.icon}
-      <span className="max-md:@max-[12.5rem]:sr-only">{place.label}</span>
+      <span className={MENU_WORD_CLASS}>{place.label}</span>
     </a>
   );
 }

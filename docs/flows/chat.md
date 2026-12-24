@@ -2,20 +2,21 @@
 
 A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
 
-**Built so far (slices 2 and 3a):** the endpoint, its limits, the person's agreement for their key, and the reply by the model on that key, which can look things up in JobDeputy. On in dev and on personal and PR stacks, off in prod. No screen uses it yet, and it has never run against a real provider: every test uses the pretend `stub` one.
+**Built so far (slices 2 and 3):** the endpoint, its limits, the person's agreement for their key, the reply by the model on that key, which can look things up in JobDeputy, and the web app's panel. On in dev and on personal and PR stacks, off in prod. It has never run against a real provider: every test uses the pretend `stub` one, and the web app's tests a pretend endpoint.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
 ```mermaid
 sequenceDiagram
   actor P as Person
-  participant W as Web app (slice 3)
+  participant W as Web app, in the browser tab
   participant G as Chat's REST API
   participant C as Chat function
   participant DB as DynamoDB, S3
   participant K as KMS
   participant M as The person's provider
   P->>W: writes a message
+  W->>W: keeps it in the tab (sessionStorage), leaves out what is past the limits
   W->>G: POST /chat/messages {message, conversation}
   G->>G: checks the sign-in (Cognito, web scope) and its own rate limit
   G->>C: invokes with response streaming
@@ -35,6 +36,7 @@ sequenceDiagram
   end
   C->>DB: usage: the month's tokens on this key
   C-->>W: done, or error
+  W->>W: keeps the answer in the tab, shown as it came
 ```
 
 ## The switch
@@ -42,7 +44,7 @@ sequenceDiagram
 `chat` in `STAGES` (`infra/config/stages.ts`): `true` for dev, `false` for prod.
 
 - **Off:** none of the chat's resources exist, so there is nothing to call and nothing to pay for. A request to `/chat/messages` gets the HTTP API's 404.
-- **On:** the web app's `/config.json` has `chat: { url }`, the address to send a message to. Slice 3 reads it. Absent means off, as with `mcp`.
+- **On:** the web app's `/config.json` has `chat: { url }`, the address to send a message to. Absent means off, as with `mcp`: the web app then shows nothing of the chat, and the key's form asks for what it did before.
 - **To stop it quickly** where it is on: the cost mode `paused` ([runbook](../runbooks/crawl-limits.md#cost-modes-275)) refuses every message within 5 minutes, with all other AI work.
 
 ## The address
@@ -77,7 +79,7 @@ A refusal is a normal problem answer (`application/problem+json`). Otherwise the
 | `error` | `problem`: as the API's problem answers | Last, if the reply failed. What came before stays |
 | `done` | `usage`: `inputTokens`, `outputTokens` | Last, otherwise |
 
-API Gateway refuses a bad sign-in itself, with a bare `{ message }`: 401 for no token or an ID token, and 403 for a forged one. The web app should take either as a sign-in to renew; which one an expired token gets isn't tested.
+API Gateway refuses a bad sign-in itself, with a bare `{ message }`: 401 for no token or an ID token, and 403 for a forged one. The web app takes either as a sign-in to renew (Sign in again); which one an expired token gets isn't tested.
 
 A stream that ends with neither `done` nor `error` was cut off. The browser's `EventSource` can't send a `POST`, so the web app reads the stream with `fetch`.
 
@@ -161,6 +163,25 @@ It reads what those tools read, and nothing else. An infra test pins the whole l
 
 No other write, and no right to Bedrock. The routes' code also asks for the names of the `audit` and `sources` tables, and of the KMS key for the voluntary answers; the function gets the names and no right to them.
 
+## In the web app
+
+**Where.** A **Chat** button in the menu, after the places: beside the page on a wide screen, in the bar at the foot of a phone's. The panel opens beside the page from 1280px, as a region the page makes room for, and over it below that, as a dialog (the whole screen on a phone). It stays as it is from page to page. It is not in the set-up, nor on the page that lets an assistant in.
+
+**What it asks for first.** The endpoint's own rule, read from `GET /me/ai-keys` and `/me/ai-settings` (`chatKey`): one line and one next step for no key, a key not chosen, one being checked, one that failed, and one without the agreement. The agreement is asked for in the words of the key's form, and taken back on the key's card in Settings. A key saved where the chat is on is asked for both at once, in one sentence, and the save sends `chatConsent: true` with it.
+
+**The ready asks** ("What should I apply to today?") are plain links to the app's pages: no AI, with or without a key.
+
+**The conversation** is in `sessionStorage` under `jobdeputy.chat:<user ID>` (the token's `sub`), and nowhere else: never in `localStorage`.
+
+- It survives a reload. It goes with New conversation, at sign-out, when the app opens with nobody signed in, and when someone else signs in in the same tab.
+- It is saved in the step that changes it, so nothing is left to save after a sign-out. An answer on its way is given up then.
+- What is sent is trimmed to the last 10 exchanges and 24,000 characters, whole exchanges only (`turnsToSend`). The first time something is left out, the conversation says so, once. A message that got no answer isn't sent again with the next one.
+- A browser that reopens a closed tab may bring its `sessionStorage` back: that is the browser's, and out of the app's hands.
+
+**An answer** is one of: on its way, done, stopped by the person, or failed. A failed one keeps what arrived, says it isn't complete and why, and offers the one next step: Try again (the same message, in its place), the key's page, or signing in. Each `code` has the web app's own words (`copy.chat.problems`); one it doesn't know gets a general sentence, never the endpoint's text. An answer with no end after 75 seconds is given up. One that is `done` with no text is said to be empty.
+
+**What an answer may show** ([0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md#safety)). It is drawn as React elements from a small part of Markdown: paragraphs, line breaks, lists, bold and code. HTML stays the characters it is, and a picture is only its words and address. The one thing to press is a link to a page of this app, by where the browser would really go: this origin, no sign-in name in it, a page of the app, and not `/connect`. Only its path is kept. Any other address, a job's included, is plain text shown in full, whatever words it was given.
+
 ## Stored and logged
 
 - **Stored:** the counters `GRANT#chat#MIN#…` (a day) and `GRANT#chat#DAY#…` (7 days), and the tokens of the month on the key (`AI#<month>#own#…`, task `chat`), all in `usage` ([data model](../data-model.md)). `GET /me/ai-usage` shows those tokens. If counting them fails, the answer stands and an error is logged.
@@ -172,6 +193,9 @@ No other write, and no right to Bedrock. The routes' code also asks for the name
 | What | Where |
 |---|---|
 | The contract | `packages/shared/src/chat.ts` |
+| The web app: the stream's reader, the conversation in the tab | `apps/web/src/lib/chat/` |
+| The web app: the button, the panel, its states, what an answer may show | `apps/web/src/components/chat/` |
+| The test build's endpoint, with a switch for each problem | `apps/web/src/lib/api/fake-chat.ts` |
 | The function | `apps/api/src/chat.ts` |
 | The chat agreement: given, withdrawn, stored | `apps/api/src/ai.ts`, `packages/db/src/ai-key-repository.ts` (`setChatConsent`) |
 | The key, the model and the reply | `apps/api/src/chat-reply.ts`, on `runChat` in `packages/llm/src/chat.ts` |

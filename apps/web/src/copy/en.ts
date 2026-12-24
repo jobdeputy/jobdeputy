@@ -1516,6 +1516,104 @@ export const en = {
       delete: 'Delete your account',
     },
   },
+  /**
+   * #857 (0036): the in-app chat, only on sites that have it (not prod). The deputy speaks. Each
+   * reason there is no answer is the web's own words for the endpoint's `code` (docs/flows/chat.md).
+   */
+  chat: {
+    /** In the menu: opens and closes the panel. */
+    open: 'Chat',
+    title: 'Chat',
+    close: 'Close chat',
+    clear: 'New conversation',
+    cleared: 'New conversation started.',
+    loading: 'Loading your chat',
+    loadFailed: 'Your chat didn’t load.',
+    retry: 'Try again',
+    greeting: 'Hi, I’m your deputy. Ask me about your jobs, résumés and applications.',
+    /** The ready asks: links to the app's own pages, with no AI. */
+    asks: {
+      label: 'Go straight to it',
+      apply: 'What should I apply to today?',
+      waiting: 'What is waiting on me?',
+      tailor: 'Tailor my résumé',
+    },
+    /** Before a key can answer: one line, and the one next step. */
+    noKey: { line: 'Add your own AI key to chat.', action: 'Add your key' },
+    /** A key is saved, but the free model (or no AI) is chosen. */
+    notChosen: {
+      line: 'To chat, choose your own key as your AI model.',
+      action: 'Choose your key',
+    },
+    checking: {
+      line: 'Your {provider} key is being checked. You can chat as soon as it’s ready.',
+      action: 'See your key',
+    },
+    stalled: { line: 'The check of your {provider} key didn’t finish.', action: 'Check your key' },
+    invalid: { line: 'Your {provider} key doesn’t work. {reason}', action: 'Fix your key' },
+    agreement: {
+      title: 'One thing before we chat',
+      required: 'Tick this to chat: what you write goes to {provider}.',
+      agree: 'Start chatting',
+      saving: 'Saving',
+      agreed: 'You can chat now.',
+    },
+    /** The box, and the conversation. */
+    message: 'Your message',
+    placeholder: 'Ask about your job search',
+    left: { one: '{count} character left', other: '{count} characters left' },
+    longest: 'That’s the longest a message can be: {max} characters.',
+    send: 'Send',
+    stop: 'Stop',
+    conversation: 'Conversation',
+    you: 'You',
+    deputy: 'Your deputy',
+    answering: 'Looking into it…',
+    stopped: 'You stopped this answer.',
+    incomplete: 'This answer isn’t complete.',
+    notices: {
+      older_dropped:
+        'This conversation is long, so I no longer read its oldest messages. Start a new one for a new topic.',
+      partial: 'I had to stop early, so this answer may not be complete.',
+      cut_short: 'This answer was cut short: it reached the longest one your model may give.',
+    },
+    /** A job's address in an answer that has no words of its own. */
+    openJob: 'Open this job',
+    toKey: 'Go to Your own AI key',
+    signIn: 'Sign in again',
+    signInFailed: 'That didn’t open the sign-in page. Try again.',
+    problems: {
+      'chat-needs-own-key': 'The chat works with your own AI key. Add one, and choose it.',
+      'chat-key-checking': 'Your key is still being checked. Try again in a minute.',
+      'chat-key-invalid': 'Your key doesn’t work. Check it or replace it.',
+      'chat-needs-agreement': 'You haven’t agreed to the chat using this key yet.',
+      'chat-minute-limit': 'That was a lot of messages in a minute. Try again in {wait}.',
+      'chat-minute-limit-now': 'That was a lot of messages in a minute. You can try again now.',
+      'chat-daily-limit': 'You’ve sent today’s messages. You can send more from {time}.',
+      'cost-paused':
+        'JobDeputy has paused the chat for a while to keep costs down. Everything you saved is still here. Try again later.',
+      'chat-key-rejected': 'Your AI provider rejected your key. Check it or replace it.',
+      'chat-model-not-found':
+        'Your key can’t use the model you chose: the key has no access to it, its name is wrong, or the provider has retired it. Change the model.',
+      'chat-no-credit':
+        'Your key has no credit or quota left with your AI provider. Add some there, then try again.',
+      'chat-model-refused': 'Your AI provider refused this for your model. Try another model.',
+      'chat-no-tool-use':
+        'Your model can’t look things up in JobDeputy, which the chat needs. Choose another model.',
+      'chat-too-long':
+        'This conversation is longer than your model can read. Start a new one, or ask something shorter.',
+      'chat-busy': 'Your AI provider is busy. Try again in a minute.',
+      'chat-unavailable': 'Your AI provider stopped responding. Try again in a moment.',
+      'chat-failed': 'Something went wrong on our side. Try again.',
+      'account-deleted': 'This account is closed, so the chat is too.',
+      'signed-out': 'Your session has ended. Sign in again to go on.',
+      invalid: 'That message couldn’t be sent. Make it shorter, or start a new conversation.',
+      offline: 'JobDeputy can’t be reached. Check your connection, then try again.',
+      'cut-off': 'The answer was cut off. Try again.',
+      empty: 'Your model gave no answer. Try again, or ask it another way.',
+      unknown: 'That didn’t work. Try again in a moment.',
+    },
+  },
   /** The jobs area's one table (#52), on every tab. */
   jobsTable: {
     /** Read out when a column is sorted. */
@@ -3632,6 +3730,9 @@ export const en = {
         modelHint: 'As {provider} writes it. We recommend {model}.',
         consent:
           'Send my job data and profile, including my whole résumé (to tailor it), to {provider} with this key. It leaves JobDeputy’s Region.',
+        /** #857: the same, where the site has the in-app chat: what the chat sends too. */
+        consentWithChat:
+          'Send my job data and profile, including my whole résumé (to tailor it), and my chat messages and applications (to answer them), to {provider} with this key. It leaves JobDeputy’s Region.',
         consentRequired: 'Tick this to save the key: your data goes to {provider} with it.',
         /** Why the key or model typed won't be taken, before anything is sent. */
         keyMissing: 'Paste your {provider} key.',
@@ -3645,6 +3746,13 @@ export const en = {
         saving: 'Saving',
         cancel: 'Cancel',
         saved: 'Your {provider} key is saved and being checked.',
+      },
+      /** #857: on a key the in-app chat may use (the chat itself asks for it). */
+      chat: {
+        line: 'The chat may use this key.',
+        stop: 'Stop using it for the chat',
+        stopping: 'Saving',
+        stopped: 'The chat no longer uses your {provider} key.',
       },
       confirm: {
         eyebrow: 'Remove key',
@@ -4709,6 +4817,12 @@ export const en = {
           why: 'To read your profile, answers and résumés with your own sign-in, and to save what you choose to save.',
         },
       ],
+    },
+    /** #857: only where the site has the in-app chat. */
+    chat: {
+      title: 'Can I chat with my deputy?',
+      summary:
+        'Yes, with your own OpenAI or Anthropic key. Ask in your own words what to apply to, what is waiting on you, or about a job. Your deputy can read your profile, jobs, résumés and applications to answer. It only answers: it never changes anything, and it can’t apply for you. You can send up to {count} messages a day. Conversations aren’t kept: closing the tab or signing out clears them.',
     },
     permissions: {
       title: 'What can a connected assistant do?',
@@ -6216,7 +6330,7 @@ export const en = {
     tabTitle: 'Privacy',
     /** "Effective December 5, 2026". Blocks may say {email} (a link to the support address), {operator} and {maintainers} (a link to the contributors). */
     updated: 'Effective {date}',
-    date: 'December 5, 2026',
+    date: 'December 23, 2026',
     /**
      * Who runs JobDeputy, as the law names it. No postal address: email is the only contact (the
      * maintainer's call, 2026-12-05). Change it only with the maintainer's approval.
@@ -6271,7 +6385,7 @@ export const en = {
               'Voluntary self-identification answers (such as gender, race, veteran and disability status), only if you give them. They are encrypted, used only to fill those same questions on applications, and never sent to an AI model or shown to an assistant.',
               'Your résumés, the tailored résumés and cover letters made from them, and answer drafts.',
               'The careers pages you ask us to search, the jobs found there, how well each fits you, and your applications and their stages.',
-              'If you add your own AI key: the key, encrypted, and when you agreed to use it.',
+              'If you add your own AI key: the key, encrypted, and when you agreed to use it, and to use it for the chat.',
               'The assistants you connect, what each may do, and when each was last used.',
               'A history of changes to your account, and counts of what you used (for example AI tokens per month). It holds no answers, résumé text or keys.',
               'Problem reports you send: what you write, the page, the app version, your browser, and recent error codes. Never your answers, résumés or email address.',
@@ -6295,7 +6409,7 @@ export const en = {
               'Automatically, when you use the Services: your IP address and browser, which our hosting sees on every visit. We use them only to deliver the Services and keep them secure, and they can appear in service logs.',
             ],
           },
-          'We use no advertising or analytics tools and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in. We don’t track you across other sites, so we treat every visit the same whether or not your browser sends a Do Not Track signal.',
+          'We use no advertising or analytics tools and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in, and an open chat conversation in the tab’s storage until you close the tab or sign out. We don’t track you across other sites, so we treat every visit the same whether or not your browser sends a Do Not Track signal.',
         ],
       },
       {
@@ -6314,10 +6428,10 @@ export const en = {
         id: 'ai',
         title: 'Which AI models see it?',
         summary:
-          'Our own AI model runs on Amazon Web Services in the United States. If you add your own OpenAI or Anthropic key, a task’s text goes to that provider instead.',
+          'Our own AI model runs on Amazon Web Services in the United States. If you add your own OpenAI or Anthropic key, a task’s text goes to that provider instead, and so do your chat messages.',
         details: [
           'By default, JobDeputy’s AI model runs on Amazon Web Services (Amazon Bedrock), in the same United States Region as your data. Amazon processes this text for us and does not use it to train AI models.',
-          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile and your résumé) goes to that provider, under its terms and privacy policy, for the tasks you start. We ask for your agreement before a key is first used, and you can remove a key at any time.',
+          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile and your résumé) goes to that provider, under its terms and privacy policy, for the tasks you start. The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider. JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out. We keep only counts: the messages you sent, and the AI tokens they used. We ask for your agreement before a key is first used, and before the chat first uses it, and you can remove a key at any time.',
         ],
       },
       {
@@ -6327,7 +6441,7 @@ export const en = {
           'An assistant you connect, such as Claude, can read and change only what you allowed, and only while it stays connected. It applies for you on its own only if you turn on auto-apply.',
         details: [
           'What you allow is chosen when you connect it, and listed in Help. What the assistant reads goes to its provider, under the provider’s terms and privacy policy.',
-          'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only the requests it sends to JobDeputy, which may include text from your conversation that the assistant chose to send.',
+          'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with an assistant you connect, only the requests it sends to JobDeputy, which may include text from your conversation that the assistant chose to send. (The chat inside JobDeputy is different: see “Which AI models see it?”.)',
           'If you turn on auto-apply for one assistant, it may submit applications for you without asking each time, within the limits you set in the app. JobDeputy itself never submits: it records what the assistant reports it sent. Auto-apply pauses if anything looks wrong, and you can turn it off at any time.',
           'You can change what an assistant may do, or disconnect it, at any time: open Settings, then AI assistants. One unused for 90 days is disconnected.',
         ],

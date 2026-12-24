@@ -21,9 +21,11 @@ import {
   OWN_KEY_PROVIDERS,
   type OwnKeyProvider,
   RECOMMENDED_MODEL,
+  setChatConsent,
   useAiModel,
 } from '@/lib/api/ai.ts';
 import { ApiError, DEFAULT_RETRY_AFTER_SECONDS, useApi } from '@/lib/api/index.ts';
+import { useChatEndpoint } from '@/lib/chat/service.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** Where a key of each provider starts, as the API checks it (`saveAiKeyInput`). */
@@ -243,7 +245,15 @@ function ModelChoice({ model, say }: { model: AiModel; say: (words: string) => v
                 />
                 <span className="grid gap-0.5">
                   <span className="text-[0.9375rem] font-[680] text-ink">{option.label}</span>
-                  <span className="text-[0.8125rem] text-muted-foreground">{option.note}</span>
+                  {/* The quiet grey is too light on the chosen one's green (4.48:1, not 4.5). */}
+                  <span
+                    className={cn(
+                      'text-[0.8125rem]',
+                      checked ? 'text-ink-soft' : 'text-muted-foreground',
+                    )}
+                  >
+                    {option.note}
+                  </span>
                 </span>
               </label>
             );
@@ -313,6 +323,8 @@ function KeyCard({
   const [removing, setRemoving] = useState<{ pending: boolean; error: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const editButton = useRef<HTMLButtonElement>(null);
+  // #857: whether the site has the in-app chat.
+  const chat = Boolean(useChatEndpoint());
   const named = (
     <span className="sr-only"> {fill(text.forProvider, { provider: providerName })}</span>
   );
@@ -378,6 +390,25 @@ function KeyCard({
     }
   }
 
+  const [withdrawing, setWithdrawing] = useState(false);
+  /** #857: the chat may no longer use this key; the rest goes on as agreed. */
+  async function withdrawChat() {
+    setWithdrawing(true);
+    setError(null);
+    try {
+      await setChatConsent(api, provider, false);
+      // Its own button goes: focus to the card's Replace key.
+      editButton.current?.focus();
+      say(fill(text.chat.stopped, { provider: providerName }));
+    } catch (caught) {
+      const changed =
+        caught instanceof ApiError && (caught.kind === 'conflict' || caught.kind === 'not-found');
+      if (!changed) setError(failed(caught));
+    }
+    await refresh();
+    setWithdrawing(false);
+  }
+
   const stalled = saved !== undefined && isStalledCheck(saved, Date.now());
   const status = saved
     ? saved.status === 'checking'
@@ -418,7 +449,7 @@ function KeyCard({
                 saved?.status === 'valid' && 'bg-green-wash text-green-ink',
                 saved?.status === 'checking' && !stalled && 'bg-paper-deep text-ink-soft',
                 (saved?.status === 'invalid' || stalled) && 'border border-orange text-danger-ink',
-                !saved && 'bg-paper-deep text-muted-foreground',
+                !saved && 'bg-paper-deep text-ink-soft',
               )}
             >
               {keyState(saved, Date.now())}
@@ -440,6 +471,7 @@ function KeyCard({
       {editing ? (
         <KeyForm
           provider={provider}
+          chat={chat}
           replacing={saved !== undefined}
           initialModel={saved?.modelId ?? RECOMMENDED_MODEL[provider]}
           onDone={async (savedKey) => {
@@ -501,6 +533,20 @@ function KeyCard({
           )}
         </div>
       )}
+      {chat && !editing && saved?.chatConsentAt && saved.status !== 'checking' && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-soft">
+          <p className="m-0">{text.chat.line}</p>
+          <Button
+            variant="outline"
+            pending={withdrawing}
+            pendingLabel={text.chat.stopping}
+            onClick={() => void withdrawChat()}
+          >
+            {text.chat.stop}
+            {named}
+          </Button>
+        </div>
+      )}
       {error && <p className="m-0 text-sm font-[650] text-danger-ink">{error}</p>}
       <ConfirmSheet
         open={removing !== null}
@@ -528,12 +574,15 @@ function KeyCard({
  */
 function KeyForm({
   provider,
+  chat,
   replacing,
   initialModel,
   onDone,
   failed,
 }: {
   provider: OwnKeyProvider;
+  /** #857: the site has the in-app chat: the agreement covers it too. */
+  chat: boolean;
   replacing: boolean;
   initialModel: string;
   /** The key as saved (the API's answer), or nothing when the form was left. */
@@ -545,7 +594,11 @@ function KeyForm({
   const api = useApi();
   const [apiKey, setApiKey] = useState('');
   const [modelId, setModelId] = useState(initialModel);
-  const [consent, setConsent] = useState(false);
+  // The sentence that was ticked: never a yes to another one, should the page only then learn that
+  // the site has the chat.
+  const [agreed, setAgreed] = useState<string | null>(null);
+  const sentence = fill(chat ? text.consentWithChat : text.consent, { provider: providerName });
+  const consent = agreed === sentence;
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -568,7 +621,13 @@ function KeyForm({
   const modelProblem = modelIdSchema.safeParse(modelId).success
     ? null
     : fill(text.modelFormat, { provider: providerName, model: RECOMMENDED_MODEL[provider] });
-  const checked = saveAiKeyInput(provider).safeParse({ apiKey: key, modelId, consent });
+  const checked = saveAiKeyInput(provider).safeParse({
+    apiKey: key,
+    modelId,
+    consent,
+    // With the save, not after: a new key is being checked, and takes no agreement meanwhile.
+    ...(chat ? { chatConsent: consent } : {}),
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -624,12 +683,12 @@ function KeyForm({
           <input
             type="checkbox"
             checked={consent}
-            onChange={(event) => setConsent(event.target.checked)}
+            onChange={(event) => setAgreed(event.target.checked ? sentence : null)}
             aria-invalid={consentError ? true : undefined}
             aria-describedby={consentError ? consentId : undefined}
             className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
           />
-          {fill(text.consent, { provider: providerName })}
+          {sentence}
         </label>
         {consentError && (
           <p id={consentId} className="m-0 text-[0.8125rem] font-[650] text-danger-ink">

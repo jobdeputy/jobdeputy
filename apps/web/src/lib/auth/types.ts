@@ -37,6 +37,12 @@ export type Auth = {
    */
   isAdmin(): Promise<boolean>;
   /**
+   * #857: the signed-in person's ID as their token has it (Cognito's `sub`, the API's `userId`), to
+   * keep what this browser holds for them apart from anyone else's. Null when nobody is signed in;
+   * fails `offline` when the token can't be read now.
+   */
+  userId(): Promise<string | null>;
+  /**
    * Leaves for managed login: its sign-in form, or its create-account form (`sign-up`). Resolves
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
    */

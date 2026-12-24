@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from 'react';
 import { AdminPage } from '@/components/admin/admin-page.tsx';
 import { type AppPagePath, CONSENT_PAGE_PATH, pageAt, placeAt } from '@/components/app-shell.tsx';
+import { Chat } from '@/components/chat/chat.tsx';
 import { ApplicationsPage } from '@/components/jobs/applications-page.tsx';
 import { MatchesPage } from '@/components/jobs/matches-page.tsx';
 import { SearchPage } from '@/components/jobs/search-page.tsx';
@@ -67,6 +68,7 @@ export function SignedInPage({
     <div className="grid w-full max-w-[1120px] grid-cols-[minmax(0,1fr)] content-start gap-8">
       {place?.tabs && <PlaceTabs label={place.label} tabs={place.pages} path={page.path} />}
       {PAGE_AT[page.path]({ email, profile, onSignedOut })}
+      <Chat key={email} email={email} />
     </div>
   );
 }
