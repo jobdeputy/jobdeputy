@@ -5,7 +5,7 @@ import { cardWords } from '@/components/chat/words.ts';
 import { isAppliedStage } from '@/components/jobs/stage-steps.tsx';
 import { APPLICATIONS_TAB, MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import type { FactRow } from '@/components/profile/group.tsx';
-import { kindFacts, whereFacts } from '@/components/profile/search-facts.ts';
+import { kindFacts, whereFacts, wordsFact } from '@/components/profile/search-facts.ts';
 import { TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -216,7 +216,8 @@ function shownOf(change: ChatChange): Shown {
 /** Each search setting in the Profile page's words, in the order it shows them. */
 function factsOf(settings: ChatSearchSettings): Record<keyof ChatSearchSettings, FactRow> {
   const [seniority, workplace, employmentTypes] = kindFacts(settings);
-  const [locations, minSalary, excludeKeywords] = whereFacts(settings);
+  const [locations, minSalary] = whereFacts(settings);
+  const excludeKeywords = wordsFact(settings);
   const sponsors = copy.profilePage.preferences.sponsors;
   return {
     ...{ seniority, workplace, employmentTypes, locations, minSalary, excludeKeywords },

@@ -722,13 +722,28 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileResume,
   },
-  // #674: Your search, its Places and pay form open with a pay floor and a word to leave out typed.
+  // #674: Your search, its Places and pay form open with a pay floor typed.
   {
     name: 'profile-search',
     path: '/',
     open: 'Get started free',
     still: true,
     steps: toProfileSearch,
+  },
+  // #1036: Your search's More filters, its form open with nothing set, then with all of it set.
+  {
+    name: 'profile-more-filters',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMoreFilters,
+  },
+  {
+    name: 'profile-more-filters-filled',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMoreFiltersFilled,
   },
   // #674: what Claude saved (a skill it'll learn, the search settings), marked with the day.
   {
@@ -1709,14 +1724,38 @@ async function toProfileResume(page: Page) {
   await scrolledTo(section);
 }
 
-/** #674: Your search's Places and pay form, a pay floor and a word to leave out typed. */
+/** #674: Your search's Places and pay form, a pay floor typed. */
 async function toProfileSearch(page: Page) {
   await toSignedIn(page);
   await openProfileSection(page, 'search', { all: true });
   await press(page.getByRole('button', { name: 'Edit Places and pay' }));
   await page.getByLabel('Lowest pay (USD a year)').fill('150000');
-  await page.getByLabel('Leave out jobs that mention').fill('crypto');
   await scrolledTo(page.getByRole('heading', { level: 2, name: 'Your search' }));
+}
+
+/** #1036: Your search's More filters form, nothing set. */
+export async function toMoreFilters(page: Page) {
+  await toSignedIn(page);
+  await openProfileSection(page, 'search', { all: true });
+  await press(page.getByRole('button', { name: 'Edit More filters' }));
+  await page.getByRole('textbox', { name: 'Leave out companies' }).waitFor();
+  await scrolledTo(page.getByRole('heading', { level: 3, name: 'More filters' }));
+}
+
+/** #1036: the same form, each filter set and not saved yet. */
+async function toMoreFiltersFilled(page: Page) {
+  await toMoreFilters(page);
+  const company = page.getByRole('textbox', { name: 'Leave out companies' });
+  for (const name of ['Litware', 'Fourth Coffee', 'Example Staffing and Recruiting Partners']) {
+    await company.fill(name);
+    await company.press('Enter');
+  }
+  await page.getByLabel('Leave out jobs that mention').fill('crypto');
+  await page.getByLabel('Posted', { exact: true }).selectOption('month');
+  await page.getByRole('checkbox', { name: 'Only jobs that state pay' }).check();
+  // "… added." is said for a few seconds, then gone.
+  await page.getByText(/ added\.$/).waitFor({ state: 'hidden' });
+  await scrolledTo(page.getByRole('heading', { level: 3, name: 'More filters' }));
 }
 
 /** #674: after Claude drafted for a company (the fake's "drafted" board), what it saved, marked. */

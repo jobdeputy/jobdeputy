@@ -134,6 +134,7 @@ test('names the companies left out and the posting time an assistant saved (#103
     page.getByText(/^Using your saved filters: Remote, .*posted in the last 3 days, leaving out 2/),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Change them' })).toBeVisible();
+  await expect(page.getByText('Left out: 12 posted earlier.')).toBeVisible();
   const jobs = page.getByRole('region', { name: /open jobs for “site reliability engineer”$/ });
   await expect(jobs.getByText('Tailspin Toys')).toBeVisible();
   await expect(jobs.getByText('Litware')).toHaveCount(0);
@@ -183,11 +184,11 @@ test('says when the spelling was put right, names the saved roles, and no line s
   expect(parts.filter((part) => part.lines > 1)).toEqual([]);
 });
 
-test('Change them opens Profile at the Job preferences', async ({ page }) => {
+test('Change them opens Profile at the search settings (#1036)', async ({ page }) => {
   await show(page, 'search-role-jobs');
   await press(page.getByRole('link', { name: 'Change them' }));
-  await expect(page).toHaveURL(/\/profile#preferences$/);
-  const titles = page.getByRole('button', { name: 'Edit Target roles' });
+  await expect(page).toHaveURL(/\/profile#search$/);
+  const titles = page.getByRole('button', { name: 'Edit Level and how you work' });
   await expect(titles).toBeInViewport({ ratio: 1 });
   const box = await titles.boundingBox();
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(await viewEnd(page));

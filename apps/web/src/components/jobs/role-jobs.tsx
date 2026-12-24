@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef } from 'react';
 import { searchRefusal } from '@/components/jobs/find-errors.ts';
 import { JobItem, KeepNote, useKeepJob } from '@/components/jobs/first-jobs.tsx';
 import {
+  leftOutText,
   savedFiltersText,
   savedRolesText,
   understoodParts,
@@ -16,8 +17,9 @@ import type { useOpenJobs } from '@/lib/api/open-jobs.ts';
 import { followLink } from '@/lib/router.ts';
 
 const text = copy.searchPage.role;
-/** Profile's Job preferences, where the saved filters are changed. */
+/** Where what was saved is changed on the Profile page: the target roles, and the filters. */
 const PREFERENCES = '/profile#preferences';
+const SEARCH = '/profile#search';
 const TITLE_ID = 'role-jobs-title';
 
 type Search = ReturnType<typeof useOpenJobs>;
@@ -53,6 +55,7 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
   if (!pages || !last) return null;
   const roles = savedRolesText(pages[0]?.savedFilters);
   const filters = savedFiltersText(pages[0]?.savedFilters);
+  const leftOut = leftOutText(pages[0]?.leftOut);
   const understood = understoodParts(pages[0]?.understood);
   const corrected = pages[0]?.understood?.query;
   const searched = corrected || words;
@@ -79,15 +82,17 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
       {roles && (
         <p className="m-0 text-sm text-muted-foreground">
           {fill(text.roles, { list: roles })}
-          {!filters && <ChangeThem />}
+          {!filters && <ChangeThem at={PREFERENCES} />}
         </p>
       )}
       {filters && (
         <p className="m-0 text-sm text-muted-foreground">
           {fill(text.filters.line, { list: filters })}
-          <ChangeThem />
+          {/* With roles above, their section, just before the filters' own. */}
+          <ChangeThem at={roles ? PREFERENCES : SEARCH} />
         </p>
       )}
+      {leftOut && <p className="m-0 text-sm text-muted-foreground">{leftOut}</p>}
       {pages.some((page) => page.partial) && (
         <p className="m-0 text-sm text-muted-foreground">{text.partial}</p>
       )}
@@ -96,13 +101,13 @@ export function RoleAnswer({ words, search }: { words: string; search: Search })
 }
 
 /** After what the person saved: where it is changed. */
-function ChangeThem() {
+function ChangeThem({ at }: { at: string }) {
   return (
     <>
       {' '}
       <a
-        href={PREFERENCES}
-        onClick={(event) => followLink(event, PREFERENCES)}
+        href={at}
+        onClick={(event) => followLink(event, at)}
         className="inline-block font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
       >
         {text.filters.change}

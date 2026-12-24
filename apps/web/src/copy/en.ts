@@ -1770,6 +1770,24 @@ export const en = {
         } as Record<string, string>,
         payStated: 'only jobs that state pay',
       },
+      /** #1036: how many jobs only one filter left out; {list}: "4 from companies you leave out". */
+      leftOut: {
+        line: 'Left out: {list}.',
+        excludeCompanies: {
+          one: '{count} from a company you leave out',
+          other: '{count} from companies you leave out',
+        },
+        excludeWords: {
+          one: '{count} with a word you leave out',
+          other: '{count} with words you leave out',
+        },
+        postedWithin: { one: '{count} posted earlier', other: '{count} posted earlier' },
+        payStatedOnly: { one: '{count} with no stated pay', other: '{count} with no stated pay' },
+        minPay: {
+          one: '{count} that pays less than you want',
+          other: '{count} that pay less than you want',
+        },
+      },
       more: 'More',
       moreLabel: 'More open jobs',
       loadingMore: 'Loading more…',
@@ -4289,14 +4307,35 @@ export const en = {
         payHint: 'Jobs that say they pay less are kept out. Leave it empty for any pay.',
         payInvalid: 'Enter the pay as a number, such as 120000.',
         defaultCurrency: 'USD',
-        exclude: 'Leave out jobs that mention',
-        excludeHint: 'One word or phrase a line, up to 50.',
-        excludeInvalid: 'Each line can be up to 60 characters, and up to 50 lines.',
       },
-      /** #1036: settings an assistant can save, shown only while they are on. */
+      /** #1036: what leaves a job out of the results, off unless saved. */
       leaveOut: {
+        title: 'More filters',
+        /** A filter with nothing saved. */
+        off: 'Off',
+        /** None of them is on. */
+        none: 'None on. Leave out companies or words, or see only recent jobs or jobs that state pay.',
         companies: 'Leave out companies',
+        companiesHint:
+          'Matched by the company’s name as the posting gives it. A company posting under another name can still appear.',
+        add: 'Add',
+        addName: 'Add company',
+        added: '{company} added.',
+        listName: 'Companies left out',
+        remove: 'Remove',
+        removeName: 'Remove {company}',
+        removed: '{company} removed.',
+        empty: 'Type a company’s name first.',
+        duplicate: '{company} is already in your list.',
+        full: 'You can leave out up to {max} companies. Remove one to add another.',
+        tooLong: 'Use at most {max} characters.',
+        companiesInvalid: 'Check the company names: up to 50, each up to 100 characters.',
+        words: 'Leave out jobs that mention',
+        wordsHint: 'One word or phrase a line, up to 50. Only job titles are checked.',
+        wordsInvalid: 'Each line can be up to 60 characters, and up to 50 lines.',
         posted: 'Posted',
+        anyTime: 'Any time',
+        postedHint: 'A job that gives no date is still shown.',
         postedWithin: {
           day: 'In the last day',
           three_days: 'In the last 3 days',
@@ -4305,6 +4344,9 @@ export const en = {
         } as Record<string, string>,
         pay: 'Stated pay',
         payStated: 'Only jobs that state pay',
+        payHint: 'Most postings state no pay, so this hides most jobs.',
+        applies:
+          'These apply to your next searches. A job already in Jobs for you stays until a search reads it again.',
       },
       levelNames: {
         intern: 'Intern',

@@ -251,22 +251,32 @@ describe('Your search (#674)', () => {
     expect(facts('Places and pay')).toEqual([
       'Places: Austin, United States',
       'Lowest pay: 150,000 USD a year',
-      'Leave out jobs that mention: Not added',
+    ]);
+    expect(facts('More filters')).toEqual([
+      'Leave out companies: Off',
+      'Leave out jobs that mention: Off',
+      'Posted: Off',
+      'Stated pay: Off',
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit Places and pay' }));
     fireEvent.change(screen.getByLabelText('Lowest pay (USD a year)'), {
       target: { value: '160,000' },
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(facts('Places and pay')).toContain('Lowest pay: 160,000 USD a year'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit More filters' }));
     fireEvent.change(screen.getByLabelText('Leave out jobs that mention'), {
       target: { value: 'crypto\n\n  gambling ' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(facts('Places and pay')).toContain('Leave out jobs that mention: crypto, gambling'),
+      expect(facts('More filters')).toContain('Leave out jobs that mention: crypto, gambling'),
     );
     expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
-      version: 2,
+      version: 3,
       minSalary: { amount: 160000, currency: 'USD', period: 'year' },
       excludeKeywords: ['crypto', 'gambling'],
       seniority: ['senior'],
@@ -276,7 +286,7 @@ describe('Your search (#674)', () => {
   });
 });
 
-describe('settings no form sets yet (#1036)', () => {
+describe('the leave-out settings (#1036)', () => {
   const settings = {
     excludeCompanies: ['Example Corp'],
     postedWithin: 'week',
@@ -284,7 +294,7 @@ describe('settings no form sets yet (#1036)', () => {
   };
 
   it.each(['Level and how you work', 'Places and pay', 'Visa sponsorship'])(
-    'a save of %s keeps them',
+    'a save of %s, which doesn’t show them, keeps them',
     async (group) => {
       const api = createFakeApi({ delay: 0 });
       await withProfile(api);
@@ -301,8 +311,8 @@ describe('settings no form sets yet (#1036)', () => {
           target: { value: 'yes' },
         });
       } else if (group === 'Places and pay') {
-        fireEvent.change(screen.getByLabelText('Leave out jobs that mention'), {
-          target: { value: 'crypto' },
+        fireEvent.change(screen.getByLabelText('Lowest pay (USD a year)'), {
+          target: { value: '100000' },
         });
       } else fireEvent.click(screen.getByLabelText('Remote'));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -316,7 +326,7 @@ describe('settings no form sets yet (#1036)', () => {
     },
   );
 
-  it('Places and pay shows the ones that are on, and no row for one that is off', async () => {
+  it('More filters shows the ones that are on, and Off for the rest', async () => {
     const api = createFakeApi({ delay: 0 });
     await withProfile(api);
     await api.request('PUT', '/me/preferences/search', {
@@ -328,12 +338,11 @@ describe('settings no form sets yet (#1036)', () => {
     show(api);
     await openProfileSections();
     await waitFor(() =>
-      expect(facts('Places and pay')).toEqual([
-        'Places: Not added',
-        'Lowest pay: Not added',
-        'Leave out jobs that mention: Not added',
+      expect(facts('More filters')).toEqual([
         'Leave out companies: Contoso, Litware',
+        'Leave out jobs that mention: Off',
         'Posted: In the last week',
+        'Stated pay: Off',
       ]),
     );
   });

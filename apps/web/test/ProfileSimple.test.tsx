@@ -320,7 +320,8 @@ const EVERYTHING: Record<string, Record<string, readonly string[]>> = {
   search: {
     'Search status': ['How actively you’re looking'],
     'Level and how you work': ['Levels', 'Where', 'Job type'],
-    'Places and pay': ['Places', 'Lowest pay', 'Leave out jobs that mention'],
+    'Places and pay': ['Places', 'Lowest pay'],
+    'More filters': ['Leave out companies', 'Leave out jobs that mention', 'Posted', 'Stated pay'],
   },
   answers: {
     'Work authorization': ['Allowed to work in the US', 'Needs visa sponsorship'],
@@ -358,7 +359,7 @@ describe('the sections (#856)', () => {
       'No résumé yet',
       'No skills yet',
       'Data engineer',
-      '3 of 7 filled',
+      '3 of 10 filled',
       '3 of 11 filled',
       undefined,
     ]);
@@ -371,7 +372,7 @@ describe('the sections (#856)', () => {
     expect(moreButtons().map((button) => button.textContent)).toEqual([
       '10 more you can add',
       '1 you can add',
-      '7 you can add',
+      '10 you can add',
       '11 you can add',
     ]);
     await openProfileSections();
