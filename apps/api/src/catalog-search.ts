@@ -441,6 +441,8 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^devops$/, ['devops engineer']],
   // #989
   [/^ml ?ops$/, ['mlops engineer']],
+  // #1001
+  [/^(?:it )?(?:help ?desk|service ?desk)$/, ['help desk technician']],
   [
     /^(?:cyber|cyber ?security|information security|infosec)$/,
     ['security engineer', 'security analyst'],

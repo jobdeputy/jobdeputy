@@ -1442,6 +1442,8 @@ describe('the catalog search (#608)', () => {
           line('12', { title: 'Software Engineer' }),
           line('13', { title: 'MLOps Lead' }),
           line('14', { title: 'Machine Learning Platform Engineer' }),
+          line('15', { title: 'Help Desk Lead' }),
+          line('16', { title: 'IT Support Technician' }),
         ],
       }),
     );
@@ -1462,6 +1464,11 @@ describe('the catalog search (#608)', () => {
     // #989: the title with the word itself stays, beside the engineers.
     for (const query of ['mlops', 'ML Ops jobs'])
       expect((await found(query)).sort(), query).toEqual(['13', '14']);
+    // #1001
+    for (const query of ['helpdesk', 'help desk jobs'])
+      expect((await found(query)).sort(), query).toEqual(['15', '16']);
+    expect(await found('IT help desk')).toEqual(['16']);
+    expect(await found('service desk')).toEqual(['16']);
     // Another word beside it asks for that.
     expect(await found('networking specialist')).toEqual(['6']);
     expect(await found('mobile marketing')).toEqual(['9']);
