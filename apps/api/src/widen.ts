@@ -101,6 +101,11 @@ const UNLISTED = [
   /(?<!\bread[ -]?) ?\bonly\b/gi,
   // #1053: the person needs none, so any job will do.
   /,? ?\b(?:with )?(?:no|without|(?:(?:and )?(?:i|we) )?(?:don['’]?t|do not) need|not needing) (?:any )?(?:(?:visa|h-?1b|work) )?sponsorship(?: (?:needed|required|necessary))?\b/gi,
+  // #1054: "engineers wanted", "jobs that pay well", "at big companies".
+  /,? ?\b(?<!\bhelp )(?:urgently )?(?:wanted|needed|required)(?=\s*(?:,|$)| (?:in|near|remote|hybrid|on-?site|full|part|contract)\b)/gi,
+  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern)s?),? (?:urgently )?(?:wanted|needed)\b/gi,
+  /,? ?\b(?:that |which )?pay(?:s|ing)? (?:well|good|the most|a lot)\b/gi,
+  /,? ?\b(?:(?:at|in|for|with) (?:an? )?)?(?:big|large|small|mid(?:dle)?[- ]?sized?|medium(?:[- ]sized)?|well[- ]known|famous|good|great) (?:companies|company|employers?|firms?)\b/gi,
   // #942: "High paying" names no amount.
   /,? ?\b(?:(?:high|highest|best|top|good|well)[- ](?:paying|paid))\b/gi,
   // Not "at Worldwide Express", an employer.

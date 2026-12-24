@@ -11,6 +11,40 @@ const OTHER_WORDS = new Set(
   ),
 );
 
+/** #1054: misspellings more than a letter off, by name: "administration" is two from "administrator". */
+const SLIPS = new Map([
+  ['softwer', 'software'],
+  ['sofwer', 'software'],
+  ['phyton', 'python'],
+  ['phython', 'python'],
+  ['stak', 'stack'],
+  ['engeneer', 'engineer'],
+  ['engenier', 'engineer'],
+  ['ingeneer', 'engineer'],
+  ['develeper', 'developer'],
+  ['devlopper', 'developer'],
+  ['anylist', 'analyst'],
+]);
+
+/** Job words short enough to be part of another word, beside the longer ones when written as one. */
+const SHORT_WORDS = 'web data full stack front back end java react node test help desk'.split(' ');
+
+/** "Frontend" is "front" and "end" too: each more doubles the ways to take a word apart. */
+const LONGEST_APART = 40;
+
+/** "softwareengineer" as "software engineer": words written as one, each of them a job word. */
+function apart(word: string): string | undefined {
+  for (const known of [...JOB_WORDS, ...SHORT_WORDS]) {
+    if (!word.startsWith(known)) continue;
+    const left = word.slice(known.length);
+    if (JOB_WORDS.includes(left) || JOB_WORDS.includes(left.replace(/s$/, '')))
+      return `${known} ${left}`;
+    const others = left && apart(left);
+    if (others) return `${known} ${others}`;
+  }
+  return undefined;
+}
+
 /** Whether one letter added, left out, changed or swapped with the next makes `a` into `b`. */
 function isOneOff(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
@@ -31,13 +65,17 @@ function isOneOff(a: string, b: string): boolean {
  * an employer's name.
  */
 export function respelled(query: string): string | undefined {
-  const right = query.replace(/\p{L}{5,}/gu, (word) => {
+  const right = query.replace(/(?<!\p{L})\p{L}{4,}/gu, (word) => {
     const low = word.toLowerCase();
+    const slip = SLIPS.get(low) ?? SLIPS.get(low.replace(/s$/, ''));
+    if (slip) return SLIPS.has(low) ? slip : `${slip}s`;
+    if (low.length < 5) return word;
     if (OTHER_WORDS.has(low)) return word;
     if (JOB_WORDS.includes(low) || JOB_WORDS.includes(low.replace(/s$/, ''))) return word;
     return (
       JOB_WORDS.find((known) => isOneOff(low, known)) ??
       JOB_WORDS.map((known) => `${known}s`).find((known) => isOneOff(low, known)) ??
+      (low.length <= LONGEST_APART ? apart(low) : undefined) ??
       word
     );
   });

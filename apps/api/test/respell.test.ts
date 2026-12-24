@@ -84,3 +84,37 @@ describe('placesRespelled (#1033)', () => {
     expect(placesRespelled(typed)).toBeUndefined();
   });
 });
+
+describe('words written as one, and slips by name (#1054)', () => {
+  it.each([
+    ['softwareengineer', 'software engineer'],
+    ['SoftwareEngineers in Austin', 'software engineers in Austin'],
+    ['fullstackdeveloper', 'fullstack developer'],
+    ['machinelearningengineer', 'machine learning engineer'],
+    ['frontenddeveloper', 'frontend developer'],
+    ['dataanalytics', 'data analytics'],
+    ['businessoperations', 'business operations'],
+    ['softwer engineer', 'software engineer'],
+    ['phyton developers', 'python developers'],
+    ['full stak developer', 'full stack developer'],
+    ['engeneers', 'engineers'],
+  ])('puts "%s" right', (typed, right) => {
+    expect(respelled(typed)).toBe(right);
+  });
+
+  it.each([
+    'webhook tester',
+    'database administration',
+    'datadog',
+    'testing',
+    'javascript',
+    'backlog specialist',
+    'superintendent',
+    'stake holder',
+    'frontier developer',
+    // Endless ways to take it apart.
+    `${'frontend'.repeat(24)}x`,
+  ])('leaves "%s" as typed', (typed) => {
+    expect(respelled(typed)).toBeUndefined();
+  });
+});
