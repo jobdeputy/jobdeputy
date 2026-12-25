@@ -772,30 +772,14 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
-/** #1153: who leads. A bank's "Engineer - Vice President" is a grade: only with more after it. */
-const LEADS =
-  /\b(?:managers?|directors?|heads? of|chief)\b|\b(?:vp|vice president)\b(?=,? [\p{L}\p{N}])/iu;
-/** A developer, not a team's name: "Developer Experience". */
-const A_DEVELOPER = String.raw`developer(?! (?:experiences?|relations|tools?|tooling|products?|platforms?|productivity|velocity|ecosystem|systems)\b)`;
-/** #1153: whether an engineer is asked for, and no one who leads them. */
-const ASKS_WHO_DOES = new RegExp(
-  `\\b(?:engineer|${A_DEVELOPER}|programmer|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\\b`,
-  'i',
-);
+/** #1153: whether an engineer is asked for: not "developer relations", nor who leads them. */
 const asksWhoDoes = (line: string): boolean =>
-  ASKS_WHO_DOES.test(spelledOut(line)) &&
-  !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
-/** Who does the work, in a title: not "Software Developer Manager" or "Manager, Software Engineers". */
-const DOES = new RegExp(
-  `\\b(?:engineer|${A_DEVELOPER}|programmer)\\b(?! (?:managers?|directors?)\\b)|(?<!\\b(?:managers?|directors?|heads? of)\\b.{0,60})\\b(?:engineer|developer|programmer)s\\b`,
-  'i',
-);
-/** "SDE II, Campaign Manager", not "SRE Program Manager". */
-const DOES_IN_SHORT =
-  /^(?:(?:senior|sr\.?|staff|lead|principal|junior|jr\.?) ){0,2}(?:swe|sde|sdet|sre|mle)s?[1-3]?\b(?![^,(]*\b(?:managers?|directors?)\b|, ?(?:managers?|directors?)\b)/i;
-/** #1153: "Director, Site Reliability Engineering", not "Chief Systems Engineer". */
-const onlyLeads = (title: string): boolean =>
-  LEADS.test(title) && !DOES.test(title) && !DOES_IN_SHORT.test(title);
+  /\b(?:engineer|programmer|developer(?! (?:experience|relations|tools?|tooling|productivity)\b)|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
+    spelledOut(line),
+  ) && !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
+/** #1153: by the catalog's own reading. Not its executives: a bank's "Engineer - Vice President". */
+const leadsOthers = ({ level, family }: FoundJob): boolean =>
+  level === 'manager' || level === 'director' || family === 'product' || family === 'tpm';
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
@@ -1341,7 +1325,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
         // #1153: "Engineering Manager" has an engineer's words: after the engineers it equals.
-        leads: isForDoer && onlyLeads(entry.job.title) ? 1 : 0,
+        leads: isForDoer && leadsOthers(entry.job) ? 1 : 0,
         named: named(entry),
       }))
       .sort(

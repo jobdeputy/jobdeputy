@@ -778,72 +778,66 @@ describe('the catalog search (#608)', () => {
     expect(ids({ jobs })).toEqual(['5', '1']);
   });
 
-  it('puts who leads engineers after the engineers a search asks for (#1153)', async () => {
+  describe('who leads engineers, in a search for an engineer (#1153)', () => {
     const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
     const { search } = searcher(
       published({
         cloud: [
-          line('1', { title: 'Director, Site Reliability Engineering', ...at(20) }),
-          line('2', { title: 'Site Reliability Engineering Program Manager', ...at(19) }),
+          line('1', {
+            title: 'Director, Site Reliability Engineering',
+            level: 'director',
+            ...at(20),
+          }),
           line('3', { title: 'Site Reliability Engineer', ...at(10) }),
-          line('4', { title: 'Staff Site Reliability Engineering, Incidents', ...at(12) }),
-          line('5', { title: 'Chief Site Reliability Engineer', ...at(11) }),
+          line('4', { title: 'Site Reliability Engineering, Incidents', ...at(12) }),
+          // A bank's grade, not a leader.
+          line('5', {
+            title: 'Site Reliability Engineer - Vice President',
+            level: 'executive',
+            ...at(11),
+          }),
           line('6', { title: 'Reliability Engineer, Web Site', ...at(18) }),
+        ],
+        tpm: [
+          line('2', {
+            title: 'Site Reliability Engineering Program Manager',
+            family: 'tpm',
+            ...at(19),
+          }),
         ],
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query }));
-    // Before the titles with the words apart, and no job is left out.
-    expect(await found('site reliability engineer')).toEqual(['4', '5', '3', '1', '2', '6']);
-    expect(await found('sre')).toEqual(['4', '5', '3', '1', '2', '6']);
-    // Asked for by name, or by the field alone: the newest first, as before.
-    expect((await found('site reliability engineering manager'))[0]).toBe('2');
-    expect((await found('site reliability engineering')).slice(0, 2)).toEqual(['1', '2']);
-    // Each of two jobs asked for: only when neither is a manager's.
-    const both = await search({
-      country: 'US',
-      queries: ['site reliability engineer', 'program manager'],
+
+    it.each(['site reliability engineer', 'sre', 'site reliability engineer jobs'])(
+      'comes after the engineers it equals, before the words apart: "%s"',
+      async (query) => {
+        expect(await found(query)).toEqual(['4', '5', '3', '1', '2', '6']);
+      },
+    );
+
+    it('keeps its place when it is asked for, or the field alone is', async () => {
+      expect((await found('site reliability engineering manager'))[0]).toBe('2');
+      expect((await found('site reliability engineering')).slice(0, 2)).toEqual(['1', '2']);
+      const both = await search({
+        country: 'US',
+        queries: ['site reliability engineer', 'program manager'],
+      });
+      expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
     });
-    expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
-  });
 
-  it.each([
-    ['Software Engineering Manager, Developer Experience', true],
-    ['Manager, Software Engineers', true],
-    ['Software Developer Manager', true],
-    ['VP, Software Engineering', true],
-    ['Group Vice President, Software Engineering', true],
-    ['SWE Program Manager', true],
-    ['SWE, Director', true],
-    ['Software Engineering - Vice President', false],
-    ['SDE II, Campaign Manager', false],
-    ['Software Engineers, Chief Data Office', false],
-    ['Software Engineer Platform, Chief Data Office', false],
-    ['Senior Software Engineer, Chief Data Office', false],
-  ])('reads "%s" as one who leads: %s (#1153)', async (title, leads) => {
-    const { search } = searcher(
-      published({
-        software: [
-          line('1', { title, postedAt: '2026-12-20T00:00:00.000Z' }),
-          line('2', { title: 'Software Engineer', postedAt: '2026-12-10T00:00:00.000Z' }),
-        ],
-      }),
-    );
-    const found = ids(await search({ country: 'US', query: 'software engineer' }));
-    expect(found).toEqual(leads ? ['2', '1'] : ['1', '2']);
-  });
-
-  it('keeps the order of a field that only has "developer" in its name (#1153)', async () => {
-    const { search } = searcher(
-      published({
-        software: [
-          line('1', { title: 'Head of Developer Relations', postedAt: '2026-12-20T00:00:00.000Z' }),
-          line('2', { title: 'Developer Relations Lead', postedAt: '2026-12-10T00:00:00.000Z' }),
-        ],
-      }),
-    );
-    const found = ids(await search({ country: 'US', query: 'developer relations' }));
-    expect(found).toEqual(['1', '2']);
+    it('keeps its place in "developer relations", which asks for no developer', async () => {
+      const relations = searcher(
+        published({
+          software: [
+            line('1', { title: 'Head of Developer Relations', level: 'director', ...at(20) }),
+            line('2', { title: 'Developer Relations Lead', ...at(10) }),
+          ],
+        }),
+      );
+      const { jobs } = await relations.search({ country: 'US', query: 'developer relations' });
+      expect(ids({ jobs })).toEqual(['1', '2']);
+    });
   });
 
   it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
