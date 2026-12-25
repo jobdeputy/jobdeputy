@@ -778,7 +778,7 @@ const RTP =
 
 /** #1151: web work said twice: "full stack web developer", "front end UI engineer". */
 const FULL_STACK_WEB =
-  /\bfull[ -]?stack web (?=(?:application |app )?(?:developer|engineer|programmer)s?\b)/gi;
+  /\bfull[ -]?stack web (?:application |app )?(?=(?:developer|engineer|programmer)s?\b)/gi;
 const FRONT_END_UI =
   /\b(?:front[ -]?end (?:ui|user interface)|(?:ui|user interface) front[ -]?end) (?=(?:web )?(?:developer|engineer|programmer)s?\b)/gi;
 
@@ -793,10 +793,10 @@ export function byKnownName(
   let line = asked
     .replace(/\bazure (?:ad|active directory)\b/gi, 'entra id')
     .replace(/\bsecurity[ -]cleared\b/gi, 'security clearance')
+    .replace(/\bwebsite (?=(?:developer|engineer|programmer|designer)s?\b)/gi, 'web ')
     .replace(FULL_STACK_WEB, 'full stack ')
     .replace(FRONT_END_UI, 'front end ')
-    .replace(/\bwebsite (?=(?:developer|engineer|programmer|designer)s?\b)/gi, 'web ')
-    .replace(/\bdot[ -]net\b/gi, '.net')
+    .replace(/\b(?:(asp)[ .])?dot[ -]net\b/gi, '$1.net')
     .replace(
       CLOUD_DEVOPS,
       (_, level: string, before?: string, after?: string) =>

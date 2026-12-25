@@ -1545,6 +1545,9 @@ describe('other names for what the search knows (#1149)', () => {
     ['ui frontend engineer in Austin', 'front end engineer in Austin'],
     ['website developer', 'web developer'],
     ['dot net core developer', '.net core developer'],
+    ['asp dot net developer', 'asp.net developer'],
+    ['full stack web application developer', 'full stack developer'],
+    ['full stack website developer', 'full stack developer'],
   ])('reads "%s" as "%s"', (line, job) => {
     expect(byKnownName(line, ['US'])).toBe(job);
   });
