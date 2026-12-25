@@ -273,7 +273,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const townIn = (): PackPlace | undefined => {
       if (quals.length === 0) return undefined;
       // "US, UK": two countries, not a town called US in the UK.
-      if (heads.get(head)?.some((reading) => reading.kind === 'country')) return undefined;
+      const countriesOnly = quals.every((readings) => readings.every((q) => q.kind === 'country'));
+      if (countriesOnly && heads.get(head)?.some((q) => q.kind === 'country')) return undefined;
       // "Casablanca, MA" is Morocco's, not a town in Massachusetts.
       if (elsewhere.has(head)) return undefined;
       const sure = rest.every(
@@ -310,22 +311,31 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
   const isCountry = (text: string) =>
     qualifiers.get(placeKey(text))?.every((reading) => reading.kind === 'country') === true;
 
-  /** Sure enough to stand beside another place: a country, or a city its pack has. */
+  /** Sure enough to stand beside another country: a country, or a city its pack has. */
   const isKnown = (text: string, place: PackPlace) => place.city !== undefined || isCountry(text);
+
+  /** "US, UK and India": a place each, when the words are countries and nothing else. */
+  const countriesIn = (text: string): PlacePart[] | undefined => {
+    const names = isCountry(text)
+      ? [text]
+      : text
+          .split(/,|&| and /)
+          .map((part) => tidyPart(part.replace(/^ ?and | and ?$/, '')))
+          .filter((part) => part !== '');
+    if (names.length === 0 || !names.every(isCountry)) return undefined;
+    return names.flatMap((name) => {
+      const place = read(name) ?? read(`${name}, ${name}`);
+      return place ? [{ text: name, place }] : [];
+    });
+  };
 
   /** "UK - London", "US, MA, Lexington": the place that comes with its country, in order. */
   const inCountry = (words: string, country: string): PlacePart[] | undefined => {
-    // "US & UK", "US, UK and India": a place each.
-    const named = [...words.split(/,|&| and /).map(tidyPart), country];
-    if (named.every(isCountry)) {
-      return named.flatMap((text) => {
-        const place = read(text);
-        return place ? [{ text, place }] : [];
-      });
-    }
+    const named = countriesIn(words);
+    if (named) return [...named, ...(countriesIn(country) ?? [])];
     const place = read(country);
-    const alone = words.includes(',') ? read(words) : undefined;
-    if (place && alone && alone.country !== place.country) {
+    const alone = read(words);
+    if (words.includes(',') && place && alone && alone.country !== place.country) {
       // "London, UK - US": two places. "Panaji, GA, India" is not in Georgia.
       return isKnown(words, alone)
         ? [
@@ -340,6 +350,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
         ? !isRegion(second)
         : false;
     const together = read(`${turned ? `${second}, ${first}` : words}, ${country}`);
+    // "London - US": London's, or a town's in the US. "US - Manchester" is New Hampshire's.
+    if (alone?.city && alone.country !== together?.country && !together?.city) return undefined;
     return together ? [{ text: words, place: together }] : undefined;
   };
 
@@ -357,11 +369,16 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     // "San Francisco, CA - New York, NY": two places.
     const dash = whole.search(/ [-–—] /);
     const before = dash > 0 ? whole.slice(0, dash) : '';
+    // "US, UK - London": countries, and a city in one of them.
+    const several = before.includes(',') ? countriesIn(before) : undefined;
+    if (several) return several;
     const place = before.includes(',') && !EXCLUDES.test(before) ? read(before) : undefined;
     if (place) {
       const after = whole.slice(dash + 3).trim();
       const next = read(after);
-      return next && isKnown(after, next) && (after.includes(',') || next.country !== place.country)
+      // "Engineering, US" is a note: only its country is sure.
+      const sure = next && (isKnown(after, next) || next.region !== undefined);
+      return next && sure && (after.includes(',') || next.country !== place.country)
         ? [
             { text: before, place },
             { text: after, place: next },

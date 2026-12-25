@@ -184,6 +184,11 @@ describe('places', () => {
       ['US, UK', [{ country: 'US' }, { country: 'GB' }]],
       ['US, UK & India', [{ country: 'US' }, { country: 'GB' }, { country: 'IN' }]],
       ['US - Manchester', [{ country: 'US', region: 'NH', city: 'Manchester' }]],
+      ['US, TX', [{ country: 'US', region: 'TX' }]],
+      ['US and UK', [{ country: 'US' }, { country: 'GB' }]],
+      ['US, UK, and India', [{ country: 'US' }, { country: 'GB' }, { country: 'IN' }]],
+      ['US, UK - London', [{ country: 'US' }, { country: 'GB' }]],
+      ['London, UK - Texas, US', [london, { country: 'US', region: 'TX' }]],
       ['London, UK - No sponsorship', [london]],
       ['San Jose, CA - Engineering, US', [{ country: 'US', region: 'CA', city: 'San Jose' }]],
       ['Remote - India - US', [{ country: 'IN' }, { country: 'US' }]],
@@ -199,6 +204,7 @@ describe('places', () => {
       ...['Dublin, Ireland, EMEA', 'EMEA', 'USAGE', 'Paris - Industry', 'Office - Focus'],
       ...['Remote - Non-US', 'Outside US', 'Remote (Outside the United States)'],
       ...['Remote - Ex-US', 'Anywhere but US', 'Panaji, GA, India', 'Dehradun, UK, India'],
+      ...['London - US', 'US - London'],
     ]) {
       expect(read(text), text).toEqual([]);
     }
