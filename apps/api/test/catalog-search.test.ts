@@ -2352,7 +2352,13 @@ describe('the catalog search (#608)', () => {
           line('10', { title: 'Globex Engineer', companyName: 'Acme', ...now }),
           line('11', { title: 'Accountant', companyName: 'Security', ...old }),
           line('12', { title: 'Security Engineer', companyName: 'Acme', ...now }),
-          line('13', { title: 'Security Analyst', companyName: 'Initech', ...now }),
+          line('13', { title: 'Accountant', companyName: 'AI', ...old }),
+          line('14', { title: 'Accountant', companyName: 'Data Science', ...old }),
+          ...['20', '21', '22', '23', '24', '25'].flatMap((id) => [
+            line(id, { title: `Security Analyst ${id}`, companyName: 'Initech', ...now }),
+            line(`${id}a`, { title: `AI Engineer ${id}`, companyName: 'Initech', ...now }),
+            line(`${id}d`, { title: `Data Science Lead ${id}`, companyName: 'Initech', ...now }),
+          ]),
         ],
       }),
     );
@@ -2368,6 +2374,8 @@ describe('the catalog search (#608)', () => {
       expect((await found(query))[0], query).toBe('9');
     // A word of many titles is a kind of work.
     expect((await found('security jobs')).at(-1)).toBe('11');
+    expect((await found('ai jobs')).at(-1)).toBe('13');
+    expect((await found('data science jobs')).at(-1)).toBe('14');
   });
 
   it('searches several countries, a job of two of them once (#619)', async () => {

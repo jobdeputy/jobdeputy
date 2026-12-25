@@ -1333,12 +1333,16 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const alone = aloneWords.join('');
     const isTheirs = ({ job }: Kept) =>
       withoutFillers(nameWords(job.companyName)).join('') === alone;
+    // As a title's words are read: "AI" is written out there.
+    const inTitles = ` ${withoutFillers(titleWords(query)).join(' ')} `;
     const isEmployer = (() => {
-      if (search.queries?.length || alone === '' || isSkillName(aloneWords.join(' '))) return false;
+      if (search.queries?.length || alone === '') return false;
+      if (askedSkills(query) || isSkillName(aloneWords.join(' '))) return false;
       const own = found.filter(isTheirs).length;
-      return (
-        own > 0 && found.filter((one) => one.title.includes(alone) && !isTheirs(one)).length <= own
-      );
+      const others = found.filter(
+        (one) => !isTheirs(one) && ` ${one.title.join(' ')} `.includes(inTitles),
+      ).length;
+      return own > 0 && others <= Math.max(own, 5);
     })();
     const elsewhere = (entry: Kept): number => {
       if (isEmployer) return isTheirs(entry) ? 0 : 1;
