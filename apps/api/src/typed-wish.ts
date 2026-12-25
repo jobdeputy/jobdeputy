@@ -770,7 +770,7 @@ const isCountry = (text: string) => text.length > 3 && countryCalled(text) !== u
 const IS_SCHOOL =
   /^(?:arkansas|georgia|louisiana|michigan|montana|tennessee|texas|virginia|west virginia) tech\b/i;
 /** Places that are a field of work too: "mobile developer" is not in Alabama. */
-const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
+export const IS_FIELD = new RegExp(`^(?:(?:${FIELD})(?: |$))+$`, 'i');
 /** What may follow a place at the start: "staff software engineer intern", "tech jobs". */
 const JOBS = '(?:jobs?|roles?|positions?|openings?|vacanc(?:y|ies)|careers?)';
 const JUST_JOBS = new RegExp(

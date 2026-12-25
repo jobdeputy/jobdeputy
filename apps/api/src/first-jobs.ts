@@ -41,6 +41,7 @@ import { placesRespelled, respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { withProfileSkills } from './search-counts.js';
 import { readWish, type Understood } from './typed-wish.js';
+import { isTheirCity, maybePlaces, withIn } from './unlisted-place.js';
 import {
   aloneWords,
   byKnownName,
@@ -290,10 +291,14 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           line === '' ? { call: {} } : readWish(line, home);
         const answer = async (
           typed: string,
+          /** A place no list has, in place of the line's country. */
+          place?: string,
         ): Promise<
           CatalogSearchAnswer & { understood?: Understood; savedFilters?: SavedFilters }
         > => {
-          const { call, understood } = readLine(typed);
+          const read = readLine(typed);
+          const call = place ? { ...read.call, place } : read.call;
+          const understood = place ? { ...read.understood, place } : read.understood;
           const { search, savedFilters } = savedSearch(
             { offset: asked.data.offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
             saved,
@@ -319,11 +324,28 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           const query = call.query ?? call.titles?.join(' or ');
           return query ? { ...again, understood: { ...again.understood, query } } : again;
         };
+        /** #1171: the answer with the words after "in" as the place, when its jobs say they are one. */
+        const inTheirCity = async (typed: string, asTyped: FoundJob[]) => {
+          for (const maybe of maybePlaces(typed, home)) {
+            // "Jobs in media" is the work, though a town has the name: the city only when the line as
+            // typed finds nothing (more), or jobs of that city.
+            if (asTyped.length > 0 && !isTheirCity(maybe, asTyped)) continue;
+            const { country, place, line } = maybe;
+            // Any job there: a remote one is open to the whole country.
+            const { jobs } = await deps.search({ country, place, limit: SEARCH_PAGE });
+            if (!isTheirCity(maybe, jobs)) continue;
+            const there = await answer(line, place);
+            if (there.total > 0) return there;
+          }
+          return undefined;
+        };
         // #963: "stem opt" alone, before "opt" finds what is optical.
         const alone = aloneWords(asked.data.query, home);
         const byAlone = alone === undefined ? undefined : await instead(alone);
         if (byAlone) return json(200, byAlone);
         const found = await answer(asked.data.query);
+        const there = await inTheirCity(asked.data.query, found.jobs);
+        if (there) return json(200, there);
         if (found.total > 0) return json(200, found);
         // #902: only a search that finds nothing is read as misspelled; then (#925) without the
         // words no job lists.
@@ -352,6 +374,11 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           if (line === undefined) continue;
           const again = await instead(line);
           if (again) return json(200, again);
+        }
+        // #1171: "engineer phoenix".
+        for (const line of withIn(asked.data.query)) {
+          const again = readLine(line).call.place ? await answer(line) : NO_JOBS;
+          if (again.total > 0) return json(200, again);
         }
         return json(200, found);
       }

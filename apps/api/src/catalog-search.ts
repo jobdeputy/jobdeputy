@@ -790,7 +790,7 @@ const NAMES_DOER = new RegExp(
  * Whether words name who does the work: not "developer relations", nor who leads them. "Engineering
  * management" leads; an "access management engineer" does not.
  */
-const namesWhoDoes = (line: string): boolean =>
+export const namesWhoDoes = (line: string): boolean =>
   NAMES_DOER.test(spelledOut(line)) &&
   !/\b(?:managers?|mgr|management$|supervisor|directors?|head|chief|vp|vice president|owners?|scrum masters?)\b/i.test(
     line.trim(),
