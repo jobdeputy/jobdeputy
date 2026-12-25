@@ -426,6 +426,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   12: '989c25b6f98bd183',
   // #1008: "Sr.Staff" is a level; a chip's NoC is not IT.
   13: '4ed28098f56543f5',
+  // #1169: "Senior/Staff" is the higher of two levels, not "Senior Staff".
+  14: '1286068e5ff3ee1a',
 };
 
 /**
