@@ -45,6 +45,11 @@ export interface CountryPack {
   cities: string;
   areas: readonly PackArea[];
   /**
+   * #1196: towns read only right before their own region's code, where the code alone could be
+   * another country's: the names of each region, by its code, with "|" between them.
+   */
+  towns?: Readonly<Record<string, string>>;
+  /**
    * The pack's names that are also a large place outside the three packs' countries, with
    * where ("Hyderabad": "PK"): such a name alone is not resolved. A name two packs share
    * ("Birmingham") needs no line here: the readers see both.

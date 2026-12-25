@@ -446,6 +446,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   22: '2694d6f6f60ffef1',
   // #1194: guards' security operations centres; "Staff" before "back end".
   23: '1623420c4c1748ed',
+  // #1196: places the packs could not read: towns beside their state's code, and the country first.
+  24: 'd090fc6da33f8c02',
 };
 
 /**
