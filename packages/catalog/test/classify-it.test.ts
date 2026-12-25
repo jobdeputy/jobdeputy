@@ -159,6 +159,19 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('keeps the managers of software teams whose names are near those trades (#1182)', () => {
+    for (const title of [
+      'Engineering Manager, Brand Safety & Verification',
+      'Engineering Manager, Launch & Sandboxes',
+      'Engineering Manager, SSCS: Supply Chain',
+      'Engineering Manager - Finance & Supply Chain Engineering',
+      'Engineering Manager, Cloud Cost',
+      'Engineering Manager, Fleet Engineering',
+    ]) {
+      expect(classify({ title }), title).toMatchObject({ field: 'it', level: 'manager' });
+    }
+  });
+
   it('reads a bank’s vice president after a role as a grade, not an executive (#1178)', () => {
     for (const [title, level] of [
       ['Data Engineer - Vice President', 'senior'],

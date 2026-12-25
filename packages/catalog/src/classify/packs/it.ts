@@ -288,6 +288,9 @@ const NOT_SOFTWARE_ENGINEERING = [
   ...['beverage', 'pharma', 'hospital', 'shift'],
   // #1004: titles on dev's boards.
   ...['weld', 'welding', 'cable', 'substation', 'material', 'materials'],
+  // #1182
+  ...['supplier', 'sourcing', 'pcb', 'pcba', 'smt', 'npi', 'sustaining', 'mechanism', 'metal'],
+  'reactor',
 ];
 
 /**
@@ -305,6 +308,12 @@ const SOFTWARE_BUILDS = [
 const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'].map(
   (what) => `fire ${what}`,
 );
+
+/** #1182: whose words apart are software teams' too: "Brand Safety", "Launch & Sandboxes". */
+const NOT_SOFTWARE_TEAMS = [
+  ...FIRE_SAFETY,
+  ...['cost engineer', 'component engineer', 'system safety', 'launch and recovery'],
+];
 
 /** #1004: a nurse's "NOC" is the night shift. #1008: a chip's "NoC" is its network. */
 const NOT_A_NOC = [
@@ -860,8 +869,8 @@ const IT_RULES: readonly TitleRule[] = [
           const rule = { phrase, none: NOT_SOFTWARE_ENGINEERING };
           return [
             // #1180: nor who runs a factory's build engineers, but who runs software's.
-            { ...rule, noneOf: [...FIRE_SAFETY, 'build engineer'] },
-            { ...rule, noneOf: FIRE_SAFETY, anyOf: SOFTWARE_BUILDS },
+            { ...rule, noneOf: [...NOT_SOFTWARE_TEAMS, 'build engineer'] },
+            { ...rule, noneOf: NOT_SOFTWARE_TEAMS, anyOf: SOFTWARE_BUILDS },
           ];
         },
       ),
