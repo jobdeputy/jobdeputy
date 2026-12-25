@@ -972,6 +972,15 @@ describe('two places side by side (#1129)', () => {
     'software engineer Washington Oregon',
     'software engineer New York Albany',
     'West Virginia Maryland',
+    'software engineer ny ny',
+    'ny nj ct',
+    'software engineer ny, nj ct',
+    'software engineer ny / nj ct',
+    'software engineer ny nj ct pa ma',
+    'software engineer seattle / salem',
+    // Read already.
+    'software engineer seattle / austin',
+    'software engineer portland or boston',
   ])('finds one place or none in "%s"', (line) => {
     expect(eitherPlace(line, ['US'])).toBeUndefined();
   });

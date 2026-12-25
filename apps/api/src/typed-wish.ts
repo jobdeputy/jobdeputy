@@ -911,6 +911,8 @@ const AFTER_PLACES =
  * "Seattle or Bellevue". "Washington DC" is one.
  */
 export function eitherPlace(typed: string, home: readonly string[]): string | undefined {
+  // "Seattle / Austin", "Portland or Boston": read as they are.
+  if (readWish(typed, home).understood?.place) return undefined;
   const [after] = AFTER_PLACES.exec(typed) ?? [''];
   const line = typed.slice(0, typed.length - after.length);
   const [, job = '', near = 'in', said] =
@@ -922,7 +924,12 @@ export function eitherPlace(typed: string, home: readonly string[]): string | un
     // "SF CA" is one place, and so is what ends in "Boston MA".
     const isOne =
       /^(?:(?:sf|la) ca|nyc ny)\b/i.test(codes.join(' ')) ||
-      / (?:or|and|&)$/i.test(job) ||
+      new Set(codes.map((code) => code.toLowerCase())).size < codes.length ||
+      // The first of more codes: "ny, nj ct".
+      job === '' ||
+      /[,/&]$/.test(job) ||
+      isCode(job.split(' ').at(-1) ?? '') ||
+      / (?:or|and)$/i.test(job) ||
       endingPlace(job, home)?.place.region !== undefined;
     return isOne ? undefined : `${job} ${near} ${codes.join(' or ')}${after}`;
   }
@@ -930,6 +937,7 @@ export function eitherPlace(typed: string, home: readonly string[]): string | un
   for (let n = Math.min(PLACE_WORDS, words.length - 2); n > 0; n--) {
     const right = words.slice(-n).join(' ');
     const left = words.slice(0, -n).join(' ');
+    if (/^[/&]|[/&]$/.test(right) || /[/&]$/.test(left)) continue;
     const last = endingPlace(`x in ${right}`, home);
     const first = last?.rest === 'x' ? endingPlace(left, home) : undefined;
     if (!first?.rest || !first.place.region || !last?.place.region) continue;
