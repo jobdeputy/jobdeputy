@@ -448,6 +448,21 @@ describe('classifying a job in code (#376)', () => {
     expect(uk({ title: 'Web Seller' }).field).toBe('it');
   });
 
+  it('asks one word of `anyOf` anywhere in the title (#1180)', () => {
+    const one = createClassifier({
+      packs: [
+        {
+          ...IT,
+          rules: [{ family: 'cloud', phrase: 'widget keeper', anyOf: ['release', 'linux'] }],
+        },
+      ],
+      table,
+    });
+    expect(one({ title: 'Widget Keeper - Linux' }).family).toBe('cloud');
+    expect(one({ title: 'Release Widget Keeper' }).family).toBe('cloud');
+    expect(one({ title: 'Widget Keeper, Castings' }).field).toBe('unclassified');
+  });
+
   it('refuses a pack with a mistake when it is made, not per job', () => {
     const wrong = (pack: Partial<FieldPack>) => () =>
       createClassifier({ packs: [{ ...IT, ...pack }], table });
@@ -473,6 +488,12 @@ describe('classifying a job in code (#376)', () => {
     expect(wrong({ rules: [{ family: 'data', phrase: 'data analyst', noneOf: ['&'] }] })).toThrow(
       'has no word',
     );
+    expect(
+      wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyOf: ['intern'] }] }),
+    ).toThrow('is in no cleaned title');
+    expect(
+      wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyOf: ['power bi'] }] }),
+    ).toThrow('is not one word');
     expect(wrong({ rules: [{ family: 'software', phrase: 'Internet of Things' }] })).toThrow(
       'has "of" or "to the"',
     );

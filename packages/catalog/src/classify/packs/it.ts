@@ -290,6 +290,17 @@ const NOT_SOFTWARE_ENGINEERING = [
   ...['weld', 'welding', 'cable', 'substation', 'material', 'materials'],
 ];
 
+/**
+ * #1180: what a build engineer's title says when the build is software's. Without one it is mostly
+ * who builds the product: "Build Engineer (Starship)", "Build Engineer, Castings".
+ */
+const SOFTWARE_BUILDS = [
+  ...['software', 'sw', 'release', 'ci', 'cd', 'devops', 'pipeline', 'cloud', 'platform'],
+  ...['infrastructure', 'linux', 'windows', 'macos', 'android', 'ios', 'mobile', 'web', 'game'],
+  ...['compiler', 'jenkins', 'bazel', 'gradle', 'docker', 'kubernetes', 'aws', 'azure', 'gcp'],
+  ...['python', 'java', 'c++', 'unreal', 'unity', 'firmware', 'embedded', 'developer', 'sdk'],
+];
+
 /** #1004: a building's fire safety. "Fire" alone is a product's name too ("Fire TV"). */
 const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'].map(
   (what) => `fire ${what}`,
@@ -557,7 +568,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'platform engineer', none: NOT_COMPUTERS },
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
-      { phrase: 'build engineer', none: ['tool'] },
+      { phrase: 'build engineer', none: ['tool'], anyOf: SOFTWARE_BUILDS },
       // A cloud solutions architect is cloud's; these come before the software rule for a
       // solutions architect (#379's scope ruling), and refuse nearly the same words (#566).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
@@ -844,8 +855,15 @@ const IT_RULES: readonly TitleRule[] = [
     // nothing of software.
     ...coded(
       IT_MANAGER,
-      ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING, noneOf: FIRE_SAFETY }),
+      ...['engineering manager', 'engineering team lead', 'engineering team leader'].flatMap(
+        (phrase) => {
+          const rule = { phrase, none: NOT_SOFTWARE_ENGINEERING };
+          return [
+            // #1180: nor who runs a factory's build engineers, but who runs software's.
+            { ...rule, noneOf: [...FIRE_SAFETY, 'build engineer'] },
+            { ...rule, noneOf: FIRE_SAFETY, anyOf: SOFTWARE_BUILDS },
+          ];
+        },
       ),
     ),
   ),
