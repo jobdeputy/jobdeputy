@@ -7,6 +7,7 @@ import {
   type StructuredResume,
   structuredResume,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { KeywordSource } from '@jobdeputy/shared/match-score';
 import { fail, type Run, type TailoringOutcome, type TailoringWorkerDeps } from './run.js';
 
@@ -141,5 +142,5 @@ export async function renderEdit(
   if (!(await deps.runs.saveDraft(userId, documentId, draft, edited.data, companyName))) {
     return 'skipped';
   }
-  return render(run, deps, edited.data, companyName ?? doc.companyKey, draft);
+  return render(run, deps, edited.data, companyName ?? boardCompanyName(doc.companyKey), draft);
 }

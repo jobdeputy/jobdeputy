@@ -54,6 +54,7 @@ import {
   withTitle,
 } from '@jobdeputy/shared';
 import { AUTO_APPLY_ERRORS } from '@jobdeputy/shared/auto-apply';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
@@ -128,7 +129,7 @@ async function approve(
 ): Promise<HttpResponse> {
   const v = await deps.runs.get(userId, documentId);
   if (v?.kind !== 'resume') return problem(404, 'Not found', { requestId });
-  const name = v.companyName ?? v.companyKey;
+  const name = v.companyName ?? boardCompanyName(v.companyKey);
   const done = await deps.runs.setApproval(
     userId,
     documentId,
@@ -317,7 +318,7 @@ async function request(
         userId,
         documentId,
         kind: 'resume',
-        title: `Résumé for ${companyName ?? companyKey}`,
+        title: `Résumé for ${companyName ?? boardCompanyName(companyKey)}`,
         companyKey,
         ...(companyName ? { companyName } : {}),
         jobIds: jobs.map((j) => j.jobId),
@@ -328,7 +329,7 @@ async function request(
       deps.audit(
         'tailoring.requested',
         { type: 'document', id: documentId },
-        `Tailored résumé asked for ${companyName ?? companyKey}`,
+        `Tailored résumé asked for ${companyName ?? boardCompanyName(companyKey)}`,
         // #122: which client asked (an assistant, on the person's confirmation).
         { client },
       ),
@@ -382,7 +383,7 @@ async function edit(
   // #248: before the write, so an edit never lands without resetting the streaks.
   await deps.autoApply?.markPersonEdit(userId);
   const newId = deps.newId();
-  const name = from.companyName ?? from.companyKey;
+  const name = from.companyName ?? boardCompanyName(from.companyKey);
   try {
     const doc = await deps.runs.request(
       {

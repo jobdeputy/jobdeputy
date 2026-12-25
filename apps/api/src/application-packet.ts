@@ -39,6 +39,7 @@ import {
   autoApplyStatus,
   rulesOf,
 } from '@jobdeputy/shared/auto-apply';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import {
   AGENT_PACKETS_PER_DAY,
   AGENT_PLATFORMS,
@@ -47,7 +48,6 @@ import {
   platformShare,
   SCOPE_LABELS,
 } from '@jobdeputy/shared/grants';
-import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type AgentWrite, consentUrl } from './authorize.js';
 import { pageUrl } from './mcp-overview.js';
@@ -321,8 +321,8 @@ export async function applicationPacket(
     job: {
       jobId,
       title: job.title,
-      // #576: a Workday job with no name is named by its tenant here (the audit keeps the key).
-      company: job.companyName ?? workdayCompanyName(job.companyKey) ?? company,
+      // #576: #1173: a job with no name is named by its board here (the audit keeps the key).
+      company: job.companyName ?? boardCompanyName(job.companyKey),
       locations: job.locations,
       // #385: absent on a job the person brought without a link.
       ...(job.jobUrl !== undefined ? { jobUrl: job.jobUrl } : {}),

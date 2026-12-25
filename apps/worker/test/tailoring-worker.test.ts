@@ -791,6 +791,17 @@ describe('tailoring worker', () => {
     expect(finished(runs).outcome.fileName).toBe('Sam Example – Example Test Co.pdf');
   });
 
+  it('names the company by its board when no job has a name (#1173)', async () => {
+    const { companyName: _, ...unnamed } = version({ companyKey: 'ashby:openai' });
+    const { companyName: _job, ...unnamedJob } = job();
+    const { deps, runs } = setup(
+      { jobs: { getMany: vi.fn(async () => [unnamedJob as Job]) } },
+      unnamed as GeneratedDocument,
+    );
+    await processRecord(record(), deps);
+    expect(finished(runs).outcome.fileName).toBe('Sam Example – OpenAI.pdf');
+  });
+
   it('lets an error while storing a call go to the queue', async () => {
     const { deps, runs } = setup();
     runs.saveCall.mockRejectedValueOnce(new Error('TransactionConflict'));

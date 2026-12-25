@@ -39,6 +39,7 @@ import {
   tailoringKeys,
   tailoringMessage,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
@@ -187,7 +188,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
     if (!kept.success || !doc.tailoring.scores || !doc.tailoring.result) {
       return fail(run, deps, 'stopped');
     }
-    return render(run, deps, kept.data, doc.companyName ?? doc.companyKey, {
+    return render(run, deps, kept.data, doc.companyName ?? boardCompanyName(doc.companyKey), {
       result: doc.tailoring.result,
       scores: doc.tailoring.scores,
       ...(doc.tailoring.coverage !== undefined ? { coverage: doc.tailoring.coverage } : {}),
@@ -212,7 +213,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
     .sort((a, b) => (order.get(a.jobId) ?? 0) - (order.get(b.jobId) ?? 0));
   if (jobs.length === 0) return fail(run, deps, 'no_jobs');
   const companyName = doc.companyName ?? jobs.find((j) => j.companyName)?.companyName;
-  const company = companyName ?? doc.companyKey;
+  const company = companyName ?? boardCompanyName(doc.companyKey);
   const model = await runModel(run, deps);
   if (typeof model === 'string') return fail(run, deps, model);
   const profile = await deps.profile(userId);

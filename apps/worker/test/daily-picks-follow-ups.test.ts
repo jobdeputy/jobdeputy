@@ -39,6 +39,14 @@ describe('followUpsOn (#555)', () => {
     expect(listApplied).toHaveBeenCalledTimes(1);
   });
 
+  it('names a job with no company by its board (#1173)', async () => {
+    const { companyName: _, ...unnamed } = applied('due', { companyKey: 'ashby:openai' });
+    const listApplied = vi.fn(async () => ({ items: [unnamed as JobSummaryItem] }));
+    expect(await followUpsOn({ listApplied }, USER, '2026-12-20')).toEqual([
+      { jobId: 'due', title: 'Job due', companyName: 'OpenAI' },
+    ]);
+  });
+
   it('reads page after page, and stops at the newest 200', async () => {
     const next = { jobId: 'last', appliedAt: '2026-12-13T15:00:00.000Z' };
     const listApplied = vi.fn(async () => ({ items: [applied('due')], next }));

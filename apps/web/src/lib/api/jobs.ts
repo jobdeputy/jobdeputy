@@ -9,12 +9,12 @@ import {
   type PutAside,
   type PutAsideReason,
 } from '@jobdeputy/shared/applications';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
 import type { CatalogSalary, JobSponsorship } from '@jobdeputy/shared/catalog-job';
 import type { LinkCountry } from '@jobdeputy/shared/employer-countries';
 import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import type { FitLines } from '@jobdeputy/shared/fit-lines';
-import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import {
   keepPreviousData,
   type QueryClient,
@@ -178,20 +178,14 @@ export function skillsChanged(queries: QueryClient, jobId?: string) {
 }
 
 /**
- * A company's name as people say it: its own; else a Workday board's tenant (#576:
- * "workday:cadence.wd1.myworkdayjobs.com/site" → "Cadence"); else its board's slug
- * ("greenhouse:acme" → "acme").
+ * A company's name as people say it: its own, else the one its board names (#1173): "ashby:openai"
+ * is OpenAI, and "greenhouse:acme-robotics" Acme Robotics.
  */
 export function companyName(company: {
   companyKey: string;
   companyName?: string | undefined;
 }): string {
-  return (
-    company.companyName ??
-    workdayCompanyName(company.companyKey) ??
-    company.companyKey.split(':').pop() ??
-    company.companyKey
-  );
+  return company.companyName ?? boardCompanyName(company.companyKey);
 }
 
 /** `GET /me/matches` (#52): every shown, not-applied job, best first; `truncated` past 500. */
