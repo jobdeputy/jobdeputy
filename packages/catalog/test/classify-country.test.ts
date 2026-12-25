@@ -472,6 +472,14 @@ describe('pay', () => {
       ['The base salary is $180,000k + $120,000 variable', { min: 180_000, ...year }],
       ['The salary range is $130,000 - 150,000K (OTE)', { min: 130_000, max: 150_000, ...year }],
       ['Salary: $180k', { min: 180_000, ...year }],
+      ['Pay range: $150,000K - $180,000K', { min: 150_000, max: 180_000, ...year }],
+      ['$180,000k base salary', { min: 180_000, ...year }],
+      ['Base pay: $180,000k + $120,000 variable', { min: 180_000, ...year }],
+      ['Salary for levels 3,4 and 5,6: $120,000', { min: 120_000, ...year }],
+      [
+        'Salary ranges: NY $133,000 - $254,0000; CA $120,000 - $200,000',
+        { min: 120_000, max: 200_000, ...year },
+      ],
       // A period named before it counts only when the amount can be pay for it.
       [
         'A clear weekly view of each business.\nSalary: $125,000 - $175,000',
