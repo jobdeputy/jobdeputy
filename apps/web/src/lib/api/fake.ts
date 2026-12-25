@@ -24,6 +24,8 @@ import {
   DEFAULT_APPLY_COOLDOWN_DAYS,
   type FollowUp,
   followUpBody,
+  type PutAside,
+  putAsideBody,
 } from '@jobdeputy/shared/applications';
 import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import {
@@ -227,6 +229,8 @@ export function createFakeApi({
   const brought = new Map<string, FakeBrought[]>();
   /** #52: each person's jobs that left `new` (applied to, or later), by job ID. */
   const stages = new Map<string, Map<string, FakeStage>>();
+  /** #1037: each person's jobs put aside, by job. */
+  const aside = new Map<string, Map<string, PutAside>>();
   /** #51 PR C: each person's tailored résumés, newest first. */
   const tailorings = new Map<string, FakeTailoring[]>();
   /** #124: résumés' edited structured copies, by document ID. */
@@ -1224,6 +1228,8 @@ export function createFakeApi({
       }
       const myStages = stages.get(me) ?? new Map<string, FakeStage>();
       stages.set(me, myStages);
+      const myAside = aside.get(me) ?? new Map<string, PutAside>();
+      aside.set(me, myAside);
       /** The fake's jobs, each with its stage (#52), as the API lists them. */
       const myBrought = brought.get(me) ?? [];
       /** #385: a brought job is saved once its crawl's first stage has passed. */
@@ -1259,7 +1265,14 @@ export function createFakeApi({
                   ...(moved.followUp ? { followUp: moved.followUp } : {}),
                   ...(moved.note ? { note: moved.note } : {}),
                 }
-              : { ...scored, status: 'new' };
+              : {
+                  ...scored,
+                  status: 'new',
+                  // #1037: put aside by the person.
+                  ...(myAside.has(String(job.jobId))
+                    ? { putAside: myAside.get(String(job.jobId)) }
+                    : {}),
+                };
           });
       /** #51 PR C: the newest ready version's score for the job, as the worker stores it. */
       const matchOf = (jobId: string) => {
@@ -1345,7 +1358,7 @@ export function createFakeApi({
         if (!checked.success) throw refused(checked.error.issues);
         const { companyKey } = checked.data;
         const jobs = myJobs()
-          .filter((job) => job.companyKey === companyKey && job.status === 'new')
+          .filter((job) => job.companyKey === companyKey && job.status === 'new' && !job.putAside)
           .filter((job) => leftOutNow()(job).length === 0)
           .sort((a, b) => scoreOf(b) - scoreOf(a))
           .slice(0, 3);
@@ -1740,7 +1753,7 @@ export function createFakeApi({
         // Not applied to, best first (a job not scored yet after the scored ones); #1036: without
         // those the person's settings leave out now, as the API.
         const { jobs: listed, leftOut } = keptBy(
-          myJobs().filter((job) => job.status === 'new'),
+          myJobs().filter((job) => job.status === 'new' && !job.putAside),
           leftOutNow(),
         );
         const jobs = listed
@@ -1905,6 +1918,20 @@ export function createFakeApi({
           ...(rest.length > limit && last ? { nextCursor: btoa(JSON.stringify(key(last))) } : {}),
         } as T;
       }
+      // #1037: the jobs put aside, a page at a time.
+      if (path.startsWith('/me/jobs?') && method === 'GET') {
+        const query = new URLSearchParams(path.split('?')[1]);
+        if (query.get('view') !== 'put_aside') throw new ApiError('invalid', { status: 400 });
+        const limit = Number(query.get('limit') ?? 20);
+        const jobs = myJobs()
+          .filter((job) => job.putAside)
+          .sort((a, b) => (String(a.jobId) < String(b.jobId) ? -1 : 1))
+          .filter((job) => String(job.jobId) > (query.get('cursor') ?? ''));
+        return {
+          jobs: jobs.slice(0, limit),
+          ...(jobs.length > limit ? { nextCursor: jobs[limit - 1]?.jobId } : {}),
+        } as T;
+      }
       // #125: what an applied job was sent with, by the API's rules (its company's ready
       // résumé, a ready letter for the job, or none).
       const sentOf = /^\/me\/jobs\/([0-9a-f]{32})\/sent$/.exec(path)?.[1];
@@ -1954,6 +1981,20 @@ export function createFakeApi({
         const was = myStages.get(followOf);
         if (!myJobs().some((each) => each.jobId === followOf)) {
           throw new ApiError('not-found', { status: 404 });
+        }
+        // #1037: put aside, or brought back, on the same route: a job not applied to.
+        if (Object.hasOwn(Object(body), 'putAside')) {
+          const asked = putAsideBody.safeParse(body);
+          if (!asked.success) throw new ApiError('invalid', { status: 400 });
+          if (was) throw new ApiError('conflict', { status: 409, code: 'already-applied' });
+          const { putAside } = asked.data;
+          const reason = putAside?.reason;
+          if (putAside === null) myAside.delete(followOf);
+          else {
+            const at = myAside.get(followOf)?.at ?? new Date(now()).toISOString();
+            myAside.set(followOf, { ...(reason ? { reason } : {}), at });
+          }
+          return myJobs().find((each) => each.jobId === followOf) as T;
         }
         if (!was) throw new ApiError('conflict', { status: 409, code: 'not-applied' });
         // Each save has a time of its own, as two never share one on the API.
@@ -2024,6 +2065,8 @@ export function createFakeApi({
                 appliedCoverLetterId: was.appliedCoverLetterId,
               }
             : { appliedResumeId: resume?.documentId, appliedCoverLetterId: letter?.documentId };
+          // As the API: an application is not put aside.
+          myAside.delete(stageOf);
           myStages.set(stageOf, {
             stage,
             appliedAt: was?.appliedAt ?? at,

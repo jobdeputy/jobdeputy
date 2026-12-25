@@ -29,6 +29,12 @@ export interface StageConfig {
    * approved the privacy policy's sentence.
    */
   readonly applicationNotes: boolean;
+  /**
+   * #1037: whether a person can put a job aside, "Not for me" (the web app only). Off, the web app
+   * shows nothing of it and the API refuses it; a job put aside before stays so. Prod's goes on once
+   * the maintainer has approved the privacy policy's lines.
+   */
+  readonly putAside: boolean;
 }
 
 /** Dev runs only in the US; prod's code has three cells, and only the US one exists (0017). */
@@ -40,6 +46,7 @@ export const STAGES: Record<StageName, StageConfig> = {
     chat: true,
     interviewPacket: true,
     applicationNotes: true,
+    putAside: true,
   },
   prod: {
     name: 'prod',
@@ -48,6 +55,7 @@ export const STAGES: Record<StageName, StageConfig> = {
     chat: false,
     interviewPacket: false,
     applicationNotes: false,
+    putAside: false,
   },
 };
 

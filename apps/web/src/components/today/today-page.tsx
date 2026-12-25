@@ -48,6 +48,7 @@ import {
   fitOf,
   type JobSummary,
   useAllApplications,
+  useAsideJobs,
   useMatches,
 } from '@/lib/api/jobs.ts';
 import type { Profile } from '@/lib/api/profile.ts';
@@ -60,6 +61,7 @@ import {
   useWaitingTailorings,
   type WaitingTailorings,
 } from '@/lib/api/tailorings.ts';
+import { usePutAside } from '@/lib/put-aside.ts';
 import { followLink, navigate } from '@/lib/router.ts';
 
 const text = copy.today;
@@ -553,15 +555,25 @@ function useOpenJobs(reading: boolean, wanted: boolean, known: JobSummary[]) {
   const roles = useRoles();
   const search = useSearchPreferences();
   const first = useFirstJobs(reading);
+  // #1037: nor one the person put aside: none is offered before it is known which those are.
+  const canPutAside = usePutAside();
+  const aside = useAsideJobs(canPutAside && wanted);
   // Not read without job titles, nor when what it goes by didn't load: nothing to wait for.
   const noTitles = roles.data?.length === 0;
-  const before = [roles, search].find((query) => query.isError && query.data === undefined);
+  const before = [roles, search, ...(canPutAside ? [aside] : [])].find(
+    (query) => query.isError && query.data === undefined,
+  );
   const failedRead = before ?? (first.isError && first.data === undefined ? first : undefined);
+  const isAsideKnown = !canPutAside || aside.data !== undefined;
   return {
     // A query turned off still gives what it last read.
-    jobs: wanted ? notKept(first.data?.jobs ?? [], known) : [],
+    jobs:
+      wanted && isAsideKnown
+        ? notKept(first.data?.jobs ?? [], [...known, ...(aside.data ?? [])])
+        : [],
     counts: reading ? first.data?.counts : undefined,
-    settled: !wanted || noTitles || failedRead !== undefined || first.data !== undefined,
+    settled:
+      !wanted || noTitles || failedRead !== undefined || (first.data !== undefined && isAsideKnown),
     failed: wanted && !noTitles && failedRead !== undefined,
     error: failedRead?.error ?? null,
     isFetching: failedRead?.isFetching ?? false,

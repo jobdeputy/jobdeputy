@@ -44,7 +44,8 @@ export const JOBS_TABLE_SKELETON = { kind: 'rows', rows: 4 } as const;
  * cell alone: under the title, one line says what the hidden cells say (a value not given is
  * left out), with a chevron.
  * With no rows, `empty` fills one full-width cell. `openKey` marks the row whose job is open
- * beside the table (a green edge); a cell can stretch its button over the row (`ROW_BUTTON_CLASS`).
+ * beside the table (a green edge); `action` is a small thing to do with a row, under its title, and
+ * `instead` takes a row's place with words of its own (#1037); a cell can stretch its button over the row (`ROW_BUTTON_CLASS`).
  */
 export function JobsTable<Row>({
   label,
@@ -55,6 +56,8 @@ export function JobsTable<Row>({
   sort: initialSort,
   openKey,
   compact,
+  action,
+  instead,
 }: {
   /** The table's name (its caption, read out; not shown). */
   label: string;
@@ -72,6 +75,10 @@ export function JobsTable<Row>({
    * given is left out), and a wide row shows a chevron on hover or focus.
    */
   compact?: (row: Row) => ReactNode;
+  /** #1037: a control under the row's title, above the row's own button (`ROW_BUTTON_CLASS`). */
+  action?: ((row: Row) => ReactNode) | undefined;
+  /** #1037: what stands in a row's place, over every column; nothing: the row itself. */
+  instead?: ((row: Row) => ReactNode) | undefined;
 }) {
   const [sort, setSort] = useState<JobsSort | undefined>(initialSort);
   const sortBy = sort && columns.find((column) => column.key === sort.key);
@@ -155,44 +162,61 @@ export function JobsTable<Row>({
               </td>
             </tr>
           ) : (
-            shown.map((row) => (
-              <tr
-                key={rowKey(row)}
-                data-open={openKey !== undefined && rowKey(row) === openKey ? '' : undefined}
-                className={ROW_CLASS}
-              >
-                {columns.map((column) => (
+            shown.map((row) => {
+              const inPlace = instead?.(row);
+              return inPlace ? (
+                <tr key={rowKey(row)} className={cn(ROW_CLASS, INSTEAD_CLASS)}>
                   <td
-                    key={column.key}
-                    data-label={column.title ? undefined : column.label}
-                    className={cn(
-                      CELL_CLASS,
-                      column.title ? TITLE_CELL_CLASS : LABELLED_CELL_CLASS,
-                      column.numeric && 'text-end tabular-nums @max-[694px]:text-start',
-                      compact && !column.title && '@max-[694px]:hidden',
-                      // Room for the chevron at the row's end.
-                      compact && 'last:pe-9',
-                      compact && column.title && '@max-[694px]:pe-6',
-                    )}
+                    colSpan={columns.length}
+                    className="border-t border-line p-[13px] @max-[694px]:block @max-[694px]:border-t-0 @max-[694px]:p-0"
                   >
-                    {column.cell(row)}
-                    {compact && column.title && (
-                      <>
-                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft [overflow-wrap:anywhere] @min-[694px]:hidden">
-                          {compact(row)}
-                        </div>
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-lg text-ink-soft opacity-0 transition-opacity duration-180 group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none @max-[694px]:opacity-100"
-                        >
-                          {text.chevron}
-                        </span>
-                      </>
-                    )}
+                    {inPlace}
                   </td>
-                ))}
-              </tr>
-            ))
+                </tr>
+              ) : (
+                <tr
+                  key={rowKey(row)}
+                  data-open={openKey !== undefined && rowKey(row) === openKey ? '' : undefined}
+                  className={ROW_CLASS}
+                >
+                  {columns.map((column) => (
+                    <td
+                      key={column.key}
+                      data-label={column.title ? undefined : column.label}
+                      className={cn(
+                        CELL_CLASS,
+                        column.title ? TITLE_CELL_CLASS : LABELLED_CELL_CLASS,
+                        column.numeric && 'text-end tabular-nums @max-[694px]:text-start',
+                        compact && !column.title && '@max-[694px]:hidden',
+                        // Room for the chevron at the row's end.
+                        compact && 'last:pe-9',
+                        compact && column.title && '@max-[694px]:pe-6',
+                      )}
+                    >
+                      {column.cell(row)}
+                      {compact && column.title && (
+                        <>
+                          <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft [overflow-wrap:anywhere] @min-[694px]:hidden">
+                            {compact(row)}
+                          </div>
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-lg text-ink-soft opacity-0 transition-opacity duration-180 group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none @max-[694px]:opacity-100"
+                          >
+                            {text.chevron}
+                          </span>
+                        </>
+                      )}
+                      {column.title && action && (
+                        <div className="relative z-10 w-fit max-w-full font-normal">
+                          {action(row)}
+                        </div>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>
@@ -235,6 +259,9 @@ const HEAD_CLASS =
  */
 const ROW_CLASS =
   'group/row relative [&[data-open]_.text-muted-foreground]:text-ink-soft data-open:forced-colors:outline-2 data-open:forced-colors:-outline-offset-2 data-open:forced-colors:outline-solid @max-[694px]:grid @max-[694px]:gap-y-1 @max-[694px]:p-[13px] @max-[694px]:not-first:border-t @max-[694px]:not-first:border-line @max-[694px]:hover:bg-surface-strong @max-[694px]:data-open:bg-green-wash @max-[694px]:data-open:shadow-[inset_3px_0_0_var(--color-green)]';
+
+/** A row's place taken by words: nothing to press as a whole, so no lift. */
+const INSTEAD_CLASS = '@max-[694px]:hover:bg-transparent';
 
 const CELL_CLASS =
   'h-[52px] border-t border-line p-[13px] align-middle transition-colors duration-180 group-hover/row:bg-surface-strong group-data-open/row:bg-green-wash group-data-open/row:first:shadow-[inset_3px_0_0_var(--color-green)] @max-[694px]:h-auto @max-[694px]:border-t-0 @max-[694px]:px-0 @max-[694px]:py-1 @max-[694px]:group-hover/row:bg-transparent @max-[694px]:group-data-open/row:bg-transparent @max-[694px]:group-data-open/row:first:shadow-none';

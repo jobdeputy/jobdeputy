@@ -185,7 +185,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(table.getByText('Strong fit').filter({ visible: true })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   // A row opens its job in the pane (#49 PR D): its title takes the focus, the posting is read, axe.
-  const row = table.getByRole('button', { name: 'Senior Backend Engineer' });
+  const row = table.getByRole('button', { name: 'Senior Backend Engineer', exact: true });
   await row.click();
   const job = page.getByRole('region', { name: 'Senior Backend Engineer' });
   await expect(job.getByRole('heading', { level: 2 })).toBeFocused();

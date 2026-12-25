@@ -276,7 +276,7 @@ describe('JobRepository reads', () => {
     await repo(c).list(USER, 20, undefined, 'shown');
     expect(firstSent<QueryCommand>(send).input).toMatchObject({
       FilterExpression:
-        '(attribute_not_exists(#filter.#state) OR #filter.#state <> :dropped) AND (attribute_not_exists(#limitState) OR #limitState <> :over)',
+        '(attribute_not_exists(#filter.#state) OR #filter.#state <> :dropped) AND (attribute_not_exists(#limitState) OR #limitState <> :over) AND attribute_not_exists(putAside)',
       ExpressionAttributeNames: {
         '#filter': 'filter',
         '#state': 'state',
@@ -563,7 +563,8 @@ describe('JobRepository.save: fit (T08c)', () => {
     const fix = (send.mock.calls[1]?.[0] as UpdateCommand | undefined)?.input;
     expect(fix).toMatchObject({
       UpdateExpression: 'REMOVE #ttl',
-      ConditionExpression: 'attribute_exists(userId) AND #status <> :new',
+      ConditionExpression:
+        'attribute_exists(userId) AND (#status <> :new OR (attribute_exists(putAside) AND attribute_not_exists(closedAt)))',
     });
   });
 
@@ -593,7 +594,8 @@ describe('JobRepository.markOverLimit (T08c)', () => {
       expect.objectContaining({
         UpdateExpression:
           'SET #limitState = :v0, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
-        ConditionExpression: 'attribute_exists(userId) AND #status = :new',
+        ConditionExpression:
+          'attribute_exists(userId) AND #status = :new AND attribute_not_exists(putAside)',
         ExpressionAttributeValues: expect.objectContaining({ ':v0': 'over_limit' }),
       }),
     ]);
@@ -633,7 +635,8 @@ describe('JobRepository.applyRelevance (T08d)', () => {
     expect(byJob.get('low')).toMatchObject({
       UpdateExpression:
         'SET #filter.#state = :v0, #filter.#reasons = :v1, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl) REMOVE #limitState',
-      ConditionExpression: 'attribute_exists(userId) AND #status = :new',
+      ConditionExpression:
+        'attribute_exists(userId) AND #status = :new AND attribute_not_exists(putAside)',
       ExpressionAttributeValues: expect.objectContaining({
         ':v0': 'not_relevant',
         ':v1': ['title_match', 'llm_low_score'],
@@ -829,7 +832,7 @@ describe('JobRepository.setStage (#52)', () => {
     expect(send.mock.calls.filter((c) => c[0] instanceof GetCommand)).toHaveLength(1);
     const u = update(send);
     expect(u?.UpdateExpression).toBe(
-      'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume REMOVE #ttl',
+      'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume REMOVE #ttl, putAside',
     );
     expect(u?.ConditionExpression).toBe(
       'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(followUp) AND attribute_not_exists(note)',
@@ -1084,7 +1087,7 @@ describe('JobRepository.setStage (#52)', () => {
       const [tx] = transactions(send);
       const items = tx?.input.TransactItems ?? [];
       expect(items[0]?.Update?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume, appliedCoverLetterId = :letter REMOVE #ttl',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume, appliedCoverLetterId = :letter REMOVE #ttl, putAside',
       );
       expect(items[0]?.Update?.ExpressionAttributeValues).toMatchObject({
         ':resume': 'R1',
@@ -1541,7 +1544,7 @@ describe('JobRepository.setStage (#52)', () => {
     );
     const u = update(withPacket.send);
     expect(u?.UpdateExpression).toBe(
-      'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedPacket = :packet, appliedResumeId = :resume REMOVE #ttl',
+      'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedPacket = :packet, appliedResumeId = :resume REMOVE #ttl, putAside',
     );
     expect(u?.ExpressionAttributeValues?.[':packet']).toEqual(packet);
     expect(r).toMatchObject({ kind: 'ok', job: { appliedPacket: packet, appliedResumeId: 'R1' } });

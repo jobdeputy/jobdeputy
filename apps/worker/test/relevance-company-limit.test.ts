@@ -6,7 +6,7 @@ import {
   rankedJobSchema,
   toRankedJob,
 } from '@jobdeputy/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyCompanyLimit } from '../src/relevance/company-limit.js';
 import { fitJobs, rankCompany } from '../src/relevance/fit.js';
 
@@ -97,6 +97,7 @@ describe('titles that only have the role’s words (#760)', () => {
       ],
       inputs,
       store,
+      async () => new Set(),
     );
     expect(result.ranked).toEqual(['names', 'split', 'center']);
     expect(result.jobs.map((x) => [x.jobId, x.fit?.limitState])).toEqual([
@@ -110,8 +111,61 @@ describe('titles that only have the role’s words (#760)', () => {
       [posting('mine', 'Data Center Engineer', '2026-12-20', 'pasted')],
       inputs,
       store,
+      async () => new Set(),
     );
     expect(brought.jobs[0]?.fit?.filter).not.toHaveProperty('wordsOnly');
+  });
+});
+
+describe('a job the person put aside, at a crawl (#1037)', () => {
+  const posting = (jobId: string, title = 'Data Engineer') =>
+    ({ jobId, companyKey: 'greenhouse:acme', title, locations: [] }) as unknown as Parameters<
+      typeof fitJobs
+    >[1][number];
+  const roles = [
+    {
+      roleId: 'r1',
+      title: 'Data engineer',
+      altTitles: [],
+      priority: 50,
+      seniority: [],
+      exclude: [],
+    },
+  ];
+  const inputs = { profile: { roles, skills: [] }, companyLimit: 2 } as unknown as Parameters<
+    typeof fitJobs
+  >[2];
+
+  it('takes no place at its company, isn’t scored or counted, and the next job comes in', async () => {
+    const put = vi.fn(async () => undefined);
+    // Still in the company's list (put aside while this crawl read the page).
+    const store = { get: async () => ({ shown: { a: { p: 50 }, b: { p: 50 } }, version: 3 }), put };
+    const among = vi.fn(async () => new Set(['a']));
+    const result = await fitJobs(
+      'u',
+      [posting('a'), posting('b'), posting('c'), posting('d'), posting('x', 'Florist')],
+      inputs,
+      store,
+      among,
+    );
+    // Asked only of the jobs the filter keeps.
+    expect(among).toHaveBeenCalledWith('u', ['a', 'b', 'c', 'd']);
+    expect(put).toHaveBeenCalledWith('u', 'greenhouse:acme', { b: { p: 50 }, c: { p: 50 } }, 3);
+    expect(result).toMatchObject({ relevant: 3, overLimit: 1, ranked: ['b', 'c', 'd'] });
+    expect(result.jobs.map((j) => [j.jobId, j.fit?.limitState])).toEqual([
+      ['a', undefined],
+      ['b', 'counted'],
+      ['c', 'counted'],
+      ['d', 'over_limit'],
+      ['x', undefined],
+    ]);
+  });
+
+  it('reads no marks when the filter keeps nothing', async () => {
+    const among = vi.fn(async () => new Set<string>());
+    const store = { get: async () => ({ shown: {}, version: 0 }), put: async () => undefined };
+    await fitJobs('u', [posting('x', 'Florist')], inputs, store, among);
+    expect(among).not.toHaveBeenCalled();
   });
 });
 
@@ -148,6 +202,7 @@ describe('the leave-out settings at a crawl (#1036)', () => {
       ],
       inputs,
       store,
+      async () => new Set(),
     );
     expect(result.jobs.map((x) => [x.jobId, x.fit?.filter.state])).toEqual([
       ['board', 'not_relevant'],

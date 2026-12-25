@@ -1584,15 +1584,17 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     expect(company.length).toBeLessThanOrEqual(200);
   });
 
-  it('writes no letter for a job hidden since the request', async () => {
-    const ctx = setup(
-      { jobs: { getMany: vi.fn(async () => [job({ limitState: 'over_limit' })]) } },
-      letterDoc(),
-    );
-    expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
-      'failed',
-    );
-    expect(finished(ctx.runs).outcome).toMatchObject({ error: 'no_jobs' });
+  it('writes no letter for a job hidden, or (#1037) put aside, since the request', async () => {
+    for (const over of [
+      { limitState: 'over_limit' as const },
+      { putAside: { at: '2026-12-24T12:00:00.000Z' } },
+    ]) {
+      const ctx = setup({ jobs: { getMany: vi.fn(async () => [job(over)]) } }, letterDoc());
+      expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
+        'failed',
+      );
+      expect(finished(ctx.runs).outcome).toMatchObject({ error: 'no_jobs' });
+    }
   });
   it('links the job to the letter only once this delivery ended it ready', async () => {
     const ctx = setup({}, letterDoc());

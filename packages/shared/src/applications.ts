@@ -156,6 +156,29 @@ export function dayIn(
 }
 
 /**
+ * #1037: why a person put a job aside ("Not for me"), when they say: level, place, pay, the kind of
+ * work, the company, or something else. A fixed list, never words of their own.
+ */
+export const PUT_ASIDE_REASONS = ['level', 'place', 'pay', 'kind', 'company', 'other'] as const;
+export type PutAsideReason = (typeof PUT_ASIDE_REASONS)[number];
+
+/** #1037: a job the person put aside, when (`at`), and why if they said (`jobs` `putAside`). */
+export interface PutAside {
+  reason?: PutAsideReason;
+  at: string;
+}
+
+/**
+ * #1037: puts a job aside, or says why (`{}`: no reason), or brings it back (`null`). On the
+ * follow-up's route (`PUT /me/jobs/{jobId}/follow-up`): what the person says of a job of theirs,
+ * which only the web app writes.
+ */
+export const putAsideBody = z.strictObject({
+  putAside: z.strictObject({ reason: z.enum(PUT_ASIDE_REASONS).optional() }).nullable(),
+});
+export type PutAsideBody = z.infer<typeof putAsideBody>;
+
+/**
  * #125: what the jobs API may read of a tailored version (IAM limits its read to these): enough
  * to check that a version may be recorded for a job.
  */
@@ -265,6 +288,8 @@ export const JOB_SUMMARY_FIELDS = [
   'followUp',
   // #1021: the person's own note (the web app only, as the contact).
   'note',
+  // #1037: the person put it aside: hidden, whoever asks; when and why, the web app only.
+  'putAside',
   'starred',
   'filter',
   'limitState',

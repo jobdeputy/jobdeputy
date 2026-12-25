@@ -346,6 +346,16 @@ describe('the daily top 3 (#551)', () => {
     expect(w.items.get(`jobs|${USER}|${d}`)).toMatchObject({ pickedOn: '2026-12-20' });
   });
 
+  it('never picks or emails a job the person put aside (#1037)', async () => {
+    const w = await world(['a', 'b'].map((slug) => ({ slug })));
+    const [a, b] = w.ids;
+    const aside = { userId: USER, jobId: a, status: 'new', putAside: { reason: 'pay' } };
+    w.set('jobs', aside);
+    expect(await w.run()).toMatchObject({ picked: 1 });
+    expect(w.items.get(`jobs|${USER}|${a}`)).toEqual(aside);
+    expect(w.items.get(`usage|${USER}|PICKS#2026-12-20`)).toMatchObject({ jobs: [{ jobId: b }] });
+  });
+
   it('never picks a repost of a job they have, or were given before (0018)', async () => {
     const w = await world([
       { slug: 'a', over: { repostOf: 'applied-before' } },

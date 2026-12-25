@@ -21,10 +21,11 @@ import {
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
 import { MatchPane } from '@/components/jobs/match-pane.tsx';
+import { AsideJobs, AsideLine, NotForMe } from '@/components/jobs/put-aside.tsx';
 import { leftOutText } from '@/components/jobs/saved-filters.ts';
 import { shownSponsorship, sponsorShort, useSponsorNeeds } from '@/components/jobs/sponsor-text.ts';
 import { jobAt, jobPath, MATCHES_TAB, SEARCH_TAB } from '@/components/jobs/tabs.ts';
-import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
+import { QUIET_BUTTON, RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -40,20 +41,24 @@ import {
   matchesKey,
   setStage,
   stageGone,
+  useAsideJobs,
   useMatches,
 } from '@/lib/api/jobs.ts';
 import type { LeftOut } from '@/lib/api/open-jobs.ts';
 import { companiesTailoring } from '@/lib/api/tailorings.ts';
+import { usePutAside } from '@/lib/put-aside.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.list;
 const applyText = copy.matchesPage.apply;
+const asideText = copy.matchesPage.aside;
 
 /**
  * What the list says above the table after the job open left it: marked applied here (with
  * Undo), back again after Undo, or gone without this page's doing (applied in another tab, or a
- * crawl closed its posting).
+ * crawl closed its posting). #1037: a job put aside here says so in its own place in the table
+ * (`AsideLine`), not above it.
  */
 type Notice =
   | {
@@ -64,6 +69,7 @@ type Notice =
       tries: number;
     }
   | { kind: 'undone'; job: JobSummary }
+  | { kind: 'aside'; job: JobSummary }
   | { kind: 'left'; job: JobSummary };
 
 /**
@@ -150,6 +156,12 @@ export function MatchesList({
   // The job open is the one at this address (#121).
   const openId = jobAt(usePath());
   const [notice, setNotice] = useState<Notice | null>(null);
+  // #1037: jobs can be put aside here, and the ones that are take the table's place when asked for.
+  const canPutAside = usePutAside();
+  const [showsAside, setShowsAside] = useState(false);
+  const aside = notice?.kind === 'aside' ? notice.job : null;
+  /** The job just brought back by Undo: said, and its row takes the focus. */
+  const [back, setBack] = useState<JobSummary | null>(null);
   // As they are now, for a save that ends after the person moved on.
   const openNow = useRef(openId);
   const noticeNow = useRef(notice);
@@ -197,7 +209,8 @@ export function MatchesList({
     // back to a job marked applied here keeps its line, and its Undo).
     const was = lastOpen?.jobId === openId ? lastOpen : null;
     const now = noticeNow.current;
-    const say = was !== null && !(now?.kind === 'applied' && now.job.jobId === openId);
+    const said = now?.kind === 'applied' || now?.kind === 'aside';
+    const say = was !== null && !(said && now.job.jobId === openId);
     // Its pane is already gone (the sheet may still hold the focus): the line takes it.
     if (say) noticeTakesFocus.current = focusFreed(...jobLayers());
     close();
@@ -211,6 +224,21 @@ export function MatchesList({
     noticeTakesFocus.current = false;
     noticeLine.current?.focus();
   }, [notice]);
+  // What the page shows once it changes to the jobs put aside, or back, is said by its heading.
+  const switched = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the other list is shown.
+  useEffect(() => {
+    if (!switched.current) return;
+    switched.current = false;
+    heading.current?.focus();
+  }, [showsAside]);
+  const backTakesFocus = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as a job comes back; `rowOf` only looks in the page.
+  useEffect(() => {
+    if (!back || !backTakesFocus.current) return;
+    backTakesFocus.current = false;
+    rowOf(back.jobId)?.focus();
+  }, [back]);
   // What had the focus in the list: if a list read again leaves it out, the heading takes it
   // (unless a job that left is about to say so: that line takes it). Only focus in the table:
   // focus in the pane is `close`'s to place, after the pane goes (a read landing in between
@@ -225,6 +253,10 @@ export function MatchesList({
     }
   }, [rows, left]);
   const tablePart = useRef<HTMLDivElement>(null);
+  /** A job's row: the button that opens it. */
+  function rowOf(jobId: string) {
+    return section.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
+  }
   /** Back to Matches' own address: the sheet closes (Back, when a row opened it). */
   function close() {
     if (openId === null || closed.current === openId) return;
@@ -245,10 +277,7 @@ export function MatchesList({
     }
     if (!focusFreed(sheetPanel())) return;
     const jobId = lastOpen?.jobId;
-    const row =
-      jobId === undefined
-        ? null
-        : section.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
+    const row = jobId === undefined ? null : rowOf(jobId);
     (row ?? heading.current)?.focus();
   }
   /** A row: opens its job, at its own address, over Matches. */
@@ -266,22 +295,38 @@ export function MatchesList({
   function leave(job: JobSummary, said: Notice) {
     const stillOpen = openNow.current === job.jobId;
     // Before its row goes: the focus may be there (the pane closed, and handed it back).
-    const row = section.current
-      ?.querySelector(`[data-job-id="${CSS.escape(job.jobId)}"]`)
-      ?.closest('tr');
+    const row = rowOf(job.jobId)?.closest('tr');
     noticeTakesFocus.current = focusFreed(...(stillOpen ? jobLayers() : []), row ?? null);
     queries.setQueriesData<Matches>({ queryKey: matchesKey }, (was) =>
       was ? { ...was, jobs: was.jobs.filter((each) => each.jobId !== job.jobId) } : was,
     );
     if (stillOpen) close();
+    setBack(null);
     setNotice(said);
     void queries.invalidateQueries({ queryKey: matchesKey });
+  }
+  /** #1037: a job put aside is back by Undo: in its place in the table, with the focus on it. */
+  function broughtBack(job: JobSummary) {
+    const now = noticeNow.current;
+    queries.setQueriesData<Matches>({ queryKey: matchesKey }, (was) =>
+      was && !was.jobs.some((each) => each.jobId === job.jobId)
+        ? { ...was, jobs: [...was.jobs, job] }
+        : was,
+    );
+    void queries.invalidateQueries({ queryKey: matchesKey });
+    // Another job was put aside, or opened, meanwhile.
+    if (now?.kind !== 'aside' || now.job.jobId !== job.jobId) return;
+    backTakesFocus.current = focusFreed(noticeLine.current?.closest('tr') ?? null);
+    setNotice(null);
+    setBack(job);
   }
   /** Whether the line still offers this job's Undo (the person may have moved on). */
   function offersUndo(job: JobSummary) {
     const now = noticeNow.current;
     return now?.kind === 'applied' && now.job.jobId === job.jobId;
   }
+  /** #1037: Not for me saved: the job out of Matches, and its place says so (`AsideLine`). */
+  const putAside = (job: JobSummary) => leave(job, { kind: 'aside', job });
   async function undo(job: JobSummary) {
     setNotice((was) => (was?.kind === 'applied' ? { ...was, undo: 'undoing' } : was));
     try {
@@ -315,6 +360,11 @@ export function MatchesList({
   // #554: a job's visa sponsorship shows only to a person who needs it in its country.
   const needs = useSponsorNeeds();
   const columns = columnsFor(openId, show, needs);
+  const none = rows?.length === 0;
+  // With no job left to list, the way to the ones put aside shows only if there are any.
+  const asideJobs = useAsideJobs(canPutAside && none);
+  const offersAside =
+    canPutAside && (showsAside || aside !== null || !none || (asideJobs.data?.length ?? 0) > 0);
   return (
     <section
       ref={section}
@@ -337,77 +387,134 @@ export function MatchesList({
           onDone={unwatchLetter}
         />
       ))}
-      <h2
-        id="matches-list-title"
-        ref={heading}
-        tabIndex={-1}
-        className={cn(SECTION_TITLE_CLASS, 'outline-none')}
-      >
-        {text.title}
-      </h2>
-      {notice && <NoticeLine notice={notice} box={noticeBox} line={noticeLine} onUndo={undo} />}
+      <div className="flex flex-wrap items-center justify-between gap-x-6">
+        <h2
+          id="matches-list-title"
+          ref={heading}
+          tabIndex={-1}
+          className={cn(SECTION_TITLE_CLASS, 'outline-none')}
+        >
+          {showsAside ? asideText.title : text.title}
+        </h2>
+        {offersAside && rows && (
+          <Button
+            variant="outline"
+            className={QUIET_BUTTON}
+            onClick={() => {
+              setNotice(null);
+              setBack(null);
+              setShowsAside(!showsAside);
+              switched.current = true;
+            }}
+          >
+            {showsAside ? asideText.close : asideText.open}
+          </Button>
+        )}
+      </div>
+      {/* #1037: Undo's row takes the focus, which says only its title. */}
+      <p role="status" className="sr-only">
+        {back ? fill(applyText.undone, { title: back.title, company: companyName(back) }) : ''}
+      </p>
+      {notice && notice.kind !== 'aside' && (
+        <NoticeLine
+          notice={notice}
+          box={noticeBox}
+          line={noticeLine}
+          onUndo={undo}
+          canPutAside={canPutAside}
+        />
+      )}
       <div className="grid gap-5">
         <div ref={tablePart} className="min-w-0">
-          <QueryRegion
-            query={{
-              data: matches.data,
-              isLoading: matches.isLoading || version === undefined,
-              isFetching: matches.isFetching,
-              isPending: matches.isPending,
-              isPaused: matches.isPaused || (version === undefined && offline),
-              isError: matches.isError,
-            }}
-            skeleton={JOBS_TABLE_SKELETON}
-            label={text.loading}
-            error={
-              <LoadFailed
-                // A new failure is a new alert, so the same words are read out again.
-                key={matches.errorUpdateCount}
-                retrying={matches.isFetching}
-                error={matches.error}
-                message={text.loadFailed}
-                retry={text.retry}
-                onRetry={() => matches.refetch()}
-              />
-            }
-          >
-            {(shown) => (
-              <div className="grid gap-3">
-                <LeftOutLine leftOut={shown.leftOut} />
-                <JobsTable
-                  label={text.title}
-                  columns={columns}
-                  rows={shown.jobs}
-                  rowKey={(job) => job.jobId}
-                  openKey={open?.jobId}
-                  sort={{ key: 'fit', direction: 'descending' }}
-                  compact={(job) => compactLine(job, needs)}
-                  empty={
-                    <TableEmpty
-                      title={text.emptyTitle}
-                      line={text.emptyLine}
-                      // #52: an empty Matches points to Search, where links are given.
-                      action={
-                        <Button asChild variant="outline">
-                          <a
-                            href={SEARCH_TAB.path}
-                            onClick={(event) => followLink(event, SEARCH_TAB.path)}
-                          >
-                            {text.toSearch}
-                          </a>
-                        </Button>
-                      }
-                    />
-                  }
+          {showsAside ? (
+            <AsideJobs />
+          ) : (
+            <QueryRegion
+              query={{
+                data: matches.data,
+                isLoading: matches.isLoading || version === undefined,
+                isFetching: matches.isFetching,
+                isPending: matches.isPending,
+                isPaused: matches.isPaused || (version === undefined && offline),
+                isError: matches.isError,
+              }}
+              skeleton={JOBS_TABLE_SKELETON}
+              label={text.loading}
+              error={
+                <LoadFailed
+                  // A new failure is a new alert, so the same words are read out again.
+                  key={matches.errorUpdateCount}
+                  retrying={matches.isFetching}
+                  error={matches.error}
+                  message={text.loadFailed}
+                  retry={text.retry}
+                  onRetry={() => matches.refetch()}
                 />
-                {shown.truncated && (
-                  <p className="m-0 text-sm text-muted-foreground">
-                    {fill(text.truncated, { count: String(shown.jobs.length) })}
-                  </p>
-                )}
-              </div>
-            )}
-          </QueryRegion>
+              }
+            >
+              {(shown) => (
+                <div className="grid gap-3">
+                  <LeftOutLine leftOut={shown.leftOut} />
+                  <JobsTable
+                    label={text.title}
+                    columns={columns}
+                    // The job just put aside keeps its place, for the words that stand there.
+                    rows={
+                      aside
+                        ? [...shown.jobs.filter((job) => job.jobId !== aside.jobId), aside]
+                        : shown.jobs
+                    }
+                    rowKey={(job) => job.jobId}
+                    openKey={open?.jobId}
+                    sort={{ key: 'fit', direction: 'descending' }}
+                    compact={(job) => compactLine(job, needs)}
+                    {...(canPutAside && {
+                      action: (job: JobSummary) => (
+                        <NotForMe
+                          job={job}
+                          onAside={putAside}
+                          onGone={(gone) => leave(gone, { kind: 'left', job: gone })}
+                          className="-mb-2.5 min-h-11 text-[0.8125rem] font-[600] sm:mb-0 sm:min-h-6"
+                        />
+                      ),
+                      instead: (job: JobSummary) =>
+                        job.jobId === aside?.jobId ? (
+                          <AsideLine
+                            key={job.jobId}
+                            job={job}
+                            line={noticeLine}
+                            onUndone={broughtBack}
+                            onGone={(gone) => leave(gone, { kind: 'left', job: gone })}
+                          />
+                        ) : null,
+                    })}
+                    empty={
+                      <TableEmpty
+                        title={text.emptyTitle}
+                        line={text.emptyLine}
+                        // #52: an empty Matches points to Search, where links are given.
+                        action={
+                          <Button asChild variant="outline">
+                            <a
+                              href={SEARCH_TAB.path}
+                              onClick={(event) => followLink(event, SEARCH_TAB.path)}
+                            >
+                              {text.toSearch}
+                            </a>
+                          </Button>
+                        }
+                      />
+                    }
+                  />
+                  {shown.truncated && (
+                    <p className="m-0 text-sm text-muted-foreground">
+                      {fill(text.truncated, { count: String(shown.jobs.length) })}
+                    </p>
+                  )}
+                </div>
+              )}
+            </QueryRegion>
+          )}
         </div>
         {/* #121: the job in a sheet over the table. */}
         <JobSheet open={open !== null} onClose={close} onCloseAutoFocus={focusAfterClose}>
@@ -423,6 +530,7 @@ export function MatchesList({
               onGone={() => leave(shown, { kind: 'left', job: shown })}
               onFailed={() => void refetch()}
               onReturn={() => void refetch()}
+              onAside={canPutAside ? putAside : undefined}
               onWorking={watch}
               onWritingLetter={watchLetter}
             />
@@ -634,15 +742,19 @@ function NoticeLine({
   box,
   line,
   onUndo,
+  canPutAside,
 }: {
-  notice: Notice;
+  notice: Exclude<Notice, { kind: 'aside' }>;
   box: RefObject<HTMLDivElement | null>;
   line: RefObject<HTMLParagraphElement | null>;
   onUndo: (job: JobSummary) => void;
+  canPutAside: boolean;
 }) {
   const words = fill(
     notice.kind === 'left'
-      ? text.left
+      ? canPutAside
+        ? asideText.leftOrAside
+        : text.left
       : notice.kind === 'applied'
         ? applyText.applied
         : applyText.undone,
