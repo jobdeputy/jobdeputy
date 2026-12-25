@@ -259,9 +259,11 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     if (said.some((readings) => readings === undefined)) return undefined;
     const quals = said as Reading[][];
     // Before what the name is elsewhere: "Kent, WA" is no part of England.
+    // "Washington" is the city too, so "Arlington, Washington" stays as unsure as it was.
     const beside = quals[0]?.find(
       (q) =>
         q.kind === 'region' &&
+        !quals[0]?.some((other) => other.kind === 'city') &&
         towns.get(q.region as string)?.names.has(head) &&
         quals.slice(1).every((later) => later.some((r) => fits(q, r))),
     );

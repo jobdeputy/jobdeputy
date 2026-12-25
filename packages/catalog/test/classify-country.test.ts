@@ -147,6 +147,7 @@ describe('places', () => {
     }
     expect(readPlace('Kent, WA, United States')).toEqual({ country: 'US', region: 'WA' });
     expect(readPlace('Kent, UK')).toMatchObject({ country: 'GB' });
+    expect(readPlace('Arlington, Washington')).toEqual({ country: 'US' });
   });
 
   it('refuses a town list for a region the pack does not have', () => {
