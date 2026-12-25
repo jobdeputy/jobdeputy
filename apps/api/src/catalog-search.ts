@@ -780,11 +780,14 @@ const NAMES_DOER = new RegExp(
   `\\b(?:${DOER}(?! (?:experience|relations|tools?|tooling|productivity)\\b)|(?:swe|sde|sdet|sre|mle)[1-3]?s?)\\b`,
   'i',
 );
-/** Whether words name who does the work: not "developer relations", nor who leads them. */
+/**
+ * Whether words name who does the work: not "developer relations", nor who leads them. "Engineering
+ * management" leads; an "access management engineer" does not.
+ */
 const namesWhoDoes = (line: string): boolean =>
   NAMES_DOER.test(spelledOut(line)) &&
-  !/\b(?:managers?|mgr|management|supervisor|directors?|head|chief|vp|vice president)\b/i.test(
-    line,
+  !/\b(?:managers?|mgr|management$|supervisor|directors?|head|chief|vp|vice president|owners?|scrum masters?)\b/i.test(
+    line.trim(),
   );
 /**
  * #1153: by the catalog's own reading, but for a title whose role comes first: "Software Engineer, Ads

@@ -854,6 +854,7 @@ describe('the catalog search (#608)', () => {
     it.each([
       'Business Analyst, Payments',
       'Business Analyst II',
+      'Product Management Business Analyst',
       'Business Analyst | Product Management',
     ])(
       'keeps an analyst whose field is products among the analysts: "%s" (#1159)',
@@ -882,6 +883,8 @@ describe('the catalog search (#608)', () => {
       ['Software Developer Manager, AI', 'manager', ['2', '1']],
       ['Manager, Software Engineer', 'manager', ['2', '1']],
       ['Senior Manager Software Engineer', 'manager', ['2', '1']],
+      ['Software Engineer Product Owner', 'manager', ['2', '1']],
+      ['Access Management Software Engineer, Ads Manager', 'manager', ['1', '2']],
       ['Software Engineer II, Ads Manager', 'manager', ['1', '2']],
     ] as const)('reads the role that comes first: "%s"', async (title, level, order) => {
       const { search: one } = searcher(
