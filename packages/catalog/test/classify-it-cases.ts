@@ -1610,18 +1610,23 @@ export const NAMED_WORK_CASES: readonly TitleCase[] = [
     'Founding Developer Tooling Engineer',
     'Workday Integrations Engineer',
     'Solution Integrations Architect - Oracle',
+    'MuleSoft Integration Engineer - AWS',
+    'Oracle E-Business Suite Integration Engineer',
   ),
   ...it(
     'data',
     'Autonomy Engineer - Deep Learning Infrastructure',
     'Senior Autonomy Engineer - Computer Vision',
     'Senior Data Integration Engineer',
+    'Data Integration Engineer, Supply Chain',
   ),
   ...it(
     'cloud',
     'Senior Cloud Infra Engineer',
     'Infrastructure Systems Engineer – Linux, Storage & Automation',
     'System Engineer, Linux Technology',
+    'Systems Engineer - Linux Servers',
+    'Cloud Infra Engineer, GPU',
   ),
   ...it('security', 'Windows Endpoint Security Developer'),
   ...not(

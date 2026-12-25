@@ -341,6 +341,12 @@ const NOT_SOFTWARE_WORK = [
   ...['thermal', 'validation', 'field', 'customer', 'automotive', 'defense', 'radar'],
 ];
 
+/** #1192: the same beside a role that works with computers by its name, whatever they serve. */
+const NOT_COMPUTER_WORK = [
+  ...RUNS_A_TEAM,
+  ...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'commercial' && word !== 'content'),
+];
+
 /** #398: beside a SIEM or SecOps role. A "SIEM Content Engineer" writes its detection rules. */
 const NOT_SIEM_ROLE = [...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'content'), 'customer'];
 
@@ -449,7 +455,8 @@ const coded = (codes: Codes, ...list: Rule[]): Rule[] =>
 /**
  * Step 2, in order: the first rule that matches decides. The narrower families come first,
  * so "Software Engineer in Test" is QA, "Machine Learning Software Engineer" data and "IT
- * Project Manager" TPM; the bare "IT" and "ICT" come last of all.
+ * Project Manager" TPM; the bare "IT" and "ICT" come after
+ * every named role, and the roles of any field (#1192) last of all.
  */
 const IT_RULES: readonly TitleRule[] = [
   ...rules(
@@ -542,7 +549,6 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['devsecops'] },
       // #1184
       { all: ['secdevops'] },
-      { phrase: 'endpoint security developer' },
       // #1188: "mobile" is a guard's word, not beside a phone's system.
       {
         phrase: 'security engineer',
@@ -1142,7 +1148,7 @@ const IT_RULES: readonly TitleRule[] = [
       ),
     ),
   ),
-  // The bare words, last of all: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
+  // The bare words, after every named role: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
   // that sells computers, nor "Do It Yourself".
   ...rules(
     'it-support',
@@ -1168,18 +1174,21 @@ const IT_RULES: readonly TitleRule[] = [
       },
       { phrase: 'app engineer', none: [...NOT_SOFTWARE_WORK, 'automation'] },
       { phrase: 'platform developer', none: NOT_SOFTWARE_WORK, noneOf: ['business developer'] },
-      { phrase: 'developer tooling engineer', none: NOT_SOFTWARE_WORK },
+      { phrase: 'developer tooling engineer', none: NOT_COMPUTER_WORK },
       ...['integration engineer', 'integration architect'].map((phrase) => ({
         phrase,
         anyPhrase: ['workday', 'oracle', 'netsuite', 'salesforce', 'sap', 'mulesoft'],
-        none: [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_SOFTWARE_WORK],
+        none:
+          phrase === 'integration architect'
+            ? [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_COMPUTER_WORK]
+            : [...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS],
         ...(phrase === 'integration architect' ? SOLUTIONS_ARCHITECT : {}),
       })),
     ),
   ),
   ...rules(
     'data',
-    ...coded(DATA_ENGINEERING, { phrase: 'data integration engineer', none: NOT_SOFTWARE_WORK }),
+    ...coded(DATA_ENGINEERING, { phrase: 'data integration engineer', none: NOT_COMPUTER_WORK }),
     ...coded(DATA_SCIENCE, {
       phrase: 'autonomy engineer',
       anyPhrase: ['deep learning', 'machine learning', 'computer vision'],
@@ -1190,11 +1199,14 @@ const IT_RULES: readonly TitleRule[] = [
     'cloud',
     ...coded(
       SYSTEMS_ENGINEER,
-      { phrase: 'cloud infra engineer', none: NOT_SOFTWARE_WORK },
+      { phrase: 'cloud infra engineer', none: NOT_COMPUTER_WORK },
       {
         phrase: 'system engineer',
         anyPhrase: ['linux', 'kubernetes', 'devops', 'network automation'],
-        none: [...NOT_SOFTWARE_WORK, 'security'],
+        none: [
+          ...[...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS],
+          ...['security', 'field', 'medical', 'device', 'battery', 'radar', 'defense', 'rf'],
+        ],
       },
     ),
   ),
