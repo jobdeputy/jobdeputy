@@ -20,6 +20,7 @@ describe('askedSkills (#909)', () => {
     ['software engineer with go experience', ['Go'], 'software engineer'],
     ['backend engineer go jobs', ['Go'], 'backend engineer jobs'],
     ['go lang developer', ['Go'], 'developer'],
+    ['python and go software engineer', ['Go', 'Python'], 'software engineer'],
     ['backend engineer python go', ['Go', 'Python'], 'backend engineer'],
     // #1059
     ['flutter developer', ['Flutter'], 'developer'],
@@ -111,6 +112,8 @@ describe('askedSkills (#909)', () => {
     'go to market software engineer',
     'software engineer ready to go',
     'software engineer go live',
+    'grab and go software engineer',
+    'on the go platform engineer',
     'php or python developer',
     'pythonista',
     'network node',

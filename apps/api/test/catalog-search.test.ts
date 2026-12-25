@@ -1347,7 +1347,12 @@ describe('the catalog search (#608)', () => {
       }),
     );
     const found = async (query: string) => ids(await search({ country: 'US', query })).sort();
-    for (const query of ['golang developer', 'golang engineer', 'Golang Developers'])
+    for (const query of [
+      'golang developer',
+      'golang engineer',
+      'Golang Developers',
+      'go lang developer',
+    ])
       expect(await found(query), query).toEqual(['1', '10']);
     for (const query of ['dot net developer', 'dotnet developer', '.net engineer'])
       expect(await found(query), query).toEqual(['3']);
