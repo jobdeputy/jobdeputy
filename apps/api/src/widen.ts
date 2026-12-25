@@ -473,12 +473,19 @@ const LINE_OF_SUPPORT =
 const NOTICE = String.raw`(?:(?:(?:\d{1,2} ?(?:-|–|to|or) ?)?\d{1,2}[ -]days?|(?:one|two|three|\d) months?|short|immediate)(?:['’]s?)? notice(?: period)?|notice period(?: (?:of )?(?:\d{1,2} days?|(?:one|two|three|\d) months?))?)`;
 const STARTS_AT_ONCE = '(?:immediate(?:ly)? (?:joiners?|joining|available)|available immediately)';
 const NOTICE_PERIOD = new RegExp(
-  `,? ?\\b(?:${STARTS_AT_ONCE}(?: or | ?/ ?))?(?:(?:with|on|currently|serving|up to|less than|max(?:imum)?|an?) ){0,3}${NOTICE}(?:(?: or | ?/ ?)${STARTS_AT_ONCE})?(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)`,
+  `,? ?\\b(?:${STARTS_AT_ONCE}(?: or | ?/ ?))?(?:(?:with|on|currently|serving|up to|less than|(?<!3ds )max(?:imum)?|an?) ){0,3}${NOTICE}(?:(?: or | ?/ ?)${STARTS_AT_ONCE})?(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)`,
   'gi',
 );
-/** #1147: "engineer visa" asks for sponsorship. Visa is an employer too: "at Visa", "engineer, Visa". */
-const VISA_ASKED =
-  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern|job|role)s?) (?:(?:with|needs?|on) (?:an? )?)?(?:(?:work )?visa|skilled worker)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
+const WHO_ASKS_FOR_IT =
+  '(?<=\\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern|job|role)s?)';
+const NOTHING_AFTER = '(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)';
+/** #1147: "engineer, needs visa", "engineer work visa": asks for sponsorship. */
+const VISA_NEEDED = new RegExp(
+  `${WHO_ASKS_FOR_IT},? (?:(?:with|needs?|needing|requires?) (?:an? )?(?:work )?visa|work visa|skilled worker)${NOTHING_AFTER}`,
+  'gi',
+);
+/** The same of "engineer visa" alone. Visa is an employer too: "at Visa", "engineer, Visa". */
+const VISA_ASKED = new RegExp(`${WHO_ASKS_FOR_IT} visa${NOTHING_AFTER}`, 'gi');
 /** #1147: "2nd line", "2nd/3rd line", alone or before a place: the UK's help desk. */
 const LINE_ALONE =
   /^((?:1st|2nd|3rd|first|second|third)(?: ?\/ ?(?:2nd|3rd|second|third))? line)(?=$| in )/i;
@@ -550,11 +557,10 @@ export function widened(
     .trim();
   let line = typed
     .replace(NOTICE_PERIOD, '')
-    // "Data scientist Visa", with its capital, is the employer.
-    .replace(VISA_ASKED, (said: string) =>
-      /\bVisa$/.test(said) && /^[a-z]|\s[a-z]/.test(typed.replace(/\b(?:in|near)\b/g, ''))
-        ? said
-        : ' visa sponsorship',
+    .replace(VISA_NEEDED, ' visa sponsorship')
+    // "Data scientist Visa", with its capital, is the employer; "Data Scientist Visa" may be either.
+    .replace(VISA_ASKED, (said: string, at: number, whole: string) =>
+      said === ' Visa' && /(?:^| )[a-z]\S*$/.test(whole.slice(0, at)) ? said : ' visa sponsorship',
     )
     .replace(LINE_ALONE, '$1 support')
     .trim();
