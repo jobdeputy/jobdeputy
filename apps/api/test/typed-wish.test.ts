@@ -941,6 +941,10 @@ describe('two places side by side (#1129)', () => {
     ['software engineer near ny nj', 'software engineer near ny or nj'],
     ['software engineer sf la', 'software engineer in sf or la'],
     ['software engineer ny nj ct', 'software engineer in ny or nj or ct'],
+    [
+      'software engineer ny nj h1b visa sponsorship',
+      'software engineer in ny or nj h1b visa sponsorship',
+    ],
     ['software engineer nj pa', 'software engineer in nj or pa'],
     ['software engineer nyc nj', 'software engineer in nyc or nj'],
     ['software engineer NYC New Jersey', 'software engineer in NYC or New Jersey'],
