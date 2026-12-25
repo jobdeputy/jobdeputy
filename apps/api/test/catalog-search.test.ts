@@ -2388,6 +2388,7 @@ describe('the catalog search (#608)', () => {
           { ...unnamed, jobId: '3', dupKey: 'three', boardKey: 'ashby:horizon3ai' },
           { ...unnamed, jobId: '4', dupKey: 'four', boardKey: 'ashby:current-advisors' },
           { ...unnamed, jobId: '6', dupKey: 'six', boardKey: 'ashby:mistral.ai' },
+          { ...unnamed, jobId: '7', dupKey: 'seven', boardKey: 'ashby:hims-and-hers' },
           {
             ...unnamed,
             jobId: '5',
@@ -2403,6 +2404,7 @@ describe('the catalog search (#608)', () => {
       'Acme Robotics',
       'Applied Intuition',
       'Current',
+      'Hims & Hers',
       'Horizon3.ai',
       'Mistral AI',
       'Sample',
@@ -2412,6 +2414,8 @@ describe('the catalog search (#608)', () => {
     // Its board's address, where the name is written another way.
     expect(await names('horizon3ai engineer')).toEqual(['Horizon3.ai']);
     expect(await names('mistral.ai')).toEqual(['Mistral AI']);
+    expect(await names('jobs at hims and hers')).toEqual(['Hims & Hers']);
+    expect(await names('jobs at hims & hers')).toEqual(['Hims & Hers']);
     // Not the words of a longer address: a Workday site's, or what the name leaves out.
     expect(await names('external engineer')).toEqual([]);
     expect(await names('advisors engineer')).toEqual([]);

@@ -866,6 +866,8 @@ function kept(line: SnapshotLine): Kept | undefined {
   // Its board's address finds it too, when it is one word: "horizon3ai", "mistral.ai". Not a site's: "external".
   const said = line.companyName ? '' : boardAddress(line.boardKey);
   const address = /^[a-z0-9]+(?:\.[a-z]+)?$/i.test(said) ? titleWords(said) : [];
+  // "Hims and Hers" is Hims & Hers.
+  if (companyName.includes('&')) address.push('and');
   const plainCompany = plainWords(companyName);
   const sameCompany = plainCompany.join(' ') === company.join(' ');
   return {
