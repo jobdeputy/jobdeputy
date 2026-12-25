@@ -776,10 +776,17 @@ const listed = <T extends string>(value: T | readonly T[] | undefined): readonly
 const asksWhoDoes = (line: string): boolean =>
   /\b(?:engineer|programmer|developer(?! (?:experience|relations|tools?|tooling|productivity)\b)|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
     spelledOut(line),
-  ) && !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
-/** #1153: by the catalog's own reading. Not its executives: a bank's "Engineer - Vice President". */
-const leadsOthers = ({ level, family }: FoundJob): boolean =>
-  level === 'manager' || level === 'director' || family === 'product' || family === 'tpm';
+  ) &&
+  !/\b(?:managers?|mgr|management|supervisor|directors?|head|chief|vp|vice president)\b/i.test(
+    line,
+  );
+/**
+ * #1153: by the catalog's own reading, but for a title whose role comes first: "Software Engineer, Ads
+ * Manager". Not its executives: a bank's "Engineering - Vice President" is a grade.
+ */
+const leadsOthers = ({ title, level, family }: FoundJob): boolean =>
+  (level === 'manager' || level === 'director' || family === 'product' || family === 'tpm') &&
+  !/\b(?:engineer|developer|programmer)s?$/i.test(title.split(/,|\(|\/| [-–—]/)[0]?.trim() ?? '');
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
@@ -1310,9 +1317,11 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
     };
     // The employer after "at" is no work: "engineer at Head of Steam".
-    const isForDoer = (search.queries?.length ? search.queries : [query]).every((line) =>
-      asksWhoDoes(line.split(/ at /i)[0] ?? ''),
-    );
+    const isForDoer =
+      ![...levels, ...levelIfKnown].some((level) => level === 'manager' || level === 'director') &&
+      (search.queries?.length ? search.queries : [query]).every((line) =>
+        asksWhoDoes(line.split(/ at /i)[0] ?? ''),
+      );
     const inOrder = found
       .map((entry) => ({
         entry,

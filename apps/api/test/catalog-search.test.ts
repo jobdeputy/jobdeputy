@@ -826,6 +826,29 @@ describe('the catalog search (#608)', () => {
       expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
     });
 
+    it('keeps its place when managers or directors are asked for by level', async () => {
+      const query = 'site reliability engineer';
+      for (const by of [{ level: ['director'] }, { levelIfKnown: ['director'] }] as const)
+        expect(ids(await search({ country: 'US', query, ...by }))[0]).toBe('1');
+    });
+
+    it.each([
+      ['Software Engineer, Ads Manager', 'manager', ['1', '2']],
+      ['Software Engineer - Director', 'director', ['1', '2']],
+      ['Software Developer Manager, AI', 'manager', ['2', '1']],
+      ['Manager, Software Engineer', 'manager', ['2', '1']],
+    ] as const)('reads the role that comes first: "%s"', async (title, level, order) => {
+      const { search: one } = searcher(
+        published({
+          software: [
+            line('1', { title, level, ...at(20) }),
+            line('2', { title: 'Software Engineer', ...at(10) }),
+          ],
+        }),
+      );
+      expect(ids(await one({ country: 'US', query: 'software engineer' }))).toEqual(order);
+    });
+
     it('keeps its place in "developer relations", which asks for no developer', async () => {
       const relations = searcher(
         published({
