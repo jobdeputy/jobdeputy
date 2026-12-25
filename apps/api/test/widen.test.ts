@@ -1332,9 +1332,13 @@ describe('words about the pay or about applying (#1131)', () => {
 
 describe('words after a job that say nothing of the work (#1132)', () => {
   it.each([
-    ['software engineer opportunities', 'software engineer'],
-    ['devops opportunities in Texas', 'devops in Texas'],
-    ['data analyst opportunities remote', 'data analyst remote'],
+    ['software engineer opportunities', 'software engineer jobs'],
+    ['software engineer job opportunities Texas', 'software engineer jobs Texas'],
+    ['software engineer opportunities nearby', 'software engineer jobs'],
+    ['software engineer willing to relocate anywhere', 'software engineer'],
+    ['software engineer with flexible hours and 401k', 'software engineer'],
+    ['devops opportunities in Texas', 'devops jobs in Texas'],
+    ['data analyst opportunities remote', 'data analyst jobs remote'],
     ['software engineer nearby', 'software engineer'],
     ['software engineer in my area', 'software engineer'],
     ['software engineer latest', 'software engineer'],
@@ -1352,6 +1356,7 @@ describe('words after a job that say nothing of the work (#1132)', () => {
     'opportunities',
     'nearby',
     'business opportunities',
+    'exciting opportunities',
     'opportunity manager',
     'relocation consultant',
     'urgent care nurse',

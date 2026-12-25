@@ -143,12 +143,14 @@ function withoutPay(line: string, home: readonly string[]): string {
   const words = HAS_AMOUNT.test(line) ? APPLYING : [...APPLYING, ...PAY];
   return words.reduce((left, one) => left.replace(one, ''), line).trim();
 }
-/**
- * #1132: "opportunities", "nearby", "willing to relocate", where the job has been said. Not "business
- * opportunities", nor who is "not willing to relocate".
- */
+/** #1132: "engineer opportunities in Texas" are jobs. Not "business" or "exciting opportunities". */
+const OPPORTUNITIES =
+  /(?<=\S)(?<!\b(?:equal|business|sales|investment|growth|market|new|great|good|best|better|exciting|amazing|other|more|any|all|the|remote|jobs?|careers?|work|employment)) (?:(?:job|career|work|employment) )?opportunit(?:y|ies)\b(?! (?:manage\w*|analy\w*|assess\w*))/gi;
+const LAST_SAID =
+  "(?:nearby|in my (?:area|city|town)|latest|urgent|(?:(?:i am|i['’]m) )?(?:(?:willing|able|ready|open|happy) to (?:relocate|relocation|move)|will relocate|relocation (?:package|offered|provided))|(?:with )?(?:401 ?\\(?k\\)?|flexible (?:hours|schedule)))";
+/** #1132: where the job has been said. Not who is "not willing to relocate". */
 const SAID_AFTER = new RegExp(
-  `(?<=\\S)(?<!\\b(?:not|no|never|equal|business|sales|investment|growth|market|new)),? (?:opportunit(?:y|ies)|nearby|in my (?:area|city|town)|latest|urgent|(?:(?:and|with|i am|i['’]m) )?(?:(?:willing|able|ready|open|happy) to (?:relocate|relocation|move)|will relocate|relocation (?:package|offered|provided))|(?:with )?(?:401 ?\\(?k\\)?|flexible (?:hours|schedule)))${NO_WORK_AFTER}`,
+  `(?<=\\S)(?<!\\b(?:not|no|never)),? ${LAST_SAID}(?:(?:,? and|,)? ${LAST_SAID}){0,3}${NO_WORK_AFTER}`,
   'gi',
 );
 /** What a person says of themselves or the employer, which no job lists. */
@@ -156,7 +158,6 @@ const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
-  SAID_AFTER,
   KINDS_OF_EMPLOYER,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
@@ -630,6 +631,7 @@ export function widened(
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
   line = withoutPay(line, home);
+  line = line.replace(OPPORTUNITIES, ' jobs').replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
