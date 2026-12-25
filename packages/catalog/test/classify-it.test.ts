@@ -178,8 +178,18 @@ describe('the IT field pack (#377)', () => {
       'Staff Engineer, Battery Test and Validation',
       'Staff Engineer - Mechanical',
       'Staff Nurse, Data Platform',
+      'Staff Architect, Data Center',
     ]) {
       expect(classify({ title }).field, title).toBe('unclassified');
+    }
+    // Beside a grade, a heading or for a developer: as before.
+    expect(classify({ title: 'Staff Engineer - Vice President' }).level).toBe('senior');
+    for (const title of [
+      'Staff Engineering - Manager',
+      'Staff Engineer / DBA',
+      'Staff Developer, Payments',
+    ]) {
+      expect(classify({ title }).field, title).toBe('it');
     }
   });
 

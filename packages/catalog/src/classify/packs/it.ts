@@ -607,6 +607,8 @@ const IT_RULES: readonly TitleRule[] = [
         'db2',
       ].map((what) => ({ all: [what, 'dba'] })),
       { phrase: 'database support engineer' },
+      // #1186
+      { phrase: 'dba engineer' },
     ),
     ...coded(
       DATA_ENGINEERING,
