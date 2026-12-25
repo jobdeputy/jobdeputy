@@ -481,11 +481,11 @@ const WHO_ASKS_FOR_IT =
 const NOTHING_AFTER = '(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)';
 /** #1147: "engineer, needs visa", "engineer work visa": asks for sponsorship. */
 const VISA_NEEDED = new RegExp(
-  `${WHO_ASKS_FOR_IT},? (?:(?:with|needs?|needing|requires?) (?:an? )?(?:work )?visa|work visa|skilled worker)${NOTHING_AFTER}`,
+  `${WHO_ASKS_FOR_IT},? (?:(?:needs?|needing|requires?|on) (?:an? )?visa|(?:(?:with|needs?|needing|requires?|on) (?:an? )?)?(?:work visa|skilled worker))${NOTHING_AFTER}`,
   'gi',
 );
 /** The same of "engineer visa" alone. Visa is an employer too: "at Visa", "engineer, Visa". */
-const VISA_ASKED = new RegExp(`${WHO_ASKS_FOR_IT} visa${NOTHING_AFTER}`, 'gi');
+const VISA_ASKED = new RegExp(`${WHO_ASKS_FOR_IT}(?: with(?: an?)?)? visa${NOTHING_AFTER}`, 'gi');
 /** #1147: "2nd line", "2nd/3rd line", alone or before a place: the UK's help desk. */
 const LINE_ALONE =
   /^((?:1st|2nd|3rd|first|second|third)(?: ?\/ ?(?:2nd|3rd|second|third))? line)(?=$| in )/i;
@@ -560,7 +560,9 @@ export function widened(
     .replace(VISA_NEEDED, ' visa sponsorship')
     // "Data scientist Visa", with its capital, is the employer; "Data Scientist Visa" may be either.
     .replace(VISA_ASKED, (said: string, at: number, whole: string) =>
-      said === ' Visa' && /(?:^| )[a-z]\S*$/.test(whole.slice(0, at)) ? said : ' visa sponsorship',
+      said.endsWith(' Visa') && /(?:^| )[a-z]\S*$/.test(whole.slice(0, at))
+        ? said
+        : ' visa sponsorship',
     )
     .replace(LINE_ALONE, '$1 support')
     .trim();
