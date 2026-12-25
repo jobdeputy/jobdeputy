@@ -863,8 +863,9 @@ function kept(line: SnapshotLine): Kept | undefined {
   const title = titleWords(line.title);
   const plain = plainWords(line.title);
   const company = titleWords(companyName);
-  // Its board's address finds it too, where that is no name: "horizon3ai".
-  const address = line.companyName ? [] : titleWords(boardAddress(line.boardKey));
+  // Its board's address finds it too, when it is one word: "horizon3ai", "mistral.ai". Not a site's: "external".
+  const said = line.companyName ? '' : boardAddress(line.boardKey);
+  const address = /^[a-z0-9]+(?:\.[a-z]+)?$/i.test(said) ? titleWords(said) : [];
   const plainCompany = plainWords(companyName);
   const sameCompany = plainCompany.join(' ') === company.join(' ');
   return {

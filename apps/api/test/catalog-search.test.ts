@@ -2386,16 +2386,35 @@ describe('the catalog search (#608)', () => {
           { ...unnamed, boardKey: 'ashby:applied' },
           { ...unnamed, jobId: '2', dupKey: 'two', boardKey: 'lever:eu:acme-robotics' },
           { ...unnamed, jobId: '3', dupKey: 'three', boardKey: 'ashby:horizon3ai' },
+          { ...unnamed, jobId: '4', dupKey: 'four', boardKey: 'ashby:current-advisors' },
+          { ...unnamed, jobId: '6', dupKey: 'six', boardKey: 'ashby:mistral.ai' },
+          {
+            ...unnamed,
+            jobId: '5',
+            dupKey: 'five',
+            boardKey: 'workday:sample.wd5.myworkdayjobs.com/external',
+          },
         ] as SnapshotLine[],
       }),
     );
     const names = async (query: string) =>
       (await search({ country: 'US', query })).jobs.map((job) => job.companyName).sort();
-    expect(await names('engineer')).toEqual(['Acme Robotics', 'Applied Intuition', 'Horizon3.ai']);
+    expect(await names('engineer')).toEqual([
+      'Acme Robotics',
+      'Applied Intuition',
+      'Current',
+      'Horizon3.ai',
+      'Mistral AI',
+      'Sample',
+    ]);
     expect(await names('applied intuition jobs')).toEqual(['Applied Intuition']);
     expect(await names('engineer at acme robotics')).toEqual(['Acme Robotics']);
     // Its board's address, where the name is written another way.
     expect(await names('horizon3ai engineer')).toEqual(['Horizon3.ai']);
+    expect(await names('mistral.ai')).toEqual(['Mistral AI']);
+    // Not the words of a longer address: a Workday site's, or what the name leaves out.
+    expect(await names('external engineer')).toEqual([]);
+    expect(await names('advisors engineer')).toEqual([]);
   });
 
   it('searches several countries, a job of two of them once (#619)', async () => {
