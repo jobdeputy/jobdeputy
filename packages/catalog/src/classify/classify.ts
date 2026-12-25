@@ -41,10 +41,20 @@ const higherOfTwo = (title: string): string =>
   title.replace(/\b(?:senior|sr\.?) ?\/ ?staff\b/i, 'Staff');
 
 /**
+ * "Software Engineer - Staff" and "Software Engineer (Senior Staff)" as "Staff Software Engineer"
+ * and "Senior Staff Software Engineer", which the pack's levels read (#1178).
+ */
+const staffFirst = (title: string): string =>
+  title.replace(
+    /^(.+?)(?: ?[-\u2013\u2014|] |, | \()((?:senior |sr\.? ?)?staff)\)?(?= \(|$)/i,
+    '$2 $1',
+  );
+
+/**
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
  * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
  */
-export const CLASSIFIER_VERSION = 14;
+export const CLASSIFIER_VERSION = 15;
 
 /** How the occupation was found: the step that decided. */
 export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
@@ -594,7 +604,7 @@ export function createClassifier(
     if (pack && pack.levels.length > 0) {
       // As much of the title as cleaning read.
       const written = rawWords(
-        higherOfTwo(job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE)),
+        staffFirst(higherOfTwo(job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE))),
         spellings,
       );
       // The title's first part, for a level that names the role's last word.

@@ -575,6 +575,15 @@ function executive(written: readonly string[]): boolean {
   });
 }
 
+/** A bank's grade, with nothing else in its part: "Vice President", "Senior Vice President". */
+const VP_GRADE = new Set(['assistant', 'associate', 'senior', 'executive', 'vice', 'president']);
+/** What a grade may follow (#1178): a job of its own, not who heads something. */
+const GRADED_ROLES: ReadonlySet<string> = new Set(
+  'manager engineer analyst specialist consultant administrator developer programmer designer scientist architect tester writer researcher'.split(
+    ' ',
+  ),
+);
+
 /**
  * The level the role's own words name: "Engineering Manager", "Head of Data", "CTO". Read
  * from the words before the table's joins ("team leader" is one word to the table).
@@ -590,7 +599,12 @@ function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
     if (words.length > 1 && AIDES.has(words[words.length - 1] as string)) continue;
     const part = comparable(words);
     const last = part[part.length - 1];
-    if (executive(words)) levels.add('executive');
+    // "Data Engineer - Vice President" is a bank's engineer, not one of its executives.
+    const grade =
+      words !== lead &&
+      GRADED_ROLES.has(lead[lead.length - 1] ?? '') &&
+      words.every((word) => VP_GRADE.has(word));
+    if (!grade && executive(words)) levels.add('executive');
     // "Assistant to the General Manager" manages nobody.
     const serves = (word: string) => {
       const to = words.lastIndexOf('to', words.indexOf(word));

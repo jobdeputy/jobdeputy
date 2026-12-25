@@ -428,6 +428,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   13: '4ed28098f56543f5',
   // #1169: "Senior/Staff" is the higher of two levels, not "Senior Staff".
   14: '1286068e5ff3ee1a',
+  // #1178: a bank's vice president is a grade; "Staff" after the role is read.
+  15: '1286068e5ff3ee1a',
 };
 
 /**
