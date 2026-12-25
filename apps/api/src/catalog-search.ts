@@ -399,6 +399,7 @@ const singular = (word: string, last: boolean): string | undefined =>
     ? word.slice(0, -1)
     : undefined;
 
+const NAMES_365 = ['microsoft 365', 'office 365', 'm365', 'o365'];
 interface PlainAsked {
   words: string[];
   /** Only the role's own word, or its start: a "developer" is then not every engineer. */
@@ -521,10 +522,11 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   ],
   // #1114
   [/^cc(?:na|np|ie)$/, ['network engineer']],
-  // #1125: one product by all its names, which stand side by side in a title (`IS_365`).
+  // #1125: one product by all its names (`IS_365`).
+  [/^(?:(?:microsoft|ms|office|ms office|microsoft office) ?365|[om]365)$/, NAMES_365],
   [
-    /^(?:(?:microsoft|ms|office|ms office|microsoft office) ?365|[om]365)(?: (?:administrators?|admins?|engineers?))?$/,
-    ['microsoft 365', 'office 365', 'm365', 'o365'],
+    /^(?:(?:microsoft|ms|office|ms office|microsoft office) ?365|[om]365) (?:administrators?|admins?|engineers?)$/,
+    NAMES_365.flatMap((name) => [`${name} administrator`, `${name} engineer`]),
   ],
   [/^java micro ?services?(?: (?:developers?|engineers?))?$/, ['java developer']],
   [
@@ -620,8 +622,8 @@ function undated(
       states(title, isYear) === true && (!hasSeason || states(title, isSeason) === true),
   };
 }
-/** Not "Microsoft Dynamics 365", which is other work. */
-const IS_365 = /(?:(?:microsoft|office) |\b[mo])365$/;
+/** Side by side in a title: not "Microsoft Dynamics 365", which is other work. */
+const IS_365 = /(?:\b(?:microsoft|office) |\b[mo])365\b/;
 /** The other searches read beside this one: who does the work, and the jobs of a field alone. */
 function alsoRead(query: string): string[] {
   const doer = whoDoes(query);
@@ -1075,13 +1077,14 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       };
       // #840: "data science" is a data scientist's too: that search is read as well.
       const others = alsoRead(typed);
-      const doing = others.map((other): ReturnType<typeof reader> => {
+      const readerOf = (other: string): ReturnType<typeof reader> => {
         const read = reader(other);
         const name = IS_365.exec(other)?.[0].split(' ');
         return name
           ? { ...read, hasWords: (have) => inARow(have.title, name) && read.hasWords(have) }
           : read;
-      });
+      };
+      const doing = others.map(readerOf);
       const isAlsoCalled = [typed, ...others].flatMap(
         (text) => byOtherName(text, search.wanted?.search?.excludeKeywords ?? []) ?? [],
       );
@@ -1098,12 +1101,12 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
               beside.replace(/\b(?:developer|engineer)\b/i, who),
             )
           : [beside]),
-        alsoRead(beside),
         // As typed too, but a "dev" alone: that starts "development".
         besideAsTyped?.includes(' ') ? besideAsTyped : [],
       ]
         .flat()
-        .map(reader);
+        .map(reader)
+        .concat(alsoRead(beside).map(readerOf));
       const isBesideCalled = byOtherName(beside, search.wanted?.search?.excludeKeywords ?? []);
       // Who does it, not who leads it: no "Engineering Manager", nor an accountant at an engineering firm.
       const isDoer = ({ title }: Kept) =>
