@@ -159,6 +159,14 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('leaves who runs a team to the managers’ rule (#1188)', () => {
+    for (const title of ['Payments Engineering Manager', 'Identity Engineering Manager']) {
+      const got = classify({ title });
+      expect(got, title).toMatchObject({ field: 'it', family: 'software', level: 'manager' });
+      expect(got.occ.onet, title).toBe('11-3021.00');
+    }
+  });
+
   it('joins a team to a staff engineer as to an engineer (#1186)', () => {
     for (const [title, family, level] of [
       ['Staff Engineer - Backend', 'software', 'lead'],

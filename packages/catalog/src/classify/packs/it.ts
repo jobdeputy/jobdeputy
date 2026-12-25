@@ -140,16 +140,24 @@ const NOT_COMPUTER_NETWORKS = [
   ...['electric', 'grid', 'distribution', 'substation', 'railway', 'railroad', 'transmission'],
 ];
 
-/** #1188: "API" is also a drug's active ingredient, and crystals are grown. */
+/** #1188: who runs a team is named by a later rule, or by none. */
+const RUNS_A_TEAM = ['manager', 'director', 'head', 'president', 'leader', 'vp', 'chief'];
+
+/** #1188: "API" is also a drug's active ingredient, and crystals and films are grown. */
 const NOT_SOFTWARE_TEAM = [
   ...NOT_COMPUTERS,
-  ...['pharma', 'pharmaceutical', 'process', 'synthesis', 'crystal', 'epitaxy', 'epitaxial'],
+  ...RUNS_A_TEAM,
+  ...['pharma', 'pharmaceutical', 'process', 'synthesis', 'drug', 'gmp', 'biotech', 'cell'],
+  ...['crystal', 'epitaxy', 'epitaxial', 'epi', 'mbe', 'mocvd', 'cvd', 'film', 'wafer', 'sic'],
+  ...['gan', 'semiconductor', 'plant', 'laser'],
 ];
 
 /** #1188: storage that is not a computer's. */
 const NOT_COMPUTER_STORAGE = [
   ...NOT_COMPUTERS,
-  ...['battery', 'thermal', 'hydrogen', 'cold', 'warehouse', 'tank', 'fuel', 'cryogenic'],
+  ...RUNS_A_TEAM,
+  ...['battery', 'bess', 'thermal', 'hydrogen', 'cold', 'warehouse', 'tank', 'fuel', 'cryogenic'],
+  ...['carbon', 'co2', 'grid', 'hydro', 'solar', 'grain', 'nuclear', 'waste', 'geological'],
 ];
 
 /** Goods that are not software: a product manager for these is another field's. */
@@ -424,6 +432,8 @@ const IT_RULES: readonly TitleRule[] = [
       ...[
         'software engineer in test',
         'software development engineer in test',
+        'sw engineer in test',
+        'sw development engineer in test',
         'test automation',
         'automation tester',
         'software tester',
@@ -486,8 +496,9 @@ const IT_RULES: readonly TitleRule[] = [
       },
       ...['cryptography', 'identity', 'identity governance', 'security tooling'].map((what) => ({
         phrase: `${what} engineer`,
+        none: RUNS_A_TEAM,
       })),
-      { phrase: 'security response engineer', none: NOT_CYBER_RESEARCH },
+      { phrase: 'security response engineer', none: [...NOT_CYBER_RESEARCH, ...RUNS_A_TEAM] },
       ...['operation', 'automation', 'research', 'assurance'].map((what) => ({
         phrase: `security ${what} engineer`,
         none: NOT_CYBER_RESEARCH,
@@ -595,9 +606,9 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'applied scientist', anyOf: ['llm', 'artificial', 'nlp', 'recommender'] },
       { phrase: 'prompt engineer' },
       // #1188
-      ...['platform architect', 'technical architect', 'programmer', 'agent developer'].map(
-        (role) => ({ phrase: `artificial intelligence ${role}` }),
-      ),
+      ...['platform architect', 'technical architect', 'agent developer'].map((role) => ({
+        phrase: `artificial intelligence ${role}`,
+      })),
       { phrase: 'artificial intelligence integration engineer' },
       { all: ['mlops'] },
       { phrase: 'data scientist' },
@@ -682,8 +693,8 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'observability engineer' },
       { phrase: 'platform monitoring engineer' },
       // #1188
-      { phrase: 'platform operation engineer', none: NOT_COMPUTERS },
-      ...builds('vmware', 'ansible'),
+      { phrase: 'platform operation engineer', none: [...NOT_COMPUTERS, ...RUNS_A_TEAM] },
+      ...builds('vmware', 'ansible').map((rule) => ({ ...rule, none: NOT_TECHNOLOGY_LEAD })),
       ...['infrastructure reliability engineer', 'infrastructure operation engineer'].map(
         (phrase) => ({ phrase, none: [...NOT_COMPUTERS, ...NOT_COMPUTER_NETWORKS] }),
       ),
@@ -866,7 +877,13 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'trading system developer' },
       { phrase: 'cno developer' },
       // #1188
-      ...builds('drupal', 'magento', 'shopify', 'servicenow', 'powerbuilder'),
+      ...builds('drupal', 'magento', 'shopify', 'servicenow', 'powerbuilder').map((rule) => ({
+        ...rule,
+        none: NOT_TECHNOLOGY_LEAD,
+        noneOf: ['business developer'],
+      })),
+      // A game's: who codes how its characters act.
+      { phrase: 'artificial intelligence programmer' },
       { phrase: 'edi developer' },
       { phrase: 'o365 developer' },
       { phrase: 'ui programmer' },
