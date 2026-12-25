@@ -140,9 +140,21 @@ function withoutPay(line: string, home: readonly string[]): string {
   // Only a job we know: a "salary survey analyst" and "Apply Digital" are the words themselves.
   if (after !== line) return isFullJob(readWish(after, home).call.query ?? '') ? after : line;
   if (new RegExp(`^(?:${PAY_SAID}|${APPLYING_SAID})\\b`, 'i').test(line)) return line;
-  const words = HAS_AMOUNT.test(line) ? APPLYING : [...APPLYING, ...PAY];
+  const words = HAS_AMOUNT.test(line.replace(/\b401 ?\(?k\b/gi, ''))
+    ? APPLYING
+    : [...APPLYING, ...PAY];
   return words.reduce((left, one) => left.replace(one, ''), line).trim();
 }
+/** #1132: "engineer opportunities in Texas" are jobs. Not "business" or "exciting opportunities". */
+const OPPORTUNITIES =
+  /(?<=\S)(?<!\b(?:equal|business|sales|investment|growth|market|new|great|good|best|better|exciting|amazing|other|more|any|all|the|^remote|jobs?|careers?|work|employment)) (?:(?:jobs?|careers?|work|employment) )?(?:opportunities\b|opportunity(?=,|$| (?:in|near|nearby|remote|hybrid|on-?site)\b))(?! (?:manage\w*|analy\w*|assess\w*))/gi;
+const LAST_SAID =
+  "(?:nearby|in my (?:area|city|town)|latest|urgent|(?:(?:i am|i['’]m) )?(?:(?:willing|able|ready|open|happy) to (?:relocate|relocation|move)|will relocate|relocation (?:package|offered|provided))|(?:with )?(?:401 ?\\(?k\\)?|flexible (?:hours|schedule)))";
+/** #1132: where the job has been said. Not who is "not willing to relocate". */
+const SAID_AFTER = new RegExp(
+  `(?<=\\S)(?<!\\b(?:not|no|never|without)(?: \\w+)?),? (?:and )?(?:who (?:is|are) )?${LAST_SAID}(?:(?:,? and|,)? ${LAST_SAID}){0,3}${NO_WORK_AFTER}`,
+  'gi',
+);
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -620,7 +632,9 @@ export function widened(
     return after === '' || (!query && !titles) ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
-  line = withoutPay(line, home);
+  line = line.trim().replace(OPPORTUNITIES, ' jobs').replace(SAID_AFTER, '');
+  // Again after the pay: "willing to relocate, competitive salary".
+  line = withoutPay(line, home).replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line

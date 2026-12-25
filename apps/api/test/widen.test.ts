@@ -1329,3 +1329,48 @@ describe('words about the pay or about applying (#1131)', () => {
     expect(widened(line, ['US'])).toBeUndefined();
   });
 });
+
+describe('words after a job that say nothing of the work (#1132)', () => {
+  it.each([
+    ['software engineer opportunities', 'software engineer jobs'],
+    ['software engineer job opportunities Texas', 'software engineer jobs Texas'],
+    ['software engineer opportunities nearby', 'software engineer jobs'],
+    ['software engineer opportunity in Texas', 'software engineer jobs in Texas'],
+    ['software engineer willing to relocate competitive salary', 'software engineer'],
+    ['software engineer remote opportunities', 'software engineer remote jobs'],
+    ['software engineer jobs opportunities', 'software engineer jobs'],
+    ['software engineer competitive salary 401k', 'software engineer'],
+    ['software engineer salary and 401k', 'software engineer'],
+    ['software engineer who is willing to relocate', 'software engineer'],
+    ['software engineer willing to relocate anywhere', 'software engineer'],
+    ['software engineer with flexible hours and 401k', 'software engineer'],
+    ['devops opportunities in Texas', 'devops jobs in Texas'],
+    ['data analyst opportunities remote', 'data analyst jobs remote'],
+    ['software engineer nearby', 'software engineer'],
+    ['software engineer in my area', 'software engineer'],
+    ['software engineer latest', 'software engineer'],
+    ['software engineer urgent', 'software engineer'],
+    ['software engineer willing to relocate', 'software engineer'],
+    ['software engineer, open to relocation', 'software engineer'],
+    ['software engineer relocation package', 'software engineer'],
+    ['software engineer with 401k', 'software engineer'],
+    ['software engineer flexible hours', 'software engineer'],
+  ])('reads %j as %j', (typed, left) => {
+    expect(widened(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'opportunities',
+    'nearby',
+    'business opportunities',
+    'exciting opportunities',
+    'opportunity manager',
+    'relocation consultant',
+    'urgent care nurse',
+    'software engineer not willing to relocate',
+    'software engineer not currently willing to relocate',
+    'housing opportunity specialist',
+  ])('keeps %j', (typed) => {
+    expect(widened(typed, ['US'])).toBeUndefined();
+  });
+});
