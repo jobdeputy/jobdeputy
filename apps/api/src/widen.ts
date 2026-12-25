@@ -490,17 +490,27 @@ const WEB_PAGES =
   /(?:(?: ?[-–:,]| with| using| and| in| knowledge of)+ | |^)(?:(?:css ?3?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)(?: ?[,/&+-] ?(?:and |& )?| and | ))*html(?: ?5)?\b(?:(?: ?[,/&+-] ?(?:and |& )?| and | )(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.))*(?: (?:experience|skills)\b)?/gi;
 const DOES_THE_WORK =
   /\b(?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
+/** "Senior developer", "remote intern": no kind of work is said yet. */
+const NO_KIND =
+  /^(?:(?:senior|junior|sr\.?|jr\.?|lead|principal|staff|mid|entry|level|remote|hybrid|freelance|contract|full|part|time|software) ?)*(?:engineer|developer|programmer|intern)s?$/i;
+const KIND =
+  '(?:front[ -]?end|back[ -]?end|full[ -]?stack|web|ui|php|java|python|\\.net|wordpress)';
+const KIND_BEFORE = new RegExp(`(?:^|[ /])${KIND}$`, 'i');
+const KIND_AFTER = new RegExp(`^ ${KIND} `, 'i');
 /** Front end work, unless a job is said before it: "web developer html css". Emails are other work. */
 function withoutHtml(line: string): string {
   if (/\be-?mails?\b/i.test(line)) return line;
   return line
     .replace(WEB_PAGES, (said: string, at: number) => {
       const before = line.slice(0, at);
-      const isItsKind = /^ (?:engineer|developer|programmer|designer|coder|intern)/i.test(
-        line.slice(at + said.length),
-      );
-      if (isItsKind) return /\b(?:front[ -]?end|web|ui)$/i.test(before) ? '' : ' front end';
-      return DOES_THE_WORK.test(before) && !/ or$/i.test(before) ? '' : ' front end';
+      const after = line.slice(at + said.length);
+      if (KIND_BEFORE.test(before) || KIND_AFTER.test(after)) return '';
+      if (/^ (?:engineer|developer|programmer|designer|coder)s?\b/i.test(after)) {
+        const isNextJob = /^(?:,| and\b)/i.test(said) && DOES_THE_WORK.test(before);
+        return isNextJob ? ' and front end' : ' front end';
+      }
+      const isJobSaid = DOES_THE_WORK.test(before) && !NO_KIND.test(before);
+      return isJobSaid && !/ or$/.test(before) ? '' : ' front end';
     })
     .trim();
 }
