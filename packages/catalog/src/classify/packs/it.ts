@@ -163,17 +163,19 @@ const NOT_COMPUTER_STORAGE = [
 /** #1190: how a title says its work is AI's. One word of a pair is other fields' too. */
 const SAYS_AI = [
   ...['artificial intelligence', 'machine learning', 'deep learning', 'reinforcement learning'],
-  ...['computer vision', 'natural language', 'language model', 'foundation model', 'generative'],
+  ...['computer vision', 'natural language', 'language model', 'foundation model'],
+  ...['generative model', 'generative modeling', 'machine translation', 'machine perception'],
+  ...['model training', 'distributed training', 'multimodal', 'multi modal'],
   ...['llm', 'llms', 'nlp', 'genai', 'rl', 'pretraining', 'pre training', 'post training'],
   ...['posttraining', 'finetuning', 'fine tuning', 'interpretability'],
-  ...['multimodal model', 'multi modal model', 'multimodal reasoning', 'multimodal safety'],
 ];
 
-/** #1190: beside AI research: who runs or serves the team. A bank's "Vice President" is a grade. */
-const NOT_THE_RESEARCHER = [
-  ...RUNS_A_TEAM.filter((word) => word !== 'president' && word !== 'vp'),
-  ...['coordinator', 'administrator', 'assistant'],
-];
+/**
+ * #1190: beside AI research: who runs or serves the team. A bank's "Vice President" is a
+ * researcher's grade, but "VP of Inference Engineering" runs one.
+ */
+const NOT_THE_ENGINEER = [...RUNS_A_TEAM, 'coordinator', 'administrator'];
+const NOT_THE_RESEARCHER = NOT_THE_ENGINEER.filter((word) => word !== 'president' && word !== 'vp');
 
 /** #1190: research of people, markets, rules or a laboratory, whatever it uses. */
 const NOT_AI_RESEARCH = [
@@ -181,8 +183,13 @@ const NOT_AI_RESEARCH = [
   ...['user', 'ux', 'market', 'economic', 'economics', 'people'],
   ...['life', 'biology', 'biological', 'chemistry', 'clinical', 'medicinal', 'molecule', 'drug'],
   ...['disease', 'physics', 'material', 'materials', 'quantitative', 'equity', 'investment'],
+  ...['medical', 'health', 'education', 'sport', 'athlete', 'military'],
 ];
-const NOT_AI_RESEARCHER = ['policy researcher', 'design researcher', 'customer researcher'];
+const NOT_AI_RESEARCHER = [
+  ...['policy', 'design', 'customer'].flatMap((what) => [`${what} research`, `${what} researcher`]),
+  ...['artificial intelligence policy', 'public policy'],
+  ...['multimodal', 'multi modal'].flatMap((how) => [`${how} transport`, `${how} freight`]),
+];
 
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
@@ -638,11 +645,11 @@ const IT_RULES: readonly TitleRule[] = [
         none: NOT_AI_RESEARCH,
         noneOf: NOT_AI_RESEARCHER,
       })),
-      { phrase: 'model engineer', anyOf: ['inference'], none: NOT_THE_RESEARCHER },
-      { phrase: 'inference engineer', none: [...NOT_THE_RESEARCHER, 'serverless'] },
+      { phrase: 'model engineer', anyOf: ['inference'], none: NOT_THE_ENGINEER },
+      { phrase: 'inference engineer', none: [...NOT_THE_ENGINEER, 'serverless'] },
       ...['agent', 'performance', 'system'].map((what) => ({
         phrase: `artificial intelligence ${what} engineer`,
-        none: NOT_THE_RESEARCHER,
+        none: NOT_THE_ENGINEER,
       })),
       { phrase: 'prompt engineer' },
       // #1188

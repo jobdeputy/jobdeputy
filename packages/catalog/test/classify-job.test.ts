@@ -441,7 +441,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #1188: more names of software jobs that were left out.
   20: '943f6b9dfaa68cfe',
   // #1190: research engineers and scientists whose title names AI work.
-  21: '05dc2ec7c6b722b5',
+  21: '477d4a06f8a0cc6c',
 };
 
 /**
