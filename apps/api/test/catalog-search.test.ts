@@ -2334,6 +2334,50 @@ describe('the catalog search (#608)', () => {
     expect([ids(answer), answer.total, answer.counts?.matching.total]).toEqual([['2'], 1, 1]);
   });
 
+  it('puts the jobs of an employer typed by its whole name first (#1167)', async () => {
+    const old = { postedAt: '2026-12-01T00:00:00.000Z' };
+    const now = { postedAt: '2026-12-20T00:00:00.000Z' };
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Engineer', companyName: 'Palantir', ...old }),
+          line('2', { title: 'Engineer, Palantir Foundry', companyName: 'Acme', ...now }),
+          line('3', { title: 'Backend Engineer', companyName: 'Databricks', ...old }),
+          line('4', { title: 'Databricks Engineer', companyName: 'Acme', ...now }),
+          line('5', { title: 'Backend Engineer', companyName: 'Core Weave', ...old }),
+          line('6', { title: 'CoreWeave Engineer', companyName: 'Acme', ...now }),
+          line('7', { title: 'Accountant', companyName: 'Salesforce', ...old }),
+          line('8', { title: 'Salesforce Developer', companyName: 'Acme', ...now }),
+          line('9', { title: 'Backend Engineer', companyName: 'Globex, Inc.', ...old }),
+          line('10', { title: 'Globex Engineer', companyName: 'Acme', ...now }),
+          line('11', { title: 'Accountant', companyName: 'Security', ...old }),
+          line('12', { title: 'Security Engineer', companyName: 'Acme', ...now }),
+          line('13', { title: 'Accountant', companyName: 'AI', ...old }),
+          line('14', { title: 'Accountant', companyName: 'Data Science', ...old }),
+          ...['20', '21', '22', '23', '24', '25'].flatMap((id) => [
+            line(id, { title: `Security Analyst ${id}`, companyName: 'Initech', ...now }),
+            line(`${id}a`, { title: `AI Engineer ${id}`, companyName: 'Initech', ...now }),
+            line(`${id}d`, { title: `Data Science Lead ${id}`, companyName: 'Initech', ...now }),
+          ]),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['palantir', 'Palantir jobs', 'jobs at palantir'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    expect(await found('coreweave jobs')).toEqual(['5', '6']);
+    // Part of a line, or part of the name, is no employer's name; a skill may be meant itself.
+    expect((await found('palantir engineer'))[0]).toBe('2');
+    expect((await found('databricks'))[0]).toBe('4');
+    expect((await found('salesforce jobs'))[0]).toBe('8');
+    for (const query of ['globex', 'Globex, Inc.'])
+      expect((await found(query))[0], query).toBe('9');
+    // A word of many titles is a kind of work.
+    expect((await found('security jobs')).at(-1)).toBe('11');
+    expect((await found('ai jobs')).at(-1)).toBe('13');
+    expect((await found('data science jobs')).at(-1)).toBe('14');
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([
