@@ -446,6 +446,60 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
+  it('takes a city on no list for a place when its jobs say so (#1171)', async () => {
+    const { deps, search } = person();
+    const at = (...places: string[]) => ({
+      jobs: places.map((place, i) => ({ ...found(String(i)), locations: [place] })),
+      total: places.length,
+      countries: ['US'],
+    });
+    search.mockResolvedValueOnce(at('Foster City, California, United States', 'Foster City, CA'));
+    const res = await route(typed({ query: 'remote engineer in Foster City, CA' }), deps);
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ query: 'engineer', country: 'US' });
+    expect(body(res)).toMatchObject({
+      total: 2,
+      understood: { remote: true, place: 'Foster City, CA' },
+    });
+    expect(search).toHaveBeenCalledTimes(1);
+
+    // Another place with the word, or no jobs there: the line as it was typed.
+    for (const first of [at('Columbia, MD', 'Washington, District of Columbia'), at()]) {
+      search.mockReset();
+      search.mockResolvedValueOnce(first).mockResolvedValueOnce(at('Austin, TX'));
+      const other = await route(typed({ query: 'engineer in Columbiana' }), deps);
+      expect(search.mock.calls[1]?.[0].query).toBe('engineer in Columbiana');
+      expect(search.mock.calls[1]?.[0].place).toBeUndefined();
+      expect(body(other).understood).toBeUndefined();
+    }
+
+    // The next page is asked of the same place.
+    search.mockReset();
+    search.mockResolvedValue(at('San Carlos, CA'));
+    await route(typed({ query: 'jobs in san carlos', offset: '20' }), deps);
+    expect(search.mock.calls.map(([asked]) => [asked.place, asked.offset])).toEqual([
+      ['san carlos', 0],
+      ['san carlos', 20],
+    ]);
+  });
+
+  it('reads a city after a job without "in" once nothing is found (#1171)', async () => {
+    const { deps, search } = person();
+    search.mockImplementation(async (asked) =>
+      asked.place
+        ? { jobs: [found('1')], total: 1, countries: ['US'] }
+        : { jobs: [], total: 0, countries: ['US'] },
+    );
+    for (const query of ['software engineer phoenix', 'engineer phoenix']) {
+      search.mockClear();
+      const res = await route(typed({ query }), deps);
+      expect(search.mock.calls[0]?.[0].place).toBeUndefined();
+      expect(body(res), query).toMatchObject({ total: 1, understood: { place: 'Phoenix' } });
+    }
+    // Not the end of another name.
+    for (const query of ['the hartford', 'phoenix software engineer platform'])
+      expect(body(await route(typed({ query }), deps)).total, query).toBe(0);
+  });
+
   it('looks for the job without its skills last, and says so (#958)', async () => {
     const { deps, search } = person();
     const answer = (jobs: FoundJob[]) => ({ jobs, total: jobs.length, countries: ['US'] });
