@@ -52,6 +52,9 @@ const PAY_WORDS =
   /\b(?:salary|salaries|pay|pays|paid|compensation|remuneration|wage|wages|rate|ctc|lpa|stipend|earn|earnings|package|base|range|offer|offers|offering|make|makes|starting|starts|hourly)\b/gi;
 /** The words that name pay and nothing else, unlike "range" or "offer". */
 const SALARY_WORDS = /\b(?:salary|salaries|compensation|remuneration|wages?|pay|base|ctc)\b/i;
+const SALARY_AFTER = /^\s{0,2}(?:base\s)?(?:salary|pay|ctc)\b/i;
+/** What adds another thing to a figure: "+ $20,000 variable". */
+const ADDED = /^\s{0,3}(?:\+|plus\b|and\b|with\b)/i;
 const NOT_PAY_WORDS =
   'bonus|bonuses|sign-on|signing|revenue|revenues|arr|funding|funded|raised|raise|series|valuation|valued|investment|investors?|budget|allowances?|reimburse\\w{0,6}|relocation|equity|stock|rsus?|401\\(?k|match|matching|assets|aum|turnover|gmv|loan|grant|prize|award|referral|tuition|insurance|deals?|quota|spend|customers?|users?|differentials?|premiums?|wellness|internet|commissions?|per diem|mileage|perks?|commut\\w{0,3}|transit|childcare|benefits? worth|stipend for|seed';
 const NOT_PAY = new RegExp(`\\b(?:${NOT_PAY_WORDS})\\b`, 'gi');
@@ -275,7 +278,9 @@ export function readPay(
     // Its top is mistyped: the least alone would count as all the job pays, so no pay is kept.
     if ((high ?? low).mistyped) {
       // "Salary for levels 3,4 and 5,6: $120,000": only an amount of money takes the pay word.
-      const money = [low, high].some((one) => one?.currency ?? one?.shared ?? one?.unit);
+      const money = [low, high].some(
+        (one) => one && (one.value >= 1_000 || (one.currency ?? one.shared ?? one.unit)),
+      );
       if (money) from = (high ?? low).end;
       continue;
     }
@@ -288,7 +293,9 @@ export function readPay(
     if (low.millions || high?.millions || low.foreign || high?.foreign) continue;
     const end = (high ?? low).end;
     // "Salary ranges: NY $133,000 - $254,0000; CA $120,000 - $200,000": a range is pay again.
-    const before = body.slice(Math.max(high ? 0 : from, low.start - BEFORE), low.start);
+    // "$180,0000 + $20,000 - $30,000 variable" is not.
+    const again = high !== undefined && !ADDED.test(body.slice(from, from + 12));
+    const before = body.slice(Math.max(again ? 0 : from, low.start - BEFORE), low.start);
     const start = low.start;
     // "$170,00 - $235,000": up to $235,000. The currency may be on either end.
     const onlyMost = high !== undefined && low.mistyped === true;
@@ -314,7 +321,11 @@ export function readPay(
     // budget"). A pay word right after it wins: "$200k OTE ($100k base)".
     const payAfter = PAY_AFTER.test(after);
     // "Projects range from $10,000K to $50,000K": millions, unless it is called a salary.
-    if ((low.spare || high?.spare) && !payAfter && !SALARY_WORDS.test(before)) {
+    const clause = before.slice(
+      Math.max(...['.', ';', '\n'].map((m) => before.lastIndexOf(m))) + 1,
+    );
+    const called = SALARY_WORDS.test(clause) || SALARY_AFTER.test(after);
+    if ((low.spare || high?.spare) && !called) {
       from = end;
       continue;
     }
