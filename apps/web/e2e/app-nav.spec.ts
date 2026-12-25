@@ -205,6 +205,52 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
   await page.getByRole('heading', { level: 1, name: /Job hunting is a full-time job/ }).waitFor();
 });
 
+/** #1135: the footer's links and the dots between them, as rows: the y of each one's middle. */
+async function footerRows(page: Page) {
+  const parts = page.getByRole('contentinfo').getByRole('navigation').locator('> *');
+  await expect(parts).toHaveCount(7);
+  return parts.evaluateAll((all) =>
+    all.map((part) => {
+      const box = part.getBoundingClientRect();
+      return box.top + box.height / 2;
+    }),
+  );
+}
+
+/** One line: no link under another, so no dot at a line's end. */
+async function expectFooterOnOneLine(page: Page) {
+  await expect(async () => {
+    const rows = await footerRows(page);
+    expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(2 * PIXEL);
+  }).toPass({ timeout: 10_000 });
+}
+
+for (const { place, steps } of [
+  { place: 'the set-up', steps: undefined },
+  { place: 'a signed-in page', steps: toJobs },
+]) {
+  test(`the footer's links stay on one line on a 320px phone, in ${place} (#1135)`, async ({
+    page,
+  }) => {
+    // The walk to a signed-in page is the set-up's six screens.
+    test.setTimeout(120_000);
+    await showScreen(page, {
+      name: 'footer-line',
+      path: '/',
+      open: 'Get started free',
+      still: true,
+      ...(steps ? { steps } : {}),
+    });
+    await expect(
+      page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' }),
+    ).toBeVisible();
+    // At the device's own width, then the narrowest phone we test.
+    await expectFooterOnOneLine(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectFooterOnOneLine(page);
+  });
+}
+
 test('the menu is beside the page from 768px, Settings at its foot (#853)', async ({ page }) => {
   test.setTimeout(120_000);
   await showScreen(page, {

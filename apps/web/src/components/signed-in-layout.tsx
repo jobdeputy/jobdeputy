@@ -129,13 +129,14 @@ export function SignedInLayout({
 /**
  * #846: the footer of every signed-in page, the set-up's included (#408): one quiet line of links.
  * The pages open in new tabs, so a set-up step or a half-filled form is never lost. The public
- * pages have the full footer (SiteFooter).
+ * pages have the full footer (SiteFooter). #1135: its side padding is small, so the line fits a
+ * 320px phone whole: a line that wraps ends with a dot.
  */
 function SlimFooter({ settingUp }: { settingUp: boolean }) {
   const text = copy.footer;
   const link = 'rounded-sm underline-offset-4 hover:text-ink hover:underline';
   return (
-    <footer className="px-4 pt-1 pb-3 text-center text-xs text-muted-foreground">
+    <footer className="px-2 pt-1 pb-3 text-center text-xs text-muted-foreground">
       <nav
         aria-label={text.label}
         className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
