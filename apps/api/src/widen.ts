@@ -525,8 +525,8 @@ export function widened(
       `jobs ${line.trim().replace(/^(?:(?:jobs?|roles?|openings?|vacanc(?:y|ies)|positions?|careers?)\b ?){1,3}/i, '')}`
         .trim()
         .replace(/ +/g, ' ');
-    const { query, level } = readWish(rest, home).call;
-    isNewByDegree = !level && !/\d/.test(rest) && (!query || rest === 'jobs');
+    const { query, titles, level } = readWish(rest, home).call;
+    isNewByDegree = !level && !/\d/.test(rest) && ((!query && !titles) || rest === 'jobs');
     if (isNewByDegree) line = rest;
   }
   line = line.replace(YEAR_IN_WORK, 'internship');
@@ -560,7 +560,8 @@ export function widened(
     // "Permanent jobs in London" keeps its jobs, as a place alone is no search; "permanent role
     // software engineer" says the work itself.
     const after = whole.slice(at + said.length).trim();
-    return after === '' || !readWish(`jobs ${after}`, home).call.query ? ' jobs' : ' ';
+    const { query, titles } = readWish(`jobs ${after}`, home).call;
+    return after === '' || (!query && !titles) ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
@@ -589,8 +590,8 @@ export function widened(
   line = placeLast(line, home) ?? line;
   // A place that alone is read as something else: "permanent DMV".
   if (line !== typed && readWish(line, home).call.query) {
-    const { country, query } = readWish(`jobs ${line}`, home).call;
-    if (country && !query) line = `jobs ${line}`;
+    const { country, query, titles } = readWish(`jobs ${line}`, home).call;
+    if (country && !query && !titles) line = `jobs ${line}`;
   }
   // #986: "university graduate 2027": the level goes back beside the year.
   const isYear = isNew && /^20[2-4]\d$/.test(line);

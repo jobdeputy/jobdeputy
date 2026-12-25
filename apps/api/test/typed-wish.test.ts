@@ -929,6 +929,43 @@ describe('a place first (#950)', () => {
   });
 });
 
+describe('"jobs senior" (#1124)', () => {
+  it.each([
+    ['jobs senior', 'senior jobs'],
+    ['remote jobs senior', 'senior remote jobs'],
+    ['jobs senior remote', 'senior remote jobs'],
+    ['jobs senior seattle', 'senior jobs seattle'],
+    ['roles sr. in Austin, TX', 'sr. roles in Austin, TX'],
+    ['jobs senior in the UK', 'senior jobs in the UK'],
+    ['jobs senior in PA', 'senior jobs in PA'],
+    ['jobs senior CA', 'senior jobs CA'],
+    ['jobs senior ny or nj', 'senior jobs ny or nj'],
+    ['jobs senior in the Bay Area', 'senior jobs in the Bay Area'],
+  ])('reads "%s"', (last, first) => {
+    expect(readWish(last, ['US'])).toEqual(readWish(first, ['US']));
+  });
+
+  it.each([
+    ['jobs data analyst', 'data analyst'],
+    ['jobs senior data analyst', 'senior data analyst'],
+    ['jobs software engineer seattle', 'software engineer seattle'],
+    ['openings devops in Austin, TX', 'devops in Austin, TX'],
+    ['jobs data science', 'data science'],
+    ['jobs frontend or backend', 'frontend or backend'],
+  ])('leaves "jobs" out of "%s"', (line, job) => {
+    expect(readWish(line, ['US'])).toEqual(readWish(job, ['US']));
+  });
+
+  it.each([
+    'job developer',
+    'jobs marketing',
+    'careers consultant',
+    'jobs at Databricks data engineer',
+  ])('keeps "%s" as typed', (line) => {
+    expect(readWish(line, ['US']).call.query).toBe(line);
+  });
+});
+
 describe('a place before the rest of the line (#1122)', () => {
   it.each([
     ['senior seattle jobs', 'senior jobs seattle'],
