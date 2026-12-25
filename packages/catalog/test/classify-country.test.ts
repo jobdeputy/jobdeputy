@@ -448,6 +448,71 @@ describe('pay', () => {
     },
   );
 
+  it('leaves out a mistyped amount, and keeps the top of its range (#1200)', () => {
+    const usd = (text: string) => readPay(text, COUNTRY_PACKS, ['US']);
+    const year = { currency: 'USD', period: 'year' };
+    for (const [text, pay] of [
+      // The least alone would count as all the job pays, for someone who wants $150,000.
+      ['Compensation: $133,000 - $254,0000', undefined],
+      ['Base salary range: $170,00 - 235,000 annually', { max: 235_000, ...year }],
+      ['Salary: 170,00 - 235,000 USD', { max: 235_000, ...year }],
+      // The next figure is not the salary the mistyped one was.
+      ['The base salary is $180,0000 + $20,000 variable', undefined],
+      ['Projects range from $10,000K to $50,000K in value', undefined],
+      [
+        'Prepare monthly reports.\nSalary: $90,000 - $120,000',
+        { min: 90_000, max: 120_000, ...year },
+      ],
+      ['Base salary range: $170,00 - $235,000 annually.', { max: 235_000, ...year }],
+      ['Salary range: $120,000 - $185,000', { min: 120_000, max: 185_000, ...year }],
+      ['The monthly rate for this internship is $12,5000 USD', undefined],
+      ['Salary: $170,00 - $235,00', undefined],
+      ['The salary is $130,000,000 - $150,000,000 per year', undefined],
+      ['Salary: $125,000 per hour', undefined],
+      ['The base salary is $180,000k + $120,000 variable', { min: 180_000, ...year }],
+      ['The salary range is $130,000 - 150,000K (OTE)', { min: 130_000, max: 150_000, ...year }],
+      ['Salary: $180k', { min: 180_000, ...year }],
+      ['Sign-on bonus $10,0000 + $150,000 base salary', { min: 150_000, ...year }],
+      ['The base salary is $180,0000 plus up to $20,000 - $30,000 variable', undefined],
+      ['Grow our customer base. $10,000K to $50,000K projects are typical.', undefined],
+      ['Manage a $50,000K base business across the region', undefined],
+      ['Compensation\n$180,000K - $200,000K', { min: 180_000, max: 200_000, ...year }],
+      ['We offer $180,000k base + bonus', { min: 180_000, ...year }],
+      ['Salary for levels 10,11 and 12,13: $120,000', { min: 120_000, ...year }],
+      ['Salary: $180,0000 base + $20,000 - $30,000 variable', undefined],
+      [
+        'Salary ranges: NY $133,000 - $254,0000 plus benefits; CA $120,000 - $200,000',
+        { min: 120_000, max: 200_000, ...year },
+      ],
+      ['The base salary is $180,0000 + $20,000 - $30,000 variable', undefined],
+      ['Salary: 133,000 - 254,0000 + $20,000 variable', undefined],
+      ['Grow our customer base. Projects range from $10,000K to $50,000K in value', undefined],
+      ['Support a $50,000K DOE cleanup program', undefined],
+      ['Pay range: $150,000K - $180,000K', { min: 150_000, max: 180_000, ...year }],
+      ['$180,000k base salary', { min: 180_000, ...year }],
+      ['Base pay: $180,000k + $120,000 variable', { min: 180_000, ...year }],
+      ['Salary for levels 3,4 and 5,6: $120,000', { min: 120_000, ...year }],
+      [
+        'Salary ranges: NY $133,000 - $254,0000; CA $120,000 - $200,000',
+        { min: 120_000, max: 200_000, ...year },
+      ],
+      // A period named before it counts only when the amount can be pay for it.
+      [
+        'A clear weekly view of each business.\nSalary: $125,000 - $175,000',
+        { min: 125_000, max: 175_000, ...year },
+      ],
+      ['Weekly rate: $2,500', { min: 2_500, currency: 'USD', period: 'week' }],
+    ] as const) {
+      expect(usd(text), text).toEqual(pay);
+    }
+    // India's grouping is no mistake.
+    expect(readPay('Salary: ₹12,00,000 per annum', COUNTRY_PACKS, ['IN'])).toEqual({
+      min: 1_200_000,
+      currency: 'INR',
+      period: 'year',
+    });
+  });
+
   it('is read for a job through readJobPay, with the job’s countries', () => {
     expect(readJobPay('Salary: $100,000', ['US'])).toEqual({
       min: 100_000,
