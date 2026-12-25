@@ -6,6 +6,8 @@ import {
   type FollowUpBody,
   JOB_STAGES,
   type JobStage,
+  type PutAside,
+  type PutAsideReason,
 } from '@jobdeputy/shared/applications';
 import type { LinkedEmployer } from '@jobdeputy/shared/bridges';
 import type { CatalogSalary, JobSponsorship } from '@jobdeputy/shared/catalog-job';
@@ -64,6 +66,10 @@ export interface JobSummary {
   followUp?: FollowUp;
   /** #1021: the person's own note on the application (absent: never written). */
   note?: ApplicationNote;
+  /** #1037: when the person put it aside, and why if they said (`useAsideJobs` only). */
+  putAside?: PutAside;
+  /** When its posting closed (only a job put aside is still listed then). */
+  closedAt?: string;
   /** Whether the board shared the posting's text (read with the job itself). */
   hasDescription?: boolean;
   /** #170: `score` is capped by the ATS match once known; `cap` then holds the AI's own score. */
@@ -295,6 +301,79 @@ export function saveFollowUp(api: ApiClient, jobId: string, change: FollowUpBody
  */
 export function saveNote(api: ApiClient, jobId: string, change: ApplicationNoteBody) {
   return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, change);
+}
+
+/**
+ * #1037: puts a job aside ("Not for me"), or changes why; no `reason`: none given. On the
+ * follow-up's route: what the person says of a job of theirs, for the web app alone.
+ */
+export function putJobAside(api: ApiClient, jobId: string, reason?: PutAsideReason) {
+  return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, {
+    putAside: reason ? { reason } : {},
+  });
+}
+
+/** #1037: brings a job put aside back to Jobs for you. */
+export function bringJobBack(api: ApiClient, jobId: string) {
+  return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/follow-up`, { putAside: null });
+}
+
+/** #1037: a job can't be put aside, or brought back, any more: applied to elsewhere, or gone. */
+export function asideGone(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.kind === 'not-found' || (error.kind === 'conflict' && error.code === 'already-applied'))
+  );
+}
+
+/** Every job put aside, the last one first. A page may be short, or empty, with more to come. */
+export async function readAsideJobs(api: ApiClient): Promise<JobSummary[]> {
+  const jobs: JobSummary[] = [];
+  let cursor: string | undefined;
+  do {
+    const page: { jobs: JobSummary[]; nextCursor?: string } = await api.request(
+      'GET',
+      `/me/jobs?view=put_aside&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+    );
+    jobs.push(...page.jobs);
+    // The cursor it was read with is the end too, never the same page again and again.
+    cursor = page.nextCursor === cursor ? undefined : page.nextCursor;
+  } while (cursor);
+  const at = (job: JobSummary) => job.putAside?.at ?? '';
+  return jobs.sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+}
+
+/**
+ * #1037: brings a job back and reads Jobs for you again; true when it isn't in it all the same (a
+ * filter, or the company's other jobs, leave it out). A read that failed says nothing about it.
+ */
+export async function bringBackAndLook(
+  api: ApiClient,
+  queries: QueryClient,
+  jobId: string,
+): Promise<boolean> {
+  await bringJobBack(api, jobId);
+  await queries.invalidateQueries({ queryKey: matchesKey });
+  return queries
+    .getQueryCache()
+    .findAll({ queryKey: matchesKey, type: 'active' })
+    .filter((query) => query.state.status === 'success' && !query.state.isInvalidated)
+    .map((query) => query.state.data as Matches)
+    .some((list) => !list.truncated && !list.jobs.some((job) => job.jobId === jobId));
+}
+
+/** #1037: the jobs put aside, read afresh by each part that opens with them (`wanted`). */
+export function useAsideJobs(wanted: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['aside-jobs'],
+    queryFn: () => readAsideJobs(api),
+    enabled: wanted,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
 }
 
 /** #52 PR E: applying was refused because the company cools down (409 `cooling-down`). */

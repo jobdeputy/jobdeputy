@@ -152,6 +152,7 @@ function setup(
       ),
       applyRelevance: vi.fn<RelevanceWorkerDeps['jobs']['applyRelevance']>(async () => undefined),
       markOverLimit: vi.fn(async () => undefined),
+      putAsideAmong: vi.fn(async (): Promise<Set<string>> => new Set()),
     },
     shown: {
       get: vi.fn(async () => ({ shown: {}, version: 0 })),
@@ -273,6 +274,23 @@ describe('relevance worker: a run', () => {
     const { deps } = setup({ jobs: [job('good'), closed, dropped] });
     await processRecord(record(), deps);
     expect(deps.runs.saveCall.mock.calls[0]?.[0].sent).toEqual(['good']);
+  });
+
+  it('never scores a job the person put aside, nor gives a place to one put aside meanwhile (#1037)', async () => {
+    const before = job('before', { putAside: { at: NOW.toISOString() } });
+    const { deps } = setup({ jobs: [job('good'), before, job('during')] });
+    deps.jobs.putAsideAmong.mockResolvedValue(new Set(['during']));
+    await processRecord(record(), deps);
+    expect(deps.runs.saveCall.mock.calls[0]?.[0].sent).toEqual(['good', 'during']);
+    expect(deps.jobs.applyRelevance.mock.calls[0]?.[1]).toEqual([
+      { jobId: 'good', limitState: 'counted' },
+    ]);
+    expect(deps.shown.put).toHaveBeenCalledExactlyOnceWith(
+      USER,
+      expect.any(String),
+      { good: expect.objectContaining({ s: 90 }) },
+      0,
+    );
   });
 
   it('uses a score again while its inputs are unchanged, without calling the model', async () => {

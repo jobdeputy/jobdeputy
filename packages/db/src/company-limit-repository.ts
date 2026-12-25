@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { isConditionFailure } from './client.js';
+import { ConcurrentUpdateError } from './transact.js';
 
 /**
  * `usage` → `COMPANY#<companyKey>` (T08c): the jobs shown for one company, at most the
@@ -26,6 +27,9 @@ export interface CompanyShown {
 export class ShownConflictError extends Error {
   override name = 'ShownConflictError';
 }
+
+/** #1037: tries of one job's place while crawls rank its company. */
+const PLACE_ATTEMPTS = 4;
 
 export const companySk = (companyKey: string) => `COMPANY#${companyKey}`;
 
@@ -107,6 +111,33 @@ export class CompanyLimitRepository {
     } catch (error) {
       // Nothing shown for this company yet: nothing to free.
       if (!isConditionFailure(error)) throw error;
+    }
+  }
+
+  /**
+   * #1037: a job the person put aside gives up its place at once (`entry` undefined), or one they
+   * brought back has it again (it may then be one too many: a reader shows the best up to the limit,
+   * and the next ranking settles it). Only its own entry changes; a crawl ranking the company
+   * meanwhile starts again, as this does when a crawl was first. With GetItem and PutItem alone, as
+   * a ranking.
+   */
+  async setPlace(
+    userId: string,
+    companyKey: string,
+    jobId: string,
+    entry: ShownJobs['shown'][string] | undefined,
+  ): Promise<void> {
+    for (let tries = 1; ; tries++) {
+      const { shown, version } = await this.get(userId, companyKey);
+      if (jobId in shown === (entry !== undefined)) return;
+      const { [jobId]: _was, ...others } = shown;
+      try {
+        await this.put(userId, companyKey, entry ? { ...others, [jobId]: entry } : others, version);
+        return;
+      } catch (error) {
+        if (!(error instanceof ShownConflictError)) throw error;
+        if (tries >= PLACE_ATTEMPTS) throw new ConcurrentUpdateError('company place');
+      }
     }
   }
 

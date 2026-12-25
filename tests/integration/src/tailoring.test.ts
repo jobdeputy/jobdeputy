@@ -378,6 +378,19 @@ describe('tailored résumés (deployed)', () => {
     expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
     expect(undone.body).not.toHaveProperty('followUp');
     expect(undone.body).not.toHaveProperty('note');
+    // #1037: put aside with a reason: in the list of those, not in Jobs for you; then brought back.
+    const aside = (putAside: object | null) =>
+      callApi(api, 'PUT', `me/jobs/${jobId}/follow-up`, token, { putAside });
+    const ids = (res: { body: { jobs: { jobId: string }[] } }) => res.body.jobs.map((j) => j.jobId);
+    const put = await aside({ reason: 'pay' });
+    ok(put, 200);
+    expect(put.body.putAside).toMatchObject({ reason: 'pay' });
+    expect(ids(await callApi(api, 'GET', 'me/matches', token))).not.toContain(jobId);
+    expect(ids(await callApi(api, 'GET', 'me/jobs?view=put_aside', token))).toContain(jobId);
+    const returned = await aside(null);
+    ok(returned, 200);
+    expect(returned.body).not.toHaveProperty('putAside');
+    expect(ids(await callApi(api, 'GET', 'me/matches', token))).toContain(jobId);
 
     // #124: the user's own edit of the ready version: a new version, scored and rendered by the
     // worker with no model call (the AI usage doesn't move), its files from the edited text.

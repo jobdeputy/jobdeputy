@@ -162,8 +162,8 @@ export const jobId = z.string().regex(/^[0-9a-f]{32}$/, 'Not a job ID');
 export const jobsPageQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(20),
   cursor: jobId.optional(),
-  /** T08c: `shown` (default) hides jobs the filter or the company limit dropped; `all` lists them too. */
-  view: z.enum(['shown', 'all']).default('shown'),
+  /** T08c: `shown` (default) hides jobs the filter or the company limit dropped; `all` lists them too. #1037: `put_aside`, only the jobs the person put aside (the web app's). */
+  view: z.enum(['shown', 'all', 'put_aside']).default('shown'),
   /** #399: `sponsors` keeps known sponsors only; `not_wont` hides a job whose text refuses. */
   sponsor: z.enum(SPONSOR_FILTERS).optional(),
 });

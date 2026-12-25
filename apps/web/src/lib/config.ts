@@ -31,6 +31,8 @@ export interface Config {
   readonly chat?: { readonly url: string };
   /** #1021: an application has a note, on stages with that on (not prod yet). Absent: none shows. */
   readonly applicationNotes?: true;
+  /** #1037: a job can be put aside, on stages with that on (not prod yet). Absent: none of it shows. */
+  readonly putAside?: true;
 }
 
 /** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
@@ -134,6 +136,7 @@ export async function readConfig(): Promise<Config | null> {
       ...(mcpOf(config.mcp) ?? {}),
       ...(chatOf(config.chat) ?? {}),
       ...(config.applicationNotes === true ? { applicationNotes: true } : {}),
+      ...(config.putAside === true ? { putAside: true } : {}),
     };
   }
   // The deploy writes the config whole, so anything else is not ours: the app's own page means

@@ -102,7 +102,7 @@ test('a company left out goes from Jobs for you at once, which says so, and come
   const line = page.getByText(/^Left out by your filters:/);
   const jobs = page
     .getByRole('table', { name: 'Jobs for you' })
-    .getByRole('button', { name: 'Senior Backend Engineer' });
+    .getByRole('button', { name: 'Senior Backend Engineer', exact: true });
   await expect(jobs).toBeVisible();
   await expect(line).toHaveCount(0);
 

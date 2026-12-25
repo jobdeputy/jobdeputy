@@ -8,6 +8,7 @@ import type {
   FollowUpResult,
   Job,
   Profile,
+  PutAsideResult,
   Role,
   Search,
   SentResult,
@@ -129,6 +130,10 @@ function deps(
       }),
     ),
     dropMatchedApply: vi.fn(async () => true),
+    // #1037: tests of their own (put-aside.test.ts).
+    setPutAside: vi.fn(async (): Promise<PutAsideResult> => ({ kind: 'not-found' })),
+    bringBack: vi.fn(async (): Promise<PutAsideResult> => ({ kind: 'not-found' })),
+    listPutAside: vi.fn(async (): Promise<{ items: Job[] }> => ({ items: [] })),
     removeCatalogRef: vi.fn(
       async (): Promise<Awaited<ReturnType<JobsDeps['repo']['removeCatalogRef']>>> => ({
         kind: 'ok',
@@ -137,7 +142,7 @@ function deps(
     ),
     ...over,
   };
-  const companies = { listShown: vi.fn(async () => shown) };
+  const companies = { listShown: vi.fn(async () => shown), setPlace: vi.fn(async () => undefined) };
   const dailyPicks = { latest: vi.fn(async (): Promise<DailyPicks | undefined> => undefined) };
   const applicants = { get: vi.fn(async (): Promise<Applicant | undefined> => undefined) };
   const fitReads = {

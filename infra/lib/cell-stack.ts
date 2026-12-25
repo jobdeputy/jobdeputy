@@ -1506,6 +1506,8 @@ export class CellStack extends Stack {
         CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
         // #1021: a note on each application, where the stage has them on.
         ...(STAGES[props.stage].applicationNotes ? { APPLICATION_NOTES: 'on' } : {}),
+        // #1037: putting a job aside, where the stage has it on.
+        ...(STAGES[props.stage].putAside ? { PUT_ASIDE: 'on' } : {}),
       },
     });
     // #385: one catalog job (GetItem): a brought job's match, its title and whether it closed.
@@ -1775,6 +1777,8 @@ export class CellStack extends Stack {
           ...(chatUrl ? { chat: { url: chatUrl } } : {}),
           // #1021: whether an application has a note; absent where that is off.
           ...(STAGES[props.stage].applicationNotes ? { applicationNotes: true } : {}),
+          // #1037: whether a job can be put aside; absent where that is off.
+          ...(STAGES[props.stage].putAside ? { putAside: true } : {}),
           // #122: the Connect page's two values for an assistant: the MCP server and its public
           // OAuth client (PKCE, no secret), where the cell has one.
           ...(auth.mcpClient
