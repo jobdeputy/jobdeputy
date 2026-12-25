@@ -29,6 +29,7 @@ const PAGES = [
 /** The pages that carry their questions as schema.org data. */
 const WITH_DATA = new Set([
   '/ats-checker',
+  '/cover-letter',
   '/job-search-with-claude',
   '/job-search-with-cursor-vscode-codex',
   '/tailor-resume-with-ai',

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { SCREENS, showScreen } from './screens.ts';
 import { SCREENSHOTS_DIR } from './screenshots-dir.ts';
 
@@ -43,9 +43,11 @@ for (const screen of SCREENS) {
       await page.setViewportSize({ ...size, height });
       await menusSettled(page);
     }
+    const clip = screen.part ? await partOf(page, screen.part) : undefined;
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),
       fullPage: !screen.windowOnly,
+      ...(clip && { clip }),
       // 'disabled' fast-forwards finite animations, which would show the loader's 8 s reload
       // offer early; the loader's screens are captured as they stand.
       animations: screen.blockScript ? 'allow' : 'disabled',
@@ -68,6 +70,24 @@ test.describe('without JavaScript', () => {
     });
   });
 });
+
+/**
+ * Where a part of the page is, with a little room around it. From the top of the page, so the
+ * header, which keeps its place in the window, stays at the top and off the part.
+ */
+async function partOf(page: Page, selector: string) {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`No ${selector} on the page.`);
+  const room = Math.min(16, box.x);
+  return {
+    x: box.x - room,
+    y: box.y - room,
+    width: box.width + 2 * room,
+    height: box.height + 2 * room,
+  };
+}
 
 /**
  * Once the page has handled its resize (its own event, kept as `window.resized`), each open menu or popover's

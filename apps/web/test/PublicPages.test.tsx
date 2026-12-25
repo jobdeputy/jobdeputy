@@ -22,6 +22,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ChatContext } from '../src/lib/chat/service.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
+import { withTemplates } from '../src/lib/template-words.ts';
 import { fakeColourScheme } from './dark-browser.ts';
 import { column, fakePdf } from './fake-pdf.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
@@ -136,7 +137,7 @@ describe('the public pages (#304)', () => {
     (gallery as HTMLElement).scrollIntoView = scroll;
     fireEvent.click(
       within(card as HTMLElement).getByRole('button', {
-        name: copy.resumeTemplatesPage.seeTemplates,
+        name: withTemplates(copy.resumeTemplatesPage.seeTemplates),
       }),
     );
     expect(scroll).toHaveBeenCalled();

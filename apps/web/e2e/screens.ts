@@ -36,6 +36,12 @@ export interface Screen {
   ready?: string | string[];
   /** #434: shot at the window's size: an overlay over the page (a full-page shot shows under it). */
   windowOnly?: boolean;
+  /**
+   * #943: shot as just this part of the page (a selector). A picture may be 32,767 pixels tall at
+   * most, which a long page passes on a phone with 3 pixels to a point; its other parts are on a
+   * screen of their own.
+   */
+  part?: string;
   /** Block the app's script, so the boot loader stays up. */
   blockScript?: boolean;
   /**
@@ -62,6 +68,21 @@ export async function toUnreadResume(page: Page) {
   await page.getByText('kim-sample.pdf').waitFor();
   await press(page.getByRole('button', { name: 'Use Proven' }));
   await page.getByText('We couldn’t read your sections well.').waitFor();
+}
+
+/** #943: the letter, its editor and its check. */
+const CHECKED_LETTER = 'section:has(> div [data-testid="letter-check"])';
+
+/** #943: a letter for a made-up job, with a sentence of the person's own. */
+export async function toCheckedLetter(page: Page) {
+  await page
+    .getByLabel('The job post')
+    .fill('Example Shop is hiring a Support Analyst.\nRequirements: SQL and Python.');
+  await press(page.getByRole('button', { name: 'Write my letter' }));
+  const letter = page.getByRole('textbox', { name: /^Your letter/ });
+  await letter.waitFor();
+  await letter.fill(`${await letter.inputValue()}\n\nI answered 40 questions a day with SQL.`);
+  await page.locator('[data-finding="number"][data-state="ok"]').waitFor();
 }
 
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
@@ -104,6 +125,22 @@ export const SCREENS: Screen[] = [
   // #773: the free cover letter page, before anything is chosen.
   // Still, as the templates' page below: a drifting wash was caught in one of two places (#912).
   { name: 'cover-letter', path: '/cover-letter', still: true, ready: '#cover-letter-title' },
+  // #943: a letter written from a made-up post, a line typed, its check beside it: that part only.
+  {
+    name: 'cover-letter-check',
+    path: '/cover-letter',
+    still: true,
+    steps: toCheckedLetter,
+    part: CHECKED_LETTER,
+  },
+  {
+    name: 'cover-letter-check-night',
+    path: '/cover-letter',
+    before: chooseNight,
+    still: true,
+    steps: toCheckedLetter,
+    part: CHECKED_LETTER,
+  },
   // #602: the free résumé templates page and its gallery.
   {
     name: 'resume-templates',
