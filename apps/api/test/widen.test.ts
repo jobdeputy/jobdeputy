@@ -1335,6 +1335,11 @@ describe('words after a job that say nothing of the work (#1132)', () => {
     ['software engineer opportunities', 'software engineer jobs'],
     ['software engineer job opportunities Texas', 'software engineer jobs Texas'],
     ['software engineer opportunities nearby', 'software engineer jobs'],
+    ['software engineer remote opportunities', 'software engineer remote jobs'],
+    ['software engineer jobs opportunities', 'software engineer jobs'],
+    ['software engineer competitive salary 401k', 'software engineer'],
+    ['software engineer salary and 401k', 'software engineer'],
+    ['software engineer who is willing to relocate', 'software engineer'],
     ['software engineer willing to relocate anywhere', 'software engineer'],
     ['software engineer with flexible hours and 401k', 'software engineer'],
     ['devops opportunities in Texas', 'devops jobs in Texas'],
@@ -1361,6 +1366,8 @@ describe('words after a job that say nothing of the work (#1132)', () => {
     'relocation consultant',
     'urgent care nurse',
     'software engineer not willing to relocate',
+    'software engineer not currently willing to relocate',
+    'housing opportunity specialist',
   ])('keeps %j', (typed) => {
     expect(widened(typed, ['US'])).toBeUndefined();
   });
