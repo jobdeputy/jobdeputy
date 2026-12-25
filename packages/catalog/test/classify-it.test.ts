@@ -159,6 +159,12 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('keeps the code of a web or a blockchain developer whose language follows (#1184)', () => {
+    expect(classify({ title: 'Web Developer - JavaScript' }).occ.onet).toBe('15-1254.00');
+    expect(classify({ title: 'Blockchain Developer - Golang' }).occ.onet).toBe('15-1299.07');
+    expect(classify({ title: 'Market Access Developer - C++' }).occ.onet).toBe('15-1252.00');
+  });
+
   it('keeps the managers of software teams whose names are near those trades (#1182)', () => {
     for (const title of [
       'Engineering Manager, Brand Safety & Verification',
