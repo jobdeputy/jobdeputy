@@ -759,22 +759,28 @@ export function widened(
   );
 }
 
-const LEVEL_FIRST = '(?:(?:senior|sr\\.?|junior|jr\\.?|lead|entry level) )?';
+const SAID_BEFORE =
+  '(?:(?:senior|sr\\.?|junior|jr\\.?|lead|principal|staff|entry level|it|technical|remote|hybrid|on-?site|contract|(?:full|part)[ -]time) ){0,2}';
 /** The work is DevOps: not "java developer azure devops", nor "AWS DevOps internship". */
 const NO_ROLE_NEXT =
   '(?! (?:[a-z]+ )?(?:engineer|developer|programmer|architect|admin|administrator|consultant|specialist|manager|director|head|lead|master|analyst|intern|internship|trainer|trainee|tester|technician|support|sre)s?\\b)';
 const CLOUD_DEVOPS = new RegExp(
-  `^(${LEVEL_FIRST})(?:(aws|azure|gcp) devops|devops (aws|azure|gcp))${NO_ROLE_NEXT}(?=$|[ ,])`,
+  `^(${SAID_BEFORE})(?:(aws|azure|gcp) dev[ -]?ops|dev[ -]?ops (aws|azure|gcp))${NO_ROLE_NEXT}(?=$|[ ,])`,
   'i',
 );
-const BA_FIRST = /^((?:(?:it|senior|sr\.?|junior|jr\.?|lead|technical) )?)ba(?=$|[ ,])/i;
-/** Research Triangle Park, alone or after a job. A network protocol too: "RTP engineer". */
+/** Not "BA graduate", which is read as "BA entry level" by then. */
+const BA_FIRST = new RegExp(
+  `^(${SAID_BEFORE})ba(?=$|[ ,])(?! (?:entry level|graduates?|grads?)\\b)`,
+  'i',
+);
+/** Research Triangle Park, alone, after "in" or a job. A network protocol too: "RTP engineer". */
 const RTP =
-  /(?<=^|\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? (?:in |near )?)rtp(?=$|,? nc$| (?:remote|hybrid|on-?site)$)/i;
+  /(?<=^|\b(?:in|near|engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? )rtp(?=$|,? nc$| (?:jobs?|remote|hybrid|on-?site|(?:full|part)[ -]time)$)/i;
 
 /** #1149: a try of its own, by the name the search knows: "Azure AD" is Entra ID's old one. */
 export function byKnownName(typed: string, home: readonly string[] = []): string | undefined {
-  let line = typed
+  const asked = typed.replace(OPENING, '');
+  let line = asked
     .replace(/\bazure (?:ad|active directory)\b/gi, 'entra id')
     .replace(/\bsecurity[ -]cleared\b/gi, 'security clearance')
     .replace(
@@ -787,12 +793,12 @@ export function byKnownName(typed: string, home: readonly string[] = []): string
     // "BA in psychology" is a degree, and "BA" alone is one in India.
     const rest = line
       .replace(BA_FIRST, 'jobs')
-      .replace(/^jobs (?:jobs?|roles?|openings?)\b/i, 'jobs');
+      .replace(/^jobs (?:jobs?|roles?|openings?|vacanc(?:y|ies)|positions?|careers?)\b/i, 'jobs');
     const { query, titles, country } = readWish(rest, home).call;
     if ((rest === 'jobs' || (!query && !titles)) && (country ?? home[0]) !== 'IN')
       line = line.replace(BA_FIRST, '$1business analyst');
   }
-  return line === typed ? undefined : line;
+  return line === asked ? undefined : line;
 }
 
 /** #958: "L2 support" as "second line support": a try of its own, as titles say "L2" too. */
