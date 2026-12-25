@@ -318,6 +318,27 @@ const NOT_TECHNOLOGY_LEAD = [
   ...['education', 'enablement', 'content'],
 ];
 
+/** #1192: what is built of matter, beside an engineer of any field. */
+const HARDWARE_WORK = [
+  ...['optical', 'transceiver', 'silicon', 'chip', 'memory', 'rf', 'asic', 'fpga', 'soc', 'dram'],
+  ...['hbm', 'nand', 'pcb', 'npi', 'rack', 'cooling', 'hydraulic', 'hydraulics', 'motion'],
+  ...['semiconductor', 'wafer', 'battery', 'medical', 'device', 'factory', 'packaging'],
+  ...['material', 'materials', 'thermal', 'validation', 'field', 'defense', 'radar'],
+];
+const NOT_SOFTWARE_WORK = [
+  ...NOT_SOFTWARE_TEAM,
+  ...NOT_COMPANY_SYSTEMS,
+  ...NOT_TECHNOLOGY_LEAD,
+  ...HARDWARE_WORK,
+  ...['gpu', 'server', 'supply', 'customer'],
+];
+
+/** #1192: the same beside a role that works with computers by its name, whatever they serve. */
+const NOT_COMPUTER_WORK = [
+  ...RUNS_A_TEAM,
+  ...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'commercial' && word !== 'content'),
+];
+
 /** #398: beside a SIEM or SecOps role. A "SIEM Content Engineer" writes its detection rules. */
 const NOT_SIEM_ROLE = [...NOT_TECHNOLOGY_LEAD.filter((word) => word !== 'content'), 'customer'];
 
@@ -426,7 +447,8 @@ const coded = (codes: Codes, ...list: Rule[]): Rule[] =>
 /**
  * Step 2, in order: the first rule that matches decides. The narrower families come first,
  * so "Software Engineer in Test" is QA, "Machine Learning Software Engineer" data and "IT
- * Project Manager" TPM; the bare "IT" and "ICT" come last of all.
+ * Project Manager" TPM; the bare "IT" and "ICT" come after
+ * every named role, and the roles of any field (#1192) last of all.
  */
 const IT_RULES: readonly TitleRule[] = [
   ...rules(
@@ -1118,7 +1140,7 @@ const IT_RULES: readonly TitleRule[] = [
       ),
     ),
   ),
-  // The bare words, last of all: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
+  // The bare words, after every named role: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
   // that sells computers, nor "Do It Yourself".
   ...rules(
     'it-support',
@@ -1126,6 +1148,66 @@ const IT_RULES: readonly TitleRule[] = [
       phrase: words,
       none: ['shop', 'store', 'superstore', 'retail', 'yourself', 'italian', 'commercial'],
     })),
+  ),
+  // #1192: the role is any field's, and the words beside it say it is software's. After every
+  // other rule, so a title that one of them reads keeps its family and its codes.
+  ...rules(
+    'software',
+    ...coded(
+      SOFTWARE,
+      {
+        phrase: 'product engineer',
+        anyPhrase: [
+          ...['software', 'backend', 'frontend', 'full stack', 'api', 'kubernetes', 'mobile'],
+          ...['artificial intelligence', 'data science', 'web development', 'saas'],
+          'cloud automation',
+        ],
+        none: NOT_SOFTWARE_WORK,
+      },
+      { phrase: 'app engineer', none: [...NOT_SOFTWARE_WORK, 'automation'] },
+      { phrase: 'platform developer', none: NOT_SOFTWARE_WORK, noneOf: ['business developer'] },
+      { phrase: 'developer tooling engineer', none: NOT_COMPUTER_WORK },
+      ...['integration engineer', 'integration architect'].map((phrase) => ({
+        phrase,
+        anyPhrase: ['workday', 'oracle', 'netsuite', 'salesforce', 'sap', 'mulesoft'],
+        none:
+          phrase === 'integration architect'
+            ? [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS]
+            : [...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS, ...HARDWARE_WORK, 'server', 'gpu'],
+        ...(phrase === 'integration architect' ? SOLUTIONS_ARCHITECT : {}),
+      })),
+    ),
+  ),
+  ...rules(
+    'data',
+    ...coded(DATA_ENGINEERING, {
+      phrase: 'data integration engineer',
+      none: [...NOT_COMPUTER_WORK, 'avionics', 'flight', 'vehicle', 'scada', 'plc'],
+    }),
+    ...coded(DATA_SCIENCE, {
+      phrase: 'autonomy engineer',
+      anyPhrase: ['deep learning', 'machine learning', 'computer vision'],
+      none: NOT_THE_ENGINEER,
+    }),
+  ),
+  ...rules(
+    'cloud',
+    ...coded(
+      SYSTEMS_ENGINEER,
+      { phrase: 'cloud infra engineer', none: NOT_COMPUTER_WORK },
+      {
+        phrase: 'system engineer',
+        anyPhrase: ['linux', 'kubernetes', 'devops', 'network automation'],
+        none: [...[...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS, ...HARDWARE_WORK], 'security'],
+      },
+    ),
+  ),
+  ...rules(
+    'security',
+    ...coded(SECURITY_ENGINEER, {
+      phrase: 'endpoint security developer',
+      none: NOT_TECHNOLOGY_LEAD,
+    }),
   ),
 ];
 

@@ -201,6 +201,24 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('reads the roles of any field last, so the other rules keep their codes (#1192)', () => {
+    for (const [title, family, onet] of [
+      ['Senior Data Integration Engineer', 'data', '15-1243.00'],
+      ['ETL Data Integration Engineer', 'data', '15-1243.00'],
+      ['Autonomy Engineer - Deep Learning', 'data', '15-2051.00'],
+      ['Integration Architect - Oracle', 'software', '15-1299.08'],
+      ['Senior Workday Integration Architect', 'software', '15-1299.08'],
+      ['Embedded Systems Engineer - Linux', 'software', '15-1252.00'],
+      ['Trading Systems Engineer - Linux', 'software', '15-1252.00'],
+      ['Desktop Systems Engineer, Linux', 'it-support', '15-1244.00'],
+      ['Blockchain Platform Developer', 'software', '15-1299.07'],
+      ['WordPress Platform Developer', 'software', '15-1254.00'],
+    ] as const) {
+      const got = classify({ title });
+      expect([got.family, got.occ.onet], title).toEqual([family, onet]);
+    }
+  });
+
   it('keeps the code of a web or a blockchain developer whose language follows (#1184)', () => {
     expect(classify({ title: 'Web Developer - JavaScript' }).occ.onet).toBe('15-1254.00');
     expect(classify({ title: 'Blockchain Developer - Golang' }).occ.onet).toBe('15-1299.07');
