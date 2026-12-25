@@ -778,6 +778,34 @@ describe('the catalog search (#608)', () => {
     expect(ids({ jobs })).toEqual(['5', '1']);
   });
 
+  it('puts who leads engineers after the engineers a search asks for (#1153)', async () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        cloud: [
+          line('1', { title: 'Director, Site Reliability Engineering', ...at(20) }),
+          line('2', { title: 'Site Reliability Engineering Program Manager', ...at(19) }),
+          line('3', { title: 'Site Reliability Engineer', ...at(10) }),
+          line('4', { title: 'Staff Site Reliability Engineering, Incidents', ...at(12) }),
+          line('5', { title: 'Chief Site Reliability Engineer', ...at(11) }),
+          line('6', { title: 'Reliability Engineer, Web Site', ...at(18) }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    // Before the titles with the words apart, and no job is left out.
+    expect(await found('site reliability engineer')).toEqual(['4', '5', '3', '1', '2', '6']);
+    // Asked for by name, or by the field alone: the newest first, as before.
+    expect((await found('site reliability engineering manager'))[0]).toBe('2');
+    expect((await found('site reliability engineering')).slice(0, 2)).toEqual(['1', '2']);
+    // Each of two jobs asked for: only when neither is a manager's.
+    const both = await search({
+      country: 'US',
+      queries: ['site reliability engineer', 'program manager'],
+    });
+    expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
+  });
+
   it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
     const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
     const { search } = searcher(

@@ -772,6 +772,14 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
+/** #1153: who leads. In a title, "head" is one only before "of": "Head of Data". */
+const LEADS = /\b(?:managers?|directors?|vps?|vice presidents?|heads? of|chief)\b/i;
+const DOES = /\b(?:engineer|developer|programmer)s?\b/i;
+/** #1153: whether an engineer is asked for, and no one who leads them. */
+const asksWhoDoes = (line: string): boolean => DOES.test(line) && !LEADS.test(line);
+/** #1153: "Director, Site Reliability Engineering", not "Chief Systems Engineer". */
+const onlyLeads = (title: string): boolean => LEADS.test(title) && !DOES.test(title);
+
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
   /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security|(?:solutions|applications|robotics|controls) (?:engineer(?:s|ing)?|architects?|consultants?|analysts?|developers?|technicians?)|(?:communications|partnerships) (?:managers?|directors?|leads?|specialists?))$/;
@@ -1300,6 +1308,10 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       const name = nameWords(job.companyName);
       return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
     };
+    // The employer after "at" is no work: "engineer at Head of Steam".
+    const isForDoer = (search.queries?.length ? search.queries : [query]).every((line) =>
+      asksWhoDoes(line.split(/ at /i)[0] ?? ''),
+    );
     const inOrder = found
       .map((entry) => ({
         entry,
@@ -1311,6 +1323,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
+        // #1153: "Engineering Manager" has an engineer's words: after the engineers it equals.
+        leads: isForDoer && onlyLeads(entry.job.title) ? 1 : 0,
         named: named(entry),
       }))
       .sort(
@@ -1320,6 +1334,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
           a.elsewhere - b.elsewhere ||
           a.undated - b.undated ||
           a.inTitle - b.inTitle ||
+          a.leads - b.leads ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
@@ -1332,6 +1347,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         a.elsewhere === b.elsewhere &&
         a.undated === b.undated &&
         a.inTitle === b.inTitle &&
+        a.leads === b.leads &&
         a.named === b.named,
       ({ entry: { job } }) =>
         job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
