@@ -34,10 +34,17 @@ import {
 } from './words.js';
 
 /**
+ * "Senior/Staff Engineer" is one of two levels, not the "Senior Staff" its words make: the higher
+ * is kept (#1169).
+ */
+const higherOfTwo = (title: string): string =>
+  title.replace(/\b(?:senior|sr\.?) ?\/ ?staff\b/i, 'Staff');
+
+/**
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
  * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
  */
-export const CLASSIFIER_VERSION = 13;
+export const CLASSIFIER_VERSION = 14;
 
 /** How the occupation was found: the step that decided. */
 export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
@@ -587,7 +594,7 @@ export function createClassifier(
     if (pack && pack.levels.length > 0) {
       // As much of the title as cleaning read.
       const written = rawWords(
-        job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE),
+        higherOfTwo(job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE)),
         spellings,
       );
       // The title's first part, for a level that names the role's last word.
