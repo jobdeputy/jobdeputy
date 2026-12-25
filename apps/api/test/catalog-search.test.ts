@@ -826,6 +826,51 @@ describe('the catalog search (#608)', () => {
       expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
     });
 
+    it.each([
+      [
+        'cyber security analyst',
+        'Senior Product Manager (Product Operations and Analytics) - Security',
+        'Information Security Analyst',
+      ],
+      [
+        'penetration tester',
+        'Senior Manager, Security Engineering, Offensive Security',
+        'Security Engineer, Offensive Security',
+      ],
+      ['product designer', 'Associate Director, Product Designer', 'Product Designer'],
+      ['solutions architect', 'Manager, Solutions Architects', 'Solutions Architect'],
+    ])('comes after the other hands-on roles too: "%s" (#1159)', async (query, leads, does) => {
+      const { search: one } = searcher(
+        published({
+          security: [
+            line('1', { title: leads, family: 'security', level: 'manager', ...at(20) }),
+            line('2', { title: does, family: 'security', ...at(10) }),
+          ],
+        }),
+      );
+      expect(ids(await one({ country: 'US', query }))).toEqual(['2', '1']);
+    });
+
+    it.each([
+      'Business Analyst, Payments',
+      'Business Analyst II',
+      'Product Management Business Analyst',
+      'Business Analyst | Product Management',
+    ])(
+      'keeps an analyst whose field is products among the analysts: "%s" (#1159)',
+      async (title) => {
+        const { search: one } = searcher(
+          published({
+            product: [
+              line('1', { title, family: 'product', ...at(20) }),
+              line('2', { title: 'Business Analyst', family: 'product', ...at(10) }),
+            ],
+          }),
+        );
+        expect(ids(await one({ country: 'US', query: 'business analyst' }))).toEqual(['1', '2']);
+      },
+    );
+
     it('keeps its place when managers or directors are asked for by level', async () => {
       const query = 'site reliability engineer';
       for (const by of [{ level: ['director'] }, { levelIfKnown: ['director'] }] as const)
@@ -837,6 +882,10 @@ describe('the catalog search (#608)', () => {
       ['Software Engineer - Director', 'director', ['1', '2']],
       ['Software Developer Manager, AI', 'manager', ['2', '1']],
       ['Manager, Software Engineer', 'manager', ['2', '1']],
+      ['Senior Manager Software Engineer', 'manager', ['2', '1']],
+      ['Software Engineer Product Owner', 'manager', ['2', '1']],
+      ['Access Management Software Engineer, Ads Manager', 'manager', ['1', '2']],
+      ['Software Engineer II, Ads Manager', 'manager', ['1', '2']],
     ] as const)('reads the role that comes first: "%s"', async (title, level, order) => {
       const { search: one } = searcher(
         published({
