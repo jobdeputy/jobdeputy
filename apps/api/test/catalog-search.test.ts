@@ -1760,6 +1760,7 @@ describe('the catalog search (#608)', () => {
           line('1', { title: 'QA Engineer', postedAt: '2026-12-20T00:00:00.000Z' }),
           line('2', { title: 'QA Tester', postedAt: '2026-12-01T00:00:00.000Z' }),
           line('3', { title: 'Senior QA Engineer', level: 'senior' }),
+          line('5', { title: 'QA Analyst' }),
         ],
         security: [line('4', { title: 'Penetration Tester' })],
       }),
@@ -1770,11 +1771,11 @@ describe('the catalog search (#608)', () => {
       const jobs = await found(query);
       expect([jobs.slice(0, 2).sort(), jobs.slice(2).sort()], query).toEqual([
         ['2', '4'],
-        ['1', '3'],
+        ['1', '3', '5'],
       ]);
     }
     for (const query of ['manual tester', 'software tester', 'test analyst'])
-      expect((await found(query)).sort(), query).toEqual(['1', '2', '3']);
+      expect((await found(query)).sort(), query).toEqual(['1', '2', '3', '5']);
     expect(await found('senior tester')).toEqual(['3']);
     // A tester of another kind asks for that.
     expect(await found('penetration tester')).toEqual(['4']);

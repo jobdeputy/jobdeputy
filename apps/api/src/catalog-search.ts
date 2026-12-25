@@ -512,7 +512,10 @@ const FIELDS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^(?:mevn(?: stack)?|mean stack)(?: (?:developers?|engineers?))?$/, ['full stack developer']],
   [/^(?:qa|quality assurance|software testing)$/, ['qa engineer']],
   // #1161: who does it. Not a "penetration tester", nor an "automation tester", who has names of their own.
-  [/^(?:(?:software |manual |qa )?testers?|test analysts?)$/, ['qa engineer', 'qa tester']],
+  [
+    /^(?:(?:software |manual |qa )?testers?|test analysts?)$/,
+    ['qa engineer', 'qa tester', 'qa analyst'],
+  ],
   [/^(?:ui|ux|ui ?ux|ux ?ui)$/, ['ux designer']],
   [/^mobile$/, ['mobile developer']],
   [/^site reliability$/, ['site reliability engineer']],
