@@ -322,6 +322,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
   /** Sure enough to stand beside another country: a country, or a city its pack has. */
   const isKnown = (text: string, place: PackPlace) => place.city !== undefined || isCountry(text);
 
+  const codeOf = (name: string) => packs.find((pack) => pack.country === name)?.country;
+
   /** "US, UK and India": a place each, when the words are countries and nothing else. */
   const countriesIn = (text: string): PlacePart[] | undefined => {
     const names = isCountry(text)
@@ -330,8 +332,14 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
           .split(/,|&| and /)
           .map((part) => tidyPart(part.replace(/^ ?and | and ?$/, '')))
           .filter((part) => part !== '');
-    if (names.length === 0 || !names.every(isCountry)) return undefined;
+    // "US & IN", "US, IN, UK": India's code. "US, IN" and "US-IN" are Indiana as often.
+    const others = names.filter(isCountry);
+    const india = others.length > 1 || (others.length === 1 && /&| and /.test(text));
+    const isOne = (name: string) => isCountry(name) || (india && codeOf(name) !== undefined);
+    if (names.length === 0 || !names.every(isOne)) return undefined;
     return names.flatMap((name) => {
+      const code = codeOf(name);
+      if (code && !isCountry(name)) return [{ text: name, place: { country: code } }];
       const place = read(name) ?? read(`${name}, ${name}`);
       return place ? [{ text: name, place }] : [];
     });
@@ -341,12 +349,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
   const inCountry = (words: string, country: string): PlacePart[] | undefined => {
     const named = countriesIn(words);
     if (named) {
-      // "US & IN": beside a country, the code is India's and not Indiana's.
-      const code = packs.find((pack) => pack.country === country)?.country;
-      return [
-        ...named,
-        ...(countriesIn(country) ?? (code ? [{ text: country, place: { country: code } }] : [])),
-      ];
+      const also = countriesIn(country);
+      return also && [...named, ...also];
     }
     const place = read(country);
     const alone = read(words);
@@ -381,6 +385,9 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const whole = text.trim().replace(MARKET_AFTER, '');
     const plain = read(whole);
     if (plain && !EXCLUDES.test(whole)) return [{ text: whole, place: plain }];
+    const countries = countriesIn(whole);
+    if (countries && countries.length > 1) return countries;
+    if (isMixed(whole.split(',').map(tidyPart))) return undefined;
     // "London, United Kingdom - Deliveroo", "St. Louis, MO - Globe": the place, then a note.
     // "San Francisco, CA - New York, NY": two places.
     const dash = whole.search(/ [-–—] /);
@@ -391,7 +398,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const place = before.includes(',') && !EXCLUDES.test(before) ? read(before) : undefined;
     if (place) {
       const after = whole.slice(dash + 3).trim();
-      const next = read(after);
+      const next = NO_PLACE_OF_ITS_OWN.test(after) ? undefined : read(after);
       // "Engineering, US" and "Surgery, OR" are notes: "Texas, US" and "Kent, WA" are places.
       const name = after.split(',')[0] as string;
       const listed = towns.get(next?.region ?? '')?.names.has(placeKey(name)) === true;
@@ -424,18 +431,39 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     return shorter ? [{ text: whole, place: shorter }] : listIn(whole);
   };
 
+  /** "UK, Manchester, US, Boston": a country before each city, or after it? Not sure. */
+  const isMixed = (items: readonly string[]) => {
+    const [start = '', next = ''] = items;
+    return (
+      isCountry(start) &&
+      !isCountry(next) &&
+      !isCountry(items.at(-1) as string) &&
+      items.slice(2).some((item) => isCountry(item) && read(item)?.country !== read(start)?.country)
+    );
+  };
+
   /** The place a list has at this item, and how many of its items say it. */
   const groupAt = (items: readonly string[], at: number) => {
     const [first = '', second = '', third = ''] = items.slice(at, at + 3);
     // "US-SF"; not "India - US", which is two.
     const apart = first.includes('-') ? respelled(first) : undefined;
     const alone =
-      read(first) ?? (apart?.length === 1 ? apart[0]?.place : undefined) ?? regionByCode(first);
+      read(first) ??
+      (apart?.length === 1 ? apart[0]?.place : undefined) ??
+      (elsewhere.has(placeKey(first)) || CODES_OF_COUNTRIES.has(first)
+        ? undefined
+        : regionByCode(first));
     const one = alone && { size: 1, place: alone };
     if (isCountry(first)) return one;
-    // Of a city we know, only a reading that is that city.
-    const agrees = (place: PackPlace | undefined) =>
-      place !== undefined && (!alone?.city || place.city !== undefined);
+    const nextCity = read(second)?.city;
+    // "Portland, New York" is not New York City.
+    const isNext = (place: PackPlace) =>
+      nextCity !== undefined && place.city === nextCity && placeKey(first) !== placeKey(second);
+    // Only a reading that is the first item's.
+    const agrees = (place: PackPlace) =>
+      (!alone?.city || place.city !== undefined) &&
+      (!alone?.region || alone.city !== undefined || place.country === alone.country) &&
+      !isNext(place);
     if (isCountry(second)) {
       // "Dehradun, UK, India": a state again, not two countries.
       if (!alone?.city && isCountry(third) && !isRegion(first)) return undefined;
@@ -446,14 +474,16 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
       // "Dehradun, UK": a city we know in another country.
       if (place && agrees(place)) return { size: 2, place };
       // "US-Chicago, US": the city, then its country.
-      return apart && alone?.country === read(second)?.country ? one : undefined;
+      if (apart && alone && alone.country === read(second)?.country)
+        return { size: 2, place: alone };
+      // "Texas, UK": two places.
+      return alone?.region && !alone.city ? one : undefined;
     }
     if (!isRegion(second)) return one;
     // "Redwood City, CA, United States"; not "Chicago, New York, United States".
     const full = isCountry(third) ? read(`${first}, ${second}, ${third}`) : undefined;
-    if (full && (alone?.city ? full.city === alone.city : !(isRegion(first) && !full.city))) {
-      return { size: 3, place: full };
-    }
+    const whole = alone?.city ? full?.city === alone.city : !(isRegion(first) && !full?.city);
+    if (full && whole && agrees(full)) return { size: 3, place: full };
     const pair = read(`${first}, ${second}`);
     // "New York, New Jersey", "CA, TX": two states. "New York, NY", "Washington, DC": a city.
     if (isRegion(first))
@@ -469,7 +499,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     // "Panaji, GA, India": Goa, and not in Georgia.
     if (isCountry(third) && !full) return undefined;
     // "Toronto, Seattle": a city is not the state of a town we do not know.
-    if (!alone && pair?.city && read(second)?.city === pair.city) return undefined;
+    if (pair && isNext(pair)) return one;
     return pair ? { size: 2, place: pair } : undefined;
   };
 
@@ -489,14 +519,6 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
       .map((item) => tidyPart(item.replace(/^ ?and /, '')))
       .filter((item) => item !== '');
     if (items.length < 2 || items.length > MAX_PLACES_IN_TEXT) return undefined;
-    // "UK, Manchester, US, Boston": a country before each city, or after it? Not sure.
-    const [start = '', next = ''] = items;
-    const mixed =
-      isCountry(start) &&
-      !isCountry(next) &&
-      !isCountry(items.at(-1) as string) &&
-      items.slice(2).some(isCountry);
-    if (mixed) return undefined;
     const out: PlacePart[] = [];
     for (let at = 0; at < items.length; ) {
       const group = groupAt(items, at);
