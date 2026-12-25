@@ -100,6 +100,24 @@ const WHO_ASKS = new RegExp(
   String.raw`,? ?\b(?:(?:not an?|as|for)(?: an?)? )?(?:${RIGHT_TO_WORK})\b(?:(?: or | and | ?/ ?)(?:an? )?(?:${RIGHT_TO_WORK})\b)*(?: only\b)?`,
   'gi',
 );
+/**
+ * #1131: said of the pay or of applying, at the end of a line or of its work: "engineer salary in
+ * Seattle", "average salary for a data analyst". Not the work of a "salary analyst".
+ */
+const PAY =
+  '(?:(?:average|high|higher|good|great|best|top|competitive) )?salar(?:y|ies)(?: ranges?)?';
+const GOOD_PAY =
+  '(?:(?:high|higher|good|great|better|competitive) pay|pay (?:ranges?|scales?|rates?))';
+const APPLYING = '(?:apply(?: (?:now|online|here|today))?|job descriptions?|direct hires?)';
+const PAY_AND_APPLYING = [
+  new RegExp(
+    `,? ?\\b(?:with (?:an? )?)?(?:${PAY}|${GOOD_PAY}|${APPLYING})(?=\\s*(?:,|$)| (?:in|near|remote|hybrid|on-?site)\\b)`,
+    'gi',
+  ),
+  // "Software engineer salary New York".
+  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern)s?) salar(?:y|ies)(?= )/gi,
+  /^(?:(?:average|high|good|best) salary|apply(?! digital\b)|job description)(?: for)?(?: an?)? (?=\S+ \S)/i,
+];
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -132,6 +150,7 @@ const UNLISTED = [
   /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b(?!['’]| (?:affairs|health\w*|services?|benefits)\b)/gi,
   BENEFITS,
   PAID_AFTER,
+  ...PAY_AND_APPLYING,
   UNSAID_OF_INTERNSHIPS,
 ];
 /** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */

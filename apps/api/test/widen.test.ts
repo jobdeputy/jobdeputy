@@ -1274,3 +1274,33 @@ it('tries two places side by side as either (#1129)', () => {
     'software engineer in seattle or bellevue',
   );
 });
+
+describe('words about the pay or about applying (#1131)', () => {
+  it.each([
+    ['software engineer salary', 'software engineer'],
+    ['average salary software engineer', 'software engineer'],
+    ['average salary for a data analyst', 'data analyst'],
+    ['software engineer salary in Seattle', 'software engineer in Seattle'],
+    ['software engineer salary New York', 'software engineer New York'],
+    ['software engineer Seattle salary range', 'software engineer Seattle'],
+    ['software engineer with good pay', 'software engineer'],
+    ['data analyst pay range remote', 'data analyst remote'],
+    ['software engineer apply online', 'software engineer'],
+    ['apply for software engineer', 'software engineer'],
+    ['software engineer job description', 'software engineer'],
+    ['software engineer direct hire', 'software engineer'],
+  ])('leaves them out of "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
+  });
+
+  it.each([
+    'salary analyst',
+    'compensation analyst',
+    'pay equity analyst',
+    'apply digital engineer',
+    'salary',
+    'apply',
+  ])('keeps "%s"', (line) => {
+    expect(widened(line, ['US'])).toBeUndefined();
+  });
+});
