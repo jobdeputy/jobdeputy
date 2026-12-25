@@ -778,6 +778,91 @@ describe('the catalog search (#608)', () => {
     expect(ids({ jobs })).toEqual(['5', '1']);
   });
 
+  describe('who leads engineers, in a search for an engineer (#1153)', () => {
+    const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
+    const { search } = searcher(
+      published({
+        cloud: [
+          line('1', {
+            title: 'Director, Site Reliability Engineering',
+            level: 'director',
+            ...at(20),
+          }),
+          line('3', { title: 'Site Reliability Engineer', ...at(10) }),
+          line('4', { title: 'Site Reliability Engineering, Incidents', ...at(12) }),
+          // A bank's grade, not a leader.
+          line('5', {
+            title: 'Site Reliability Engineer - Vice President',
+            level: 'executive',
+            ...at(11),
+          }),
+          line('6', { title: 'Reliability Engineer, Web Site', ...at(18) }),
+        ],
+        tpm: [
+          line('2', {
+            title: 'Site Reliability Engineering Program Manager',
+            family: 'tpm',
+            ...at(19),
+          }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+
+    it.each(['site reliability engineer', 'sre', 'site reliability engineer jobs'])(
+      'comes after the engineers it equals, before the words apart: "%s"',
+      async (query) => {
+        expect(await found(query)).toEqual(['4', '5', '3', '1', '2', '6']);
+      },
+    );
+
+    it('keeps its place when it is asked for, or the field alone is', async () => {
+      expect((await found('site reliability engineering manager'))[0]).toBe('2');
+      expect((await found('site reliability engineering')).slice(0, 2)).toEqual(['1', '2']);
+      const both = await search({
+        country: 'US',
+        queries: ['site reliability engineer', 'program manager'],
+      });
+      expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
+    });
+
+    it('keeps its place when managers or directors are asked for by level', async () => {
+      const query = 'site reliability engineer';
+      for (const by of [{ level: ['director'] }, { levelIfKnown: ['director'] }] as const)
+        expect(ids(await search({ country: 'US', query, ...by }))[0]).toBe('1');
+    });
+
+    it.each([
+      ['Software Engineer, Ads Manager', 'manager', ['1', '2']],
+      ['Software Engineer - Director', 'director', ['1', '2']],
+      ['Software Developer Manager, AI', 'manager', ['2', '1']],
+      ['Manager, Software Engineer', 'manager', ['2', '1']],
+    ] as const)('reads the role that comes first: "%s"', async (title, level, order) => {
+      const { search: one } = searcher(
+        published({
+          software: [
+            line('1', { title, level, ...at(20) }),
+            line('2', { title: 'Software Engineer', ...at(10) }),
+          ],
+        }),
+      );
+      expect(ids(await one({ country: 'US', query: 'software engineer' }))).toEqual(order);
+    });
+
+    it('keeps its place in "developer relations", which asks for no developer', async () => {
+      const relations = searcher(
+        published({
+          software: [
+            line('1', { title: 'Head of Developer Relations', level: 'director', ...at(20) }),
+            line('2', { title: 'Developer Relations Lead', ...at(10) }),
+          ],
+        }),
+      );
+      const { jobs } = await relations.search({ country: 'US', query: 'developer relations' });
+      expect(ids({ jobs })).toEqual(['1', '2']);
+    });
+  });
+
   it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
     const at = (day: number) => ({ postedAt: `2026-12-${day}T00:00:00.000Z` });
     const { search } = searcher(

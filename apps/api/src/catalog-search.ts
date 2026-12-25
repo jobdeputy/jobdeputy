@@ -772,6 +772,22 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
+/** #1153: whether an engineer is asked for: not "developer relations", nor who leads them. */
+const asksWhoDoes = (line: string): boolean =>
+  /\b(?:engineer|programmer|developer(?! (?:experience|relations|tools?|tooling|productivity)\b)|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
+    spelledOut(line),
+  ) &&
+  !/\b(?:managers?|mgr|management|supervisor|directors?|head|chief|vp|vice president)\b/i.test(
+    line,
+  );
+/**
+ * #1153: by the catalog's own reading, but for a title whose role comes first: "Software Engineer, Ads
+ * Manager". Not its executives: a bank's "Engineering - Vice President" is a grade.
+ */
+const leadsOthers = ({ title, level, family }: FoundJob): boolean =>
+  (level === 'manager' || level === 'director' || family === 'product' || family === 'tpm') &&
+  !/\b(?:engineer|developer|programmer)s?$/i.test(title.split(/,|\(|\/| [-–—]/)[0]?.trim() ?? '');
+
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
   /^(?:systems (?:administrator|engineer|engineers|engineering|analysts?|architects?)|cyber security|(?:solutions|applications|robotics|controls) (?:engineer(?:s|ing)?|architects?|consultants?|analysts?|developers?|technicians?)|(?:communications|partnerships) (?:managers?|directors?|leads?|specialists?))$/;
@@ -1300,6 +1316,12 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
       const name = nameWords(job.companyName);
       return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
     };
+    // The employer after "at" is no work: "engineer at Head of Steam".
+    const isForDoer =
+      ![...levels, ...levelIfKnown].some((level) => level === 'manager' || level === 'director') &&
+      (search.queries?.length ? search.queries : [query]).every((line) =>
+        asksWhoDoes(line.split(/ at /i)[0] ?? ''),
+      );
     const inOrder = found
       .map((entry) => ({
         entry,
@@ -1311,6 +1333,8 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         // The words side by side: "Data Engineer" before "Network Engineer, Data Center". Then apart;
         // then only with the company's name. Who does the work (#840) comes right after its name.
         inTitle: inTitle(entry),
+        // #1153: "Engineering Manager" has an engineer's words: after the engineers it equals.
+        leads: isForDoer && leadsOthers(entry.job) ? 1 : 0,
         named: named(entry),
       }))
       .sort(
@@ -1320,6 +1344,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
           a.elsewhere - b.elsewhere ||
           a.undated - b.undated ||
           a.inTitle - b.inTitle ||
+          a.leads - b.leads ||
           a.named - b.named ||
           b.entry.at - a.entry.at ||
           (a.entry.job.jobUrl < b.entry.job.jobUrl ? -1 : 1),
@@ -1332,6 +1357,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
         a.elsewhere === b.elsewhere &&
         a.undated === b.undated &&
         a.inTitle === b.inTitle &&
+        a.leads === b.leads &&
         a.named === b.named,
       ({ entry: { job } }) =>
         job.companyName && `${job.companyName}\n${job.title}`.trim().toLowerCase(),
