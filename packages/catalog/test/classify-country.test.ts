@@ -150,6 +150,87 @@ describe('places', () => {
     expect(readPlace('Arlington, Washington')).toEqual({ country: 'US' });
   });
 
+  it('reads a list of places with only commas between them (#1198)', () => {
+    const places = (text: string) =>
+      readWorkplaceField(text).places.map((one) =>
+        [one.country, one.region, one.city].filter((word) => word !== undefined).join('/'),
+      );
+    const SF = 'US/CA/San Francisco';
+    const NYC = 'US/NY/New York';
+    const LONDON = 'GB/England/London';
+    for (const [text, expected] of [
+      ['San Francisco, New York City, Seattle', [SF, NYC, 'US/WA/Seattle']],
+      ['San Francisco, New York, Chicago', [SF, NYC, 'US/IL/Chicago']],
+      ['NY, US, CA, US, IL, US - Remote', ['US/NY', 'US/CA', 'US/IL']],
+      [
+        'Redwood City, CA, United States, San Francisco, CA, United States',
+        ['US/CA/Redwood City', SF],
+      ],
+      ['Stamford, CT and New York, NY', ['US/CT/Stamford', NYC]],
+      ['Washington, DC, New York', ['US/DC/Washington', NYC]],
+      ['California, Texas, Florida', ['US/CA', 'US/TX', 'US/FL']],
+      ['Chicago, London, New York City', ['US/IL/Chicago', LONDON, NYC]],
+      ['US, London', ['US', LONDON]],
+      ['US, UK - India', ['US', 'GB', 'IN']],
+      ['Boston, MA - Surgery, OR', ['US/MA/Boston']],
+      ['New York, NY - Parsippany, NJ', [NYC, 'US/NJ']],
+      ['US & IN', ['US', 'IN']],
+      ['US, IN, UK', ['US', 'IN', 'GB']],
+      ['US-IN', ['US']],
+      ['California - UK', ['US/CA', 'GB']],
+      ['Essex - United States', ['US']],
+      ['Austin, TX - 1234 Research Blvd, Austin, TX 78759', ['US/TX/Austin']],
+      ['India - IN', ['IN']],
+      ['London, England, DE', []],
+      ['TN, KY, United States, Austin, TX', []],
+      ['UK - IN', ['GB', 'IN']],
+      ['US, London, UK, and India', ['US', LONDON, 'IN']],
+      ['CA, TX, FL, NY, Boston', ['US/CA', 'US/TX', 'US/FL', 'US/NY', 'US/MA/Boston']],
+      ['California, Georgia, Texas', ['US/CA', 'US/GA', 'US/TX']],
+      ['Brooklyn, New York, Boston', [NYC, 'US/MA/Boston']],
+      ['Armonk, New York, United States, Austin, Texas, United States', ['US/NY', 'US/TX/Austin']],
+      ['London, UK - 5 Broadway, New York, NY', [LONDON, NYC]],
+      ['Seattle, Portland, New York', ['US/WA/Seattle', 'US', NYC]],
+      ['California, Texas, UK', ['US/CA', 'US/TX', 'GB']],
+      ['US-Chicago, US, US-Seattle, US', ['US/IL/Chicago', 'US/WA/Seattle']],
+      [
+        'United States, Austin, TX, United States, Boston, MA',
+        ['US', 'US/TX/Austin', 'US/MA/Boston'],
+      ],
+      ['Austin, TX - 1234 Research Blvd, TX 78759', ['US/TX/Austin']],
+      ['US, UK, IN', ['US', 'GB', 'IN']],
+      ['New York, New Jersey, Connecticut', [NYC, 'US/NJ', 'US/CT']],
+      ['Chicago, Washington, Boston', ['US/IL/Chicago', 'US', 'US/MA/Boston']],
+      ['UK, DE, CA', []],
+      ['Georgia, London', []],
+      ['TX, FL, NY, Boston', ['US/TX', 'US/FL', 'US/NY', 'US/MA/Boston']],
+      ['Boston, Chicago, New York, United States', ['US/MA/Boston', 'US/IL/Chicago', NYC]],
+      ['US-Chicago, US-Remote, US-Seattle', ['US/IL/Chicago', 'US/WA/Seattle']],
+      ['United States, England, UK', ['US', 'GB/England']],
+      ['Seattle, Portland, Denver', ['US/WA/Seattle', 'US', 'US/CO/Denver']],
+      ['Georgia, United States, Texas, United States', ['US/GA', 'US/TX']],
+      ['Brighton & Hove, London, Leeds', ['GB/England/Brighton', LONDON, 'GB/England/Leeds']],
+      ['London, KY, Boston, MA', ['US/KY', 'US/MA/Boston']],
+      // One item we do not know, or a state that is not the city's, leaves it all unread.
+      ['London, Paris', []],
+      ['London, ON', []],
+      ['London, Ontario, Boston', []],
+      ['London, CA, Boston', []],
+      ['UK, Manchester, US, Boston', []],
+      ['US, Boston, UK, London', []],
+      ['Panaji, GA, India', []],
+      ['Dehradun, UK, India', []],
+    ] as const) {
+      expect(places(text), text).toEqual(expected);
+    }
+    // Each is kept with the words that named it.
+    expect(
+      readJobPlaces([{ text: 'San Francisco, New York City, Seattle' }]).locations.map(
+        (one) => one.text,
+      ),
+    ).toEqual(['San Francisco', 'New York City', 'Seattle']);
+  });
+
   it('refuses a town list for a region the pack does not have', () => {
     const us = countryPack('US') as CountryPack;
     expect(() => createPlaceReader([{ ...us, towns: { ZZ: 'Atlantis' } }])).toThrow(
