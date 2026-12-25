@@ -43,6 +43,16 @@ const WAYS = Object.entries<readonly SkillWord[]>({
     ),
   }));
 
+/** #1167: every name of a skill, those that are a kind of job too: "Salesforce" is also an employer. */
+const SKILL_NAMES = new Set(
+  Object.entries<readonly SkillWord[]>(IT_SKILLS).flatMap(([name, words]) =>
+    [name, ...words.map((word) => (typeof word === 'string' ? word : word.cased))].map((one) =>
+      one.toLowerCase(),
+    ),
+  ),
+);
+export const isSkillName = (words: string): boolean => SKILL_NAMES.has(words.toLowerCase());
+
 /** #918: a job that asks for any security clearance has this one too. One named is that one
  * alone: a "secret clearance" does not find the jobs that name a higher one, which may need it. */
 export const ANY_CLEARANCE = 'Any clearance';

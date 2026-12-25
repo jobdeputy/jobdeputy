@@ -2346,6 +2346,13 @@ describe('the catalog search (#608)', () => {
           line('4', { title: 'Databricks Engineer', companyName: 'Acme', ...now }),
           line('5', { title: 'Backend Engineer', companyName: 'Core Weave', ...old }),
           line('6', { title: 'CoreWeave Engineer', companyName: 'Acme', ...now }),
+          line('7', { title: 'Accountant', companyName: 'Salesforce', ...old }),
+          line('8', { title: 'Salesforce Developer', companyName: 'Acme', ...now }),
+          line('9', { title: 'Backend Engineer', companyName: 'Globex, Inc.', ...old }),
+          line('10', { title: 'Globex Engineer', companyName: 'Acme', ...now }),
+          line('11', { title: 'Accountant', companyName: 'Security', ...old }),
+          line('12', { title: 'Security Engineer', companyName: 'Acme', ...now }),
+          line('13', { title: 'Security Analyst', companyName: 'Initech', ...now }),
         ],
       }),
     );
@@ -2356,6 +2363,11 @@ describe('the catalog search (#608)', () => {
     // Part of a line, or part of the name, is no employer's name; a skill may be meant itself.
     expect((await found('palantir engineer'))[0]).toBe('2');
     expect((await found('databricks'))[0]).toBe('4');
+    expect((await found('salesforce jobs'))[0]).toBe('8');
+    for (const query of ['globex', 'Globex, Inc.'])
+      expect((await found(query))[0], query).toBe('9');
+    // A word of many titles is a kind of work.
+    expect((await found('security jobs')).at(-1)).toBe('11');
   });
 
   it('searches several countries, a job of two of them once (#619)', async () => {
