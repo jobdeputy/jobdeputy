@@ -10,12 +10,13 @@ export type Role = Record<string, unknown> & { roleId: string; title: string; ve
 
 /**
  * The signed-in person's target roles, oldest first (as the API lists them). A failed read is
- * retried once when it was the connection, then shown.
+ * retried once when it was the connection, then shown. `wanted`: false until the caller needs them.
  */
-export function useRoles() {
+export function useRoles(wanted = true) {
   const api = useApi();
   return useQuery({
     ...rolesQuery(api),
+    enabled: wanted,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

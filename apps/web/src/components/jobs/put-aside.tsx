@@ -1,4 +1,8 @@
-import { PUT_ASIDE_REASONS, type PutAsideReason } from '@jobdeputy/shared/applications';
+import {
+  PUT_ASIDE_REASONS,
+  type PutAside,
+  type PutAsideReason,
+} from '@jobdeputy/shared/applications';
 import { useQueryClient } from '@tanstack/react-query';
 import { type MouseEvent, type Ref, useEffect, useRef, useState } from 'react';
 import { ExternalIcon } from '@/components/icons.tsx';
@@ -6,6 +10,7 @@ import { type Fact, FactLine, factOf, whereFacts } from '@/components/jobs/fact-
 import { focusFreed } from '@/components/jobs/job-sheet-focus.ts';
 import { dayHere } from '@/components/jobs/job-text.ts';
 import { JOBS_TABLE_SKELETON, TableEmpty } from '@/components/jobs/jobs-table.tsx';
+import { SettingOffer, useSettingOffer } from '@/components/jobs/setting-offer.tsx';
 import { QUIET_BUTTON } from '@/components/jobs/tailor-section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -100,7 +105,13 @@ export function NotForMe({
     <>
       <Button
         variant="outline"
-        className={cn(QUIET_BUTTON, 'justify-self-start text-ink-soft', className)}
+        // Underlined, as an application's Rejected and Withdrawn: under a job's facts, plain words
+        // would read as one more of them.
+        className={cn(
+          QUIET_BUTTON,
+          'justify-self-start text-ink-soft underline decoration-line-strong underline-offset-3 hover:text-ink hover:decoration-green',
+          className,
+        )}
         aria-label={named(text.actionLabel, job)}
         pending={saving}
         pendingLabel={text.saving}
@@ -118,7 +129,8 @@ export function NotForMe({
 
 /**
  * In the place of the job just put aside: Undo, and why, for whoever wants to say. A press on a
- * reason saves it, another changes it, the same one again takes it off; nothing is asked after.
+ * reason saves it, another changes it, the same one again takes it off. Under them, the one change
+ * to the search settings the reason may ask for (`SettingOffer`), made only by its own button.
  */
 export function AsideLine({
   job,
@@ -129,7 +141,8 @@ export function AsideLine({
   job: JobSummary;
   /** Takes the focus as the job goes, so it is read out. */
   line: Ref<HTMLParagraphElement>;
-  onUndone: (job: JobSummary) => void;
+  /** `isLeftOut`: put aside no more, but not in Jobs for you all the same. */
+  onUndone: (job: JobSummary, isLeftOut: boolean) => void;
   onGone: (job: JobSummary) => void;
 }) {
   const api = useApi();
@@ -140,8 +153,14 @@ export function AsideLine({
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const last = useRef(0);
   const saved = useRef<PutAsideReason | undefined>(undefined);
+  const queries = useQueryClient();
+  const setting = useSettingOffer(job, reason);
+  const isBusy = undoing || setting.busy !== null;
+  // On a phone the other choices make room for what the chosen one leads to.
+  const isFolded = reason !== undefined && setting.shows;
   function choose(next: PutAsideReason | undefined) {
     setReason(next);
+    setting.reasonChanged();
     clear();
     last.current += 1;
     const mine = last.current;
@@ -162,8 +181,10 @@ export function AsideLine({
     clear();
     try {
       await saves.current;
-      await bringJobBack(api, job.jobId);
-      onUndone(job);
+      // A setting changed from here may leave the job out now: said, not shown and gone again.
+      const isLeftOut = setting.isChanged && (await bringBackAndLook(api, queries, job.jobId));
+      if (!setting.isChanged) await bringJobBack(api, job.jobId);
+      onUndone(job, isLeftOut);
     } catch (error) {
       if (asideGone(error)) onGone(job);
       else say(isOffline(error) ? applyText.offline : applyText.undoFailed);
@@ -186,6 +207,7 @@ export function AsideLine({
           variant="outline"
           pending={undoing}
           pendingLabel={applyText.undoing}
+          aria-disabled={setting.busy !== null || undefined}
           onClick={(event) => {
             holdFocus(event);
             void undo();
@@ -199,7 +221,7 @@ export function AsideLine({
         className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0"
       >
         {/* Not a legend: it would sit on the choices' edge where they wrap. */}
-        <span id="aside-why" className="me-1 text-[0.8125rem] text-ink-soft">
+        <span id="aside-why" className="me-1 text-[0.8125rem] text-ink-soft max-sm:basis-full">
           {text.why}
         </span>
         {PUT_ASIDE_REASONS.map((each) => (
@@ -207,22 +229,29 @@ export function AsideLine({
             key={each}
             type="button"
             aria-pressed={reason === each}
-            aria-disabled={undoing || undefined}
+            aria-disabled={isBusy || undefined}
             onClick={() => {
-              if (!undoing) choose(reason === each ? undefined : each);
+              if (!isBusy) choose(reason === each ? undefined : each);
             }}
             className={cn(
               'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 text-[0.8125rem] font-[650] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none sm:min-h-9',
               reason === each
                 ? 'border-green-ink bg-green-soft text-ink'
                 : 'border-line-strong bg-white text-ink hover:bg-paper-deep',
+              isFolded && reason !== each && 'max-sm:hidden',
             )}
           >
             {text.reasons[each]}
+            {isFolded && reason === each && (
+              <span aria-hidden="true" className="ms-1.5 sm:hidden">
+                {text.unchoose}
+              </span>
+            )}
           </button>
         ))}
       </fieldset>
       <Problem {...problem} />
+      <SettingOffer setting={setting} disabled={undoing} />
     </div>
   );
 }
@@ -283,6 +312,14 @@ export function AsideJobs() {
   );
 }
 
+/** When it was put aside, and why in the person's own words: theirs, not a fact of the job. */
+function asideWords({ at, reason }: PutAside): string {
+  const on = fill(text.on, { date: dayHere(at) ?? '' });
+  if (!reason) return on;
+  const said = text.reasons[reason].toLocaleLowerCase(copy.locale);
+  return `${on} ${fill(text.said, { reason: said })}`;
+}
+
 function AsideItem({ job }: { job: JobSummary }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -318,8 +355,6 @@ function AsideItem({ job }: { job: JobSummary }) {
   const facts: Fact[] = [
     ...factOf('company', companyName(job)),
     ...whereFacts(job),
-    ...factOf('reason', putAside?.reason ? text.reasons[putAside.reason] : null),
-    ...factOf('on', putAside ? fill(text.on, { date: dayHere(putAside.at) ?? '' }) : null),
     ...factOf('closed', job.closedAt ? text.closed : null),
   ];
   return (
@@ -364,6 +399,9 @@ function AsideItem({ job }: { job: JobSummary }) {
             <p className="m-0 text-sm text-ink-soft [overflow-wrap:anywhere]">
               <FactLine facts={facts} />
             </p>
+            {putAside && (
+              <p className="m-0 text-[0.8125rem] text-muted-foreground">{asideWords(putAside)}</p>
+            )}
           </div>
           {!job.closedAt && (
             <Button

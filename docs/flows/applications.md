@@ -73,7 +73,7 @@ The top of a job's pane in Matches says where the job stands and shows one main 
 
 ## Putting a job aside (#1037)
 
-**Not for me**, a quiet action on each job in Jobs for you (its row, and its pane under the next step), puts the job aside at one press. A line takes the job's place, with **Undo** and six reasons, none of which has to be pressed: *Wrong level*, *Wrong place*, *Pay too low*, *Wrong kind of work*, *Not this company*, *Something else*. A reason is stored and does nothing more; there is no free text. **Jobs you put aside**, on the same page, lists them, the last one first, each with **Bring back** while its posting is open.
+**Not for me**, a quiet action on each job in Jobs for you (its row, and its pane under the next step), puts the job aside at one press. A line takes the job's place, with **Undo** and six reasons, none of which has to be pressed: *Wrong level*, *Wrong place*, *Pay too low*, *Wrong kind of work*, *Not this company*, *Something else*. A reason is stored; there is no free text. After one, the app may offer the change to the search settings that goes with it ([below](#a-reason-offers-a-change-to-the-search-settings-1037)), made only with the person's yes. **Jobs you put aside**, on the same page, lists them, the last one first, each with **Bring back** while its posting is open.
 
 ```mermaid
 sequenceDiagram
@@ -107,6 +107,46 @@ sequenceDiagram
 - **The web app only.** The change goes on the follow-up's route, which only a web sign-in may use: what a person says of a job of theirs. It has a body of its own, so neither changes the other. Assistants, the extension and the in-app chat can't put a job aside, bring it back or read why: the job is not in what they list. The audit says a job was put aside or brought back, never the reason.
 - **The switch:** `putAside` in `STAGES` (`infra/config/stages.ts`): `true` for dev, `false` for prod until the maintainer has approved the privacy policy's lines. On, the jobs API has `PUT_ASIDE` `on`, and the web app's `/config.json` has `putAside: true`. Off, both are absent: the web app shows no *Not for me* and no list, and the API refuses the change and the list (400), so a page open since before never says it saved. A job already put aside stays out of every list.
 - **Failures:** one that didn't save says so by the button and changes nothing. If the place could not be freed after the job was saved, the job is still put aside, and the next crawl frees it.
+
+### A reason offers a change to the search settings (#1037)
+
+Worked out in the browser from the job and the saved settings by a pure function (`components/jobs/reason-offer.ts`): no AI, no route of its own, and nothing stored but the setting itself. The settings are read once a reason that needs them is chosen.
+
+| Reason | Offer | Saves | None when | Counts |
+|---|---|---|---|---|
+| Not this company | Leave the company out from now on | `excludeCompanies`, with this company added: its name, or its board's where it gives none, checked by #1036's own match | it is left out already, the list is full, or only a site's address is known | at once |
+| Pay too low | Set the lowest pay just above this job's | `minSalary`: the job's top stated pay, up to the next round number (the next multiple of 1, 2 or 5 with noughts that is at most a twentieth of the pay, and at least 1), in its own currency and period | it states no pay, the saved lowest pay has another currency or period, or it leaves the job out already | from the next search |
+| Wrong level | Take the job's level off the levels looked for | `seniority` without it | the job's level isn't known or isn't in that list, it is the only one there (an empty list means any level), a target role has levels of its own, or the title's word can mean several ("Staff") | from the next search |
+| Wrong place | No change: a link to remote, hybrid or on-site, where the job says which it is | | | |
+| Wrong kind of work | No change: a link to the words left out of titles | | | |
+| Something else | Nothing | | | |
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Web as Web app
+  participant P as Profile API
+  participant J as Jobs API
+  User->>Web: a reason
+  Web->>P: GET /me/preferences/search
+  Web->>User: the offer (ignored: nothing changes)
+  User->>Web: yes
+  Web->>P: PUT /me/preferences/search, at the version read
+  alt changed elsewhere (409)
+    Web->>P: GET again; the offer worked out again, for a new yes
+  else saved
+    Web->>J: GET /me/matches again
+    Web->>User: what changed, with Undo
+  end
+  opt Undo
+    Web->>P: GET, then PUT with that one setting as it was
+  end
+```
+
+- **At once, or from the next search:** the company list is one of the settings used as Jobs for you is read ([relevance flow](relevance.md)), so that company's other jobs leave the list and "Left out by your filters" counts them. They are not put aside: undoing the setting brings them back. A job with a tailored résumé or a letter, or one the person brought, stays, as with any leave-out setting. The lowest pay and the levels are judged by the crawl's filter only: jobs already listed stay until a search reads them again, and the line says so.
+- **Undo** puts back that one setting, over what is saved then, so other settings changed meanwhile stay. If the same setting was changed elsewhere since, it is left alone, and the line says so.
+- **The job's own Undo** brings back the job, not the setting: if its company is now left out, the app says that the job isn't in Jobs for you.
+- **Failures:** settings that didn't load give no offer. A save that failed says so and can be pressed again; one whose answer was lost is read again to see whether it went through.
 
 ## Today, the home screen (#855)
 

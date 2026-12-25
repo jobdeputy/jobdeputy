@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, useApi } from './index.ts';
+import { type ApiClient, ApiError, useApi } from './index.ts';
 import type { Profile } from './profile.ts';
 
 /**
@@ -28,13 +28,18 @@ export function useApplicant() {
   });
 }
 
-export function useSearchPreferences() {
+/** `wanted`: false until the caller needs them (#1037: once a reason for putting a job aside is given). */
+export function useSearchPreferences(wanted = true) {
   const api = useApi();
-  return useQuery({
+  return useQuery({ ...searchQuery(api), enabled: wanted, retry });
+}
+
+/** The search settings' query: its key and its read (also for reading them again on demand). */
+export function searchQuery(api: ApiClient) {
+  return {
     queryKey: SEARCH_KEY,
     queryFn: () => api.request<SavedAnswers>('GET', SEARCH_PATH),
-    retry,
-  });
+  };
 }
 
 export function useVoluntary() {
