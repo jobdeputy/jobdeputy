@@ -130,6 +130,49 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('reads "Staff" in a part of its own after the role, as before it (#1178)', () => {
+    for (const [title, level] of [
+      ['Software Engineer - Staff', 'lead'],
+      ['Software Engineer (Staff)', 'lead'],
+      ['Software Engineer — Senior/Staff', 'lead'],
+      ['Software Engineer — Senior/Staff (NYC)', 'lead'],
+      ['Data Engineer, Senior Staff', 'principal'],
+      ['Software Engineer - Staff Portal', undefined],
+      ['Member of Technical Staff', undefined],
+      ['IT Support - Staff', undefined],
+      ['Network Administrator (Staff)', undefined],
+      ['Data Center Technician - Staff', undefined],
+      ['Spacecraft Platform Software Engineer - Staff', 'lead'],
+      ['Staff Front- and Back-End Engineer', 'lead'],
+      ['Engineering Manager - Staff', 'manager'],
+    ] as const) {
+      expect(classify({ title }).level, title).toBe(level);
+    }
+  });
+
+  it('reads a bank’s vice president after a role as a grade, not an executive (#1178)', () => {
+    for (const [title, level] of [
+      ['Data Engineer - Vice President', 'senior'],
+      ['Application Security Architect- Vice President', 'senior'],
+      ['Data Engineer - SVP', 'senior'],
+      ['Data Engineer - Executive Vice President', 'senior'],
+      ['Lead Data Engineer - Vice President', 'lead'],
+      ['Data Engineer - Assistant Vice President', undefined],
+      ['Senior Cloud Platform Engineer - Vice President', 'senior'],
+      ['Product Manager - Assistant Vice President / Vice President', undefined],
+      ['Engineering Manager - Assistant Vice President / Vice President', 'manager'],
+      ['Data Engineer - Associate / Vice President', undefined],
+      ['Managing Consultant, Cyber Security - Vice President', 'senior'],
+      ['Vice President, Software Engineering', 'executive'],
+      ['Software Engineering, Payments - Vice President', 'executive'],
+      ['General Manager, Software - Vice President', 'executive'],
+      ['Head of Software Engineering - Vice President', 'executive'],
+      ['Software Engineering Senior Vice President', 'executive'],
+    ] as const) {
+      expect(classify({ title }).level, title).toBe(level);
+    }
+  });
+
   it('reads the sector’s level words only for IT’s jobs', () => {
     expect(classify({ title: 'Staff Nurse' }).level).toBeUndefined();
     expect(classify({ title: 'Staff Accountant' }).level).toBeUndefined();
