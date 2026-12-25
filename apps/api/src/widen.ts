@@ -469,6 +469,15 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
 /** #958: "L2 support", "tier 1 help desk": what the UK calls a line. A third is seldom help desk work. */
 const LINE_OF_SUPPORT =
   /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
+/** #1147: "java developer 30 days notice", said in India of when a person can start. */
+const NOTICE_PERIOD =
+  /,? ?\b(?:with |on |serving )?(?:an? )?(?:(?:\d{1,2}[ -]days?|(?:one|two|three|\d) months?|short|immediate)(?:['’]s?)? notice(?: period)?|notice period(?: (?:of )?(?:\d{1,2} days?|(?:one|two|three|\d) months?))?)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
+/** #1147: "engineer visa" asks for sponsorship. Visa is an employer too: "at Visa", "Visa engineer". */
+const VISA_ASKED =
+  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern|job|role)s?),? (?:(?:with|needs?|on) (?:an? )?)?(?:(?:work )?visa|skilled worker)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
+/** #1147: "2nd line", "2nd/3rd line", alone or before a place: the UK's help desk. */
+const LINE_ALONE =
+  /^((?:1st|2nd|3rd|first|second|third)(?: ?\/ ?(?:2nd|3rd|second|third))? line)(?=$| in )/i;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -535,7 +544,11 @@ export function widened(
     .split(/\s+/)
     .join(' ')
     .trim();
-  let line = typed;
+  let line = typed
+    .replace(NOTICE_PERIOD, '')
+    .replace(VISA_ASKED, ' visa sponsorship')
+    .replace(LINE_ALONE, '$1 support')
+    .trim();
   /** Takes the words out, and says whether there were any. */
   const take = (words: RegExp): boolean => {
     const left = line.replace(words, ' ');

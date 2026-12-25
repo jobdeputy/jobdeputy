@@ -1468,3 +1468,32 @@ describe('a graduate in computer science with no "jobs" said (#1144)', () => {
     expect(widened(line, ['US'])).toBe(job);
   });
 });
+
+describe('a visa, a notice period and a line of support (#1147)', () => {
+  it.each([
+    ['software engineer visa', 'software engineer visa sponsorship'],
+    ['software engineer work visa in Austin', 'software engineer visa sponsorship in Austin'],
+    ['software engineer skilled worker', 'software engineer visa sponsorship'],
+    ['java developer 30 days notice', 'java developer'],
+    ['java developer notice period 15 days', 'java developer'],
+    ['java developer serving notice period in Pune', 'java developer in Pune'],
+    ['java 30 days notice period', 'java'],
+    ['2nd line', '2nd line support'],
+    ['2nd/3rd line', '2nd/3rd line support'],
+    ['1st line in Leeds', '1st line support in Leeds'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(widened(line, ['GB'])).toBe(job);
+  });
+
+  it.each([
+    'software engineer at Visa',
+    'Visa software engineer',
+    'visa consultant',
+    'notice server',
+    'line cook',
+    '2nd line support',
+    'first line manager',
+  ])('keeps "%s"', (line) => {
+    expect(widened(line, ['GB'])).toBeUndefined();
+  });
+});
