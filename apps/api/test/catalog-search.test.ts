@@ -2236,6 +2236,21 @@ describe('the catalog search (#608)', () => {
     });
   });
 
+  it('leaves out a board of invitations to paid studies, which are no jobs (#1157)', async () => {
+    const title = 'Software Engineer - Research Participants - United Kingdom';
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title, boardKey: 'greenhouse:prolificacademicltd' }),
+          // By the board alone, never by a title's words.
+          line('2', { title: 'Software Engineer, Research Participants' }),
+        ],
+      }),
+    );
+    const answer = await search({ country: 'US', query: 'software engineer', counts: true });
+    expect([ids(answer), answer.total, answer.counts?.matching.total]).toEqual([['2'], 1, 1]);
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([

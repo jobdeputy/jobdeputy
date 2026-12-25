@@ -1,4 +1,5 @@
 import {
+  isFromJobsBoard,
   manifestKey,
   readLines,
   readManifest,
@@ -918,6 +919,7 @@ async function familyJobs(
       if (stored === undefined) throw new Error('The manifest names a file that is not there');
       let unreadable = 0;
       for (const line of readLines(readShard(stored.text), committed.seq, 0).jobs) {
+        if (!isFromJobsBoard(line)) continue;
         // The files' reader checks a line's keys alone: one odd job never hides its family.
         try {
           const job = kept(line);
