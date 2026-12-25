@@ -306,6 +306,20 @@ const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'
   (what) => `fire ${what}`,
 );
 
+/**
+ * #1180, #1182: engineering that is not software's, unless the title also says software. Phrases
+ * where a word alone names software teams too: "Bare Metal", "Supplier Platform", "Brand Safety".
+ */
+const HARDWARE_TEAMS = [
+  ...['build engineer', 'cost engineer', 'component engineer', 'system safety'],
+  ...['supplier development', 'supplier quality', 'product sourcing', 'launch and recovery'],
+  ...['body metal', 'sheet metal', 'pcb', 'pcba', 'smt', 'npi', 'sustaining', 'mechanism'],
+  'reactor',
+];
+
+/** What overrides them. "AI" is read as "artificial intelligence". */
+const SAYS_SOFTWARE = [...SOFTWARE_BUILDS, 'artificial', 'ui', 'frontend'];
+
 /** #1004: a nurse's "NOC" is the night shift. #1008: a chip's "NoC" is its network. */
 const NOT_A_NOC = [
   ...['nurse', 'nursing', 'lpn', 'lvn', 'rn', 'cna', 'caregiver', 'carer'],
@@ -859,9 +873,8 @@ const IT_RULES: readonly TitleRule[] = [
         (phrase) => {
           const rule = { phrase, none: NOT_SOFTWARE_ENGINEERING };
           return [
-            // #1180: nor who runs a factory's build engineers, but who runs software's.
-            { ...rule, noneOf: [...FIRE_SAFETY, 'build engineer'] },
-            { ...rule, noneOf: FIRE_SAFETY, anyOf: SOFTWARE_BUILDS },
+            { ...rule, noneOf: [...FIRE_SAFETY, ...HARDWARE_TEAMS] },
+            { ...rule, noneOf: FIRE_SAFETY, anyOf: SAYS_SOFTWARE },
           ];
         },
       ),
