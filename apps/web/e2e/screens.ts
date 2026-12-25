@@ -57,6 +57,19 @@ async function chooseNight(page: Page) {
   await page.evaluate(() => localStorage.setItem('jd-landing-mode', 'night'));
 }
 
+/**
+ * #1205: the header's Free tools menu, where the header has it (from laptops up). By keyboard: opened by
+ * the cursor, it would close again once the cursor is moved away for the shot.
+ */
+async function openFreeTools(page: Page) {
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const button = page.getByRole('button', { name: 'Free tools' });
+  if (!(await button.isVisible())) return;
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menu', { name: 'Free tools' }).waitFor();
+}
+
 /** #912: a résumé the template reader can't split into sections, opened in the Proven template. */
 export async function toUnreadResume(page: Page) {
   const lines = ['Kim Sample', 'kim@example.com', 'Clerk at Example Shop since 2020'];
@@ -103,6 +116,27 @@ export const SCREENS: Screen[] = [
   // The landing page, its film on the first chapter (chosen from its buttons) and held still
   // (reduced motion), so every device and run shows the same frame.
   { name: 'home', path: '/', firstStep: true, still: true },
+  // #1205: the header's Free tools menu, by day and by night (phones have no such button).
+  {
+    name: 'home-free-tools',
+    path: '/',
+    firstStep: true,
+    still: true,
+    windowOnly: true,
+    steps: openFreeTools,
+  },
+  {
+    name: 'home-free-tools-night',
+    path: '/',
+    firstStep: true,
+    still: true,
+    windowOnly: true,
+    steps: async (page) => {
+      await chooseNight(page);
+      await page.reload();
+      await openFreeTools(page);
+    },
+  },
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },

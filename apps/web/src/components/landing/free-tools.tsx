@@ -23,7 +23,7 @@ const POSES: readonly PandaPose[] = ['search', 'search', 'apply', 'apply', 'magi
 /**
  * The free tools (the ATS checker; the cover letter, #773, and résumé templates, coming), shown as the deputy at work:
  * each tool card plays a short run, step by step, the way the deputy reports in the app. On a light
- * glass panel over the page's colours. The header's "Free tools" link lands here.
+ * glass panel over the page's colours. The header's "Free tools" menu opens the same tools.
  */
 export function FreeTools() {
   const still = useReducedMotion();
