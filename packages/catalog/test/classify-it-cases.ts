@@ -1465,8 +1465,60 @@ export const LEFT_OUT_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/** #1188: more names left out on the boards we visit, and names near them that stay out. */
+export const MORE_NAMES_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
+    'Drupal Developer',
+    'Senior Shopify Engineer',
+    'ServiceNow Engineer (Forms & Ansible Integration)',
+    'EDI Developer',
+    'Senior UI Programmer',
+    'Senior Gameplay Systems Programmer',
+    'Senior Firmware SW Engineer',
+    'Storage Engineer',
+    'Staff Engineer, Storage (File)',
+    'Distributed Systems Engineer',
+    'Principal Engineer, Distributed Systems',
+    'Staff Engineer - Growth',
+    'Senior API Engineer',
+    'Senior Engineer, Compute Services (Kubernetes, Bare Metal)',
+  ),
+  ...it(
+    'security',
+    'Senior Mobile Security Engineer (Android/iOS)',
+    'Cryptography Engineer',
+    'Lead Identity Engineer',
+    'Staff Identity Governance Engineer',
+    'Security Tooling Engineer II',
+    'Security Response Engineer',
+  ),
+  ...it('data', 'AI Platform Architect', 'AI Agent Developer', 'Senior AI Programmer'),
+  ...it(
+    'cloud',
+    'Platform Operations Engineer',
+    'Ansible automation engineer',
+    'VMware Cloud Foundation (VCF) Engineer',
+  ),
+  ...not(
+    'Another field’s, or the title alone does not tell.',
+    'Battery Storage Engineer',
+    'Energy Storage Engineer',
+    'Cold Storage Engineer, Warehouse',
+    'API Engineer, Pharmaceutical Synthesis',
+    'Crystal Growth Engineer',
+    'Growth Marketing Engineer',
+    'Mobile Security Engineer',
+    'QA Lead',
+    'Model Engineer',
+    'CNC Programmer',
+    'Offshore Platform Operations Engineer',
+  ),
+];
+
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...LEFT_OUT_CASES,
+  ...MORE_NAMES_CASES,
   ...FAMILY_CASES,
   ...LEVEL_CASES,
   ...VARIANT_CASES,

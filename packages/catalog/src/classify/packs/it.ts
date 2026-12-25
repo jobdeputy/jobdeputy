@@ -140,6 +140,18 @@ const NOT_COMPUTER_NETWORKS = [
   ...['electric', 'grid', 'distribution', 'substation', 'railway', 'railroad', 'transmission'],
 ];
 
+/** #1188: "API" is also a drug's active ingredient, and crystals are grown. */
+const NOT_SOFTWARE_TEAM = [
+  ...NOT_COMPUTERS,
+  ...['pharma', 'pharmaceutical', 'process', 'synthesis', 'crystal', 'epitaxy', 'epitaxial'],
+];
+
+/** #1188: storage that is not a computer's. */
+const NOT_COMPUTER_STORAGE = [
+  ...NOT_COMPUTERS,
+  ...['battery', 'thermal', 'hydrogen', 'cold', 'warehouse', 'tank', 'fuel', 'cryogenic'],
+];
+
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
   ...['pharma', 'pharmaceutical', 'medical', 'device', 'chemical', 'building', 'consumer'],
@@ -466,6 +478,16 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['devsecops'] },
       // #1184
       { all: ['secdevops'] },
+      // #1188: "mobile" is a guard's word, not beside a phone's system.
+      {
+        phrase: 'security engineer',
+        none: NOT_CYBER.filter((word) => word !== 'mobile'),
+        anyOf: ['android', 'ios'],
+      },
+      ...['cryptography', 'identity', 'identity governance', 'security tooling'].map((what) => ({
+        phrase: `${what} engineer`,
+      })),
+      { phrase: 'security response engineer', none: NOT_CYBER_RESEARCH },
       ...['operation', 'automation', 'research', 'assurance'].map((what) => ({
         phrase: `security ${what} engineer`,
         none: NOT_CYBER_RESEARCH,
@@ -572,6 +594,11 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       { phrase: 'applied scientist', anyOf: ['llm', 'artificial', 'nlp', 'recommender'] },
       { phrase: 'prompt engineer' },
+      // #1188
+      ...['platform architect', 'technical architect', 'programmer', 'agent developer'].map(
+        (role) => ({ phrase: `artificial intelligence ${role}` }),
+      ),
+      { phrase: 'artificial intelligence integration engineer' },
       { all: ['mlops'] },
       { phrase: 'data scientist' },
       { phrase: 'data science' },
@@ -654,6 +681,9 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       { phrase: 'observability engineer' },
       { phrase: 'platform monitoring engineer' },
+      // #1188
+      { phrase: 'platform operation engineer', none: NOT_COMPUTERS },
+      ...builds('vmware', 'ansible'),
       ...['infrastructure reliability engineer', 'infrastructure operation engineer'].map(
         (phrase) => ({ phrase, none: [...NOT_COMPUTERS, ...NOT_COMPUTER_NETWORKS] }),
       ),
@@ -835,6 +865,26 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'trading system engineer' },
       { phrase: 'trading system developer' },
       { phrase: 'cno developer' },
+      // #1188
+      ...builds('drupal', 'magento', 'shopify', 'servicenow', 'powerbuilder'),
+      { phrase: 'edi developer' },
+      { phrase: 'o365 developer' },
+      { phrase: 'ui programmer' },
+      { phrase: 'mobile programmer' },
+      { phrase: 'gameplay system programmer' },
+      ...['sw engineer', 'sw development engineer', 'sw dev engineer'].map((phrase) => ({
+        phrase,
+      })),
+      // A team written after "Engineer" is read before it: "Staff Engineer, Storage".
+      ...['storage', 'storage service', 'storage operation'].map((what) => ({
+        phrase: `${what} engineer`,
+        none: NOT_COMPUTER_STORAGE,
+      })),
+      ...[
+        ...['api', 'middleware', 'distributed system', 'growth', 'payment', 'kernel'],
+        ...['query execution', 'serverless inference', 'enterprise browser', 'web gateway'],
+        ...['compute service', 'compute foundation'],
+      ].map((what) => ({ phrase: `${what} engineer`, none: NOT_SOFTWARE_TEAM })),
       { all: ['backend'] },
       { phrase: 'back end developer' },
       { phrase: 'back end engineer' },
