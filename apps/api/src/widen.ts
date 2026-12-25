@@ -304,7 +304,7 @@ const JOBS = '(?:jobs?|roles?|positions?|careers?)';
 const GRADS = '(?:(?:recent|new|fresh) )?(?:graduates?|grads?)';
 const CODING_JOBS = new RegExp(
   `(?<!\\b(?:no|not|non|without)[ -](?:computer )?)\\b(?:${[
-    `${STUDY} (?<young>${GRADS}) ${JOBS}`,
+    `${STUDY} (?<young>${GRADS})(?: ${JOBS}|(?=$| (?:in|near|remote)\\b))`,
     `(?:${STUDY}(?: (?:majors?|students?|degree))?|${CODING}) (?:${JOBS}|(?<intern>intern(?:ship)?s?))`,
     `(?:${JOBS}|(?<interns>internships?)) (?:for|in|with) (?:an? )?(?:(?<fresh>recent|new|fresh) )?(?:${STUDY}(?: (?:majors?|degree|(?<grads>graduates?|grads?)(?: students?)?|students?))?|${CODING})`,
   ].join('|')})\\b`,
@@ -953,9 +953,11 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
   return [named, wishLast(WORKPLACE), wishLast(/\bcontract\b,?/i)].find(isKept);
 }
 
-/** Skills and trades the catalog does not list. Cisco is an employer too, but beside network work. */
+/** Skills and trades the catalog does not list, or few titles say (#1144). Cisco is an employer too, but beside network work. */
 const MORE_SKILLS =
-  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce)\b/gi;
+  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce|redux|express(?:[ .]?js)?|(?:rest(?:ful)?|soap) apis?|micro-?services?|big ?query|redshift|synapse|informatica|talend|alteryx|glue|power ?shell|bash|shell scripting|rabbit ?mq|cassandra|jest|webpack|tailwind(?: ?css)?|bootstrap|jquery|bitbucket|github actions|argo ?cd|helm|datadog|grafana|prometheus)\b/gi;
+const ONLY_WHO =
+  /^(?:(?:senior|junior|lead|staff|principal) )?(?:engineer|developer|programmer)s?$/i;
 /**
  * #958: the last try: a job without the skills typed beside it, where no open job names them all:
  * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
@@ -978,6 +980,8 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
       .replace(/^(?:[ ,]|\b(?:with|and|in|using|experience)\b){1,8}/i, '')
       .trim();
     const asked = askedSkills(left);
+    // "React redux developer": the skill the catalog knows says what kind of developer.
+    if (left !== words && asked && ONLY_WHO.test(asked.rest ?? '')) return left;
     // A clearance is asked of the person: a job without it is another job.
     if (asked?.skills.some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES))
       return undefined;
@@ -985,7 +989,7 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
   };
   const work = readWish(line, home).call.query;
   const job = work && without(work);
-  if (!job || !isFullJob(job)) return undefined;
+  if (!job || !(isFullJob(job) || ONLY_WHO.test(askedSkills(job)?.rest ?? ''))) return undefined;
   // Of the work alone: a place may have its own "or", "New York or New Jersey".
   if (line.includes(work)) return line.replace(work, () => job);
   // "AWS remote data engineer": each word that went, where it stands.

@@ -788,6 +788,14 @@ describe('a job without its skills, the last try (#958)', () => {
     ['front end developer react', 'front end developer'],
     ['network engineer cisco', 'network engineer'],
     ['remote senior data engineer spark', 'remote senior data engineer'],
+    // #1144
+    ['react redux developer', 'react developer'],
+    ['senior react redux developer', 'senior react developer'],
+    ['nodejs express developer', 'nodejs developer'],
+    ['python microservices developer in Austin', 'python developer in Austin'],
+    ['data engineer bigquery', 'data engineer'],
+    ['data engineer with redshift and informatica', 'data engineer'],
+    ['devops engineer helm', 'devops engineer'],
   ])('reads "%s" as "%s"', (typed, left) => {
     expect(withoutSkills(typed, ['US'])).toBe(left);
   });
@@ -800,6 +808,12 @@ describe('a job without its skills, the last try (#958)', () => {
     'ts/sci data engineer',
     'java aws',
     'agile coach',
+    'powershell developer',
+    'rest api developer',
+    'react redux',
+    'react developer',
+    'express lane manager',
+    'software engineer at american express',
     'aws',
     'excel',
   ])('has none for "%s"', (typed) => {
@@ -1438,5 +1452,14 @@ describe('Java and web pages by their other names (#1138)', () => {
     'java spring 2027 internship',
   ])('keeps "%s"', (line) => {
     expect(widened(line, ['US'])).toBeUndefined();
+  });
+});
+
+describe('a graduate in computer science with no "jobs" said (#1144)', () => {
+  it.each([
+    ['cs new grad', 'software developer entry level'],
+    ['computer science new grad remote', 'software developer remote entry level'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
   });
 });
