@@ -1389,14 +1389,29 @@ describe('Java and web pages by their other names (#1138)', () => {
     ['html/css developer', 'front end developer'],
     ['javascript, html and css developer', 'front end developer'],
     ['html developer in Austin', 'front end developer in Austin'],
+    ['html & css developer', 'front end developer'],
+    ['html / css developer', 'front end developer'],
+    ['web developer html css', 'web developer'],
+    ['frontend html css developer', 'frontend developer'],
+    ['java developer html css', 'java developer'],
+    ['java 8+ developer', 'Java developer'],
+    ['java 8/11 developer', 'Java developer'],
+    ['java se 17 developer', 'Java developer'],
+    ['java spring security developer', 'java developer'],
   ])('reads "%s" as "%s"', (line, job) => {
     expect(widened(line, ['US'])).toBe(job);
   });
 
-  it.each(['jee tutor', 'css', 'html email developer', 'javascript developer'])(
-    'keeps "%s"',
-    (line) => {
-      expect(widened(line, ['US'])).toBeUndefined();
-    },
-  );
+  it.each([
+    'jee tutor',
+    'css',
+    'html email developer',
+    'html css email developer',
+    'javascript developer',
+    'core java 8 lpa',
+    'java 8-12 lpa',
+    'java spring 2027 internship',
+  ])('keeps "%s"', (line) => {
+    expect(widened(line, ['US'])).toBeUndefined();
+  });
 });

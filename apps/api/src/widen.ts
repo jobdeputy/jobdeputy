@@ -472,17 +472,24 @@ const LINE_OF_SUPPORT =
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
-  // Not "JEE" alone, an exam in India.
+  // Not "JEE" alone, an exam in India, "Java 8 LPA", or a "spring 2027" internship.
   [
     'Java',
-    /\b(?:spring[ -]?boot|(?<=\bjava )spring|spring(?= (?:developer|engineer)s?\b)|hibernate|j2ee|(?:java|jakarta) ee|java (?:jee|se)|java ?(?:8|11|17|21)\b(?!\.))\b/gi,
+    /\b(?:spring[ -]?boot|(?<=\bjava )spring(?: (?:mvc|security|cloud|batch|data|framework)\b)?(?! ?(?:of )?(?:20\d\d|summer|fall|intern\w*|co-?op)\b)|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b)?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:8|11|17|21)\b\+?)*(?!\.\d|\d| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?![\w])/gi,
   ],
   ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
 ];
 
 /** #1138: "html css javascript developer". No title says HTML. */
 const WEB_PAGES =
-  /\b(?:html5?|(?:css3?|javascript|js)(?:,? (?:and )?|\/)html5?)(?:(?:,? (?:and )?|\/)(?:css3?|javascript|js|bootstrap|jquery)\b)*(?! (?:e-?mails?|editor)\b)\b/gi;
+  /(?<![.\w])(?<!\b(?:node|react|vue|next|angular|express) )(?:(?:css3?|javascript|js)(?: ?[,/&+] ?(?:and |& )?| and | ))*html5?(?:(?: ?[,/&+] ?(?:and |& )?| and | )(?:css3?|javascript|js|bootstrap|jquery)\b(?!\.))*(?!\w)/gi;
+/** Left out beside a job, "web developer html css"; alone, front end work. Emails are other work. */
+function withoutHtml(line: string, home: readonly string[]): string {
+  if (/\be-?mails?\b/i.test(line)) return line;
+  const rest = line.replace(WEB_PAGES, ' ').replace(/ {2,}/g, ' ').trim();
+  if (isFullJob(readWish(rest, home).call.query ?? '')) return rest;
+  return line.replace(WEB_PAGES, 'front end');
+}
 /**
  * #925: a search that found nothing, without the words no job lists: "software engineer 5 years
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
@@ -643,7 +650,7 @@ export function widened(
   // Again after the pay: "willing to relocate, competitive salary".
   line = withoutPay(line, home).replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
-  line = line.replace(WEB_PAGES, 'front end');
+  line = withoutHtml(line, home);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
       .replace(framework, language)
