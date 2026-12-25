@@ -902,6 +902,7 @@ export function placeLast(typed: string, home: readonly string[]): string | unde
   return undefined;
 }
 
+const CITY_AND_STATE = /^(?:new york(?: city)?|nyc|washington,? d\.?c\.?)$/i;
 /** What may stand after the places: "Seattle Bellevue remote". */
 const AFTER_PLACES =
   /(?: (?:remote|hybrid|on-?site|(?:full|part)[- ]time|contract|(?:h-?1b )?visa sponsorship|h-?1b))*$/i;
@@ -912,14 +913,18 @@ const AFTER_PLACES =
 export function eitherPlace(typed: string, home: readonly string[]): string | undefined {
   const [after] = AFTER_PLACES.exec(typed) ?? [''];
   const line = typed.slice(0, typed.length - after.length);
-  const [, job = '', near = 'in', one, other] =
-    /^(.*?)(?: (in|near|around))? ([a-z]{2}) ([a-z]{2})$/i.exec(line) ?? [];
-  if (one && other && [one, other].every((code) => LEAD_CODE.test(code) && !/^us$/i.test(code))) {
+  const [, job = '', near = 'in', said] =
+    /^(.*?)(?: (in|near|around))?((?: (?:[a-z]{2}|nyc)){2,4})$/i.exec(line) ?? [];
+  const codes = said?.trim().split(' ') ?? [];
+  const isCode = (code: string) =>
+    /^nyc$/i.test(code) || (!/^us$/i.test(code) && LEAD_CODE.test(code)) || LAST_CODE.test(code);
+  if (codes.length > 0 && codes.every(isCode)) {
     // "SF CA" is one place, and so is what ends in "Boston MA".
     const isOne =
-      /^(?:sf|la) ca$/i.test(`${one} ${other}`) ||
+      /^(?:(?:sf|la) ca|nyc ny)\b/i.test(codes.join(' ')) ||
+      / (?:or|and|&)$/i.test(job) ||
       endingPlace(job, home)?.place.region !== undefined;
-    return isOne ? undefined : `${job} ${near} ${one} or ${other}${after}`;
+    return isOne ? undefined : `${job} ${near} ${codes.join(' or ')}${after}`;
   }
   const words = line.replace(/([a-z])-(?=[a-z]+$)/i, '$1 ').split(' ');
   for (let n = Math.min(PLACE_WORDS, words.length - 2); n > 0; n--) {
@@ -929,13 +934,22 @@ export function eitherPlace(typed: string, home: readonly string[]): string | un
     const first = last?.rest === 'x' ? endingPlace(left, home) : undefined;
     if (!first?.rest || !first.place.region || !last?.place.region) continue;
     if (first.place.country !== last.place.country) continue;
+    // "Navi Mumbai Pune", with no work: not "Navi" in Mumbai.
+    if (placeAlone(left, home)) return undefined;
     const [, near = 'in', one = ''] =
       /^(?:(in|near|around) )?(.*)$/i.exec(spaced(left.slice(first.rest.length))) ?? [];
     // "Kansas City Missouri" is one.
     if (endingPlace(`x in ${one} ${right}`, home)?.rest === 'x') return undefined;
-    // So is a city we don't know in the state after it: "Lexington MA". New York is a city too.
+    // So is a city we don't know in the state after it, "Lexington MA", or one after its state,
+    // "Washington Seattle". New York and Washington DC are both.
     const isMixed = Boolean(first.place.whole) !== Boolean(last.place.whole);
-    if (isMixed && ![one, right].some((name) => /^new york$/i.test(name))) return undefined;
+    if (isMixed && ![one, right].some((name) => CITY_AND_STATE.test(name))) return undefined;
+    if (/^la$/i.test(right) && first.place.region !== 'CA') return undefined;
+    if (
+      (/^new york$/i.test(one) && last.place.region === 'NY') ||
+      (/^washington$/i.test(one) && last.place.region === 'WA')
+    )
+      return undefined;
     return `${first.rest} ${near} ${one} or ${right}${after}`;
   }
   return undefined;
