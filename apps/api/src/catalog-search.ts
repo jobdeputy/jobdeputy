@@ -39,7 +39,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
-import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
+import { ANY_CLEARANCE, askedSkills, isSkillName } from './asked-skills.js';
 import { searchCounter } from './search-counts.js';
 
 const logger = createLogger('api-catalog-search');
@@ -1327,9 +1327,27 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     };
     // Joined, as "Core Weave" is CoreWeave; up to the end of a word of the name.
     const atName = withoutFillers(nameWords(employer)).join('');
-    const elsewhere = ({ job }: Kept): number => {
+    // #1167: "palantir jobs" too, by the whole name. Not a skill's, as "Databricks" may mean either, nor
+    // a word that more titles of other employers have than it has jobs: "security".
+    const aloneWords = withoutFillers(nameWords(query));
+    const alone = aloneWords.join('');
+    const isTheirs = ({ job }: Kept) =>
+      withoutFillers(nameWords(job.companyName)).join('') === alone;
+    // As a title's words are read: "AI" is written out there.
+    const inTitles = ` ${withoutFillers(titleWords(query)).join(' ')} `;
+    const isEmployer = (() => {
+      if (search.queries?.length || alone === '') return false;
+      if (askedSkills(query) || isSkillName(aloneWords.join(' '))) return false;
+      const own = found.filter(isTheirs).length;
+      const others = found.filter(
+        (one) => !isTheirs(one) && ` ${one.title.join(' ')} `.includes(inTitles),
+      ).length;
+      return own > 0 && others <= Math.max(own, 5);
+    })();
+    const elsewhere = (entry: Kept): number => {
+      if (isEmployer) return isTheirs(entry) ? 0 : 1;
       if (atName === '') return 0;
-      const name = nameWords(job.companyName);
+      const name = nameWords(entry.job.companyName);
       return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
     };
     // The employer after "at" is no work: "engineer at Head of Steam".
