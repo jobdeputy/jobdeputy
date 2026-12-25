@@ -485,9 +485,14 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
 ];
 
+/** What joins two skills, each in one way only: more would take exponential time. */
+const JOINS = '(?:, (?:and|&) |,? and | ?[,/&+-] ?| )';
+const WITH_HTML = String.raw`(?:css(?: ?3)?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)`;
 /** #1138: "html css javascript developer". No title says HTML. */
-const WEB_PAGES =
-  /(?:(?: ?[-–:,]| with| using| and| in| knowledge of)+ | |^)(?:(?:css ?3?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)(?: ?[,/&+-] ?(?:and |& )?| and | ))*html(?: ?5)?\b(?:(?: ?[,/&+-] ?(?:and |& )?| and | )(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.))*(?: (?:experience|skills)\b)?/gi;
+const WEB_PAGES = new RegExp(
+  String.raw`(?:(?: ?[-–:,]| with| using| and| in| knowledge of){1,4} | |^)(?:${WITH_HTML}${JOINS}){0,6}html(?: ?5)?\b(?:${JOINS}(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.)){0,6}(?: (?:experience|skills)\b)?`,
+  'gi',
+);
 const DOES_THE_WORK =
   /\b(?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
 /** "Senior developer", "remote intern": no kind of work is said yet. */
