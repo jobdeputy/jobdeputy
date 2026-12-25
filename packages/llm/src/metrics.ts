@@ -29,6 +29,9 @@ export type Measured = ResultBase & {
   usage: { toolCalls?: number };
 };
 
+/** The integration tests' own model (dev and PR stacks only). */
+const TEST_PROVIDER = 'stub';
+
 const FULL_DIMENSIONS = ['task', 'modelId', 'promptVersion', 'keySource'];
 
 /** One Embedded Metric Format line for a finished task call. */
@@ -52,17 +55,20 @@ export function taskMetricsLine(
     ...(extras.scoreSpread !== undefined ? { ScoreSpread: [extras.scoreSpread, 'None'] } : {}),
   };
   const dimensions = detail === 'full' ? [[], ['task'], FULL_DIMENSIONS] : [[], ['task']];
+  const directive = {
+    Timestamp: at.getTime(),
+    CloudWatchMetrics: [
+      {
+        Namespace: LLM_METRICS_NAMESPACE,
+        Dimensions: dimensions,
+        Metrics: Object.entries(values).map(([Name, [, Unit]]) => ({ Name, Unit })),
+      },
+    ],
+  };
   return {
-    _aws: {
-      Timestamp: at.getTime(),
-      CloudWatchMetrics: [
-        {
-          Namespace: LLM_METRICS_NAMESPACE,
-          Dimensions: dimensions,
-          Metrics: Object.entries(values).map(([Name, [, Unit]]) => ({ Name, Unit })),
-        },
-      ],
-    },
+    // #1133: a log line only for the tests' own model. Its bad calls are made on purpose, and every
+    // stack counts in one namespace, so they turned on dev's alarm and stopped releases.
+    ...(result.provider === TEST_PROVIDER ? {} : { _aws: directive }),
     task: result.task,
     promptVersion: result.promptVersion,
     keySource: result.keySource,

@@ -225,7 +225,7 @@ One public board per catalog adapter could not be read (#373). See [catalog.md](
 
 ## LLM tasks: rejected outputs or timeouts
 
-Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejected as invalid output in an hour) and `…-LlmMonitoringTimeoutsAlarm` (5 or more task calls timed out in an hour), across all LLM tasks (T08b3). The dashboard `<stack>-llm` shows them per task (and in prod per model and prompt version).
+Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejected as invalid output in an hour) and `…-LlmMonitoringTimeoutsAlarm` (5 or more task calls timed out in an hour), across all LLM tasks (T08b3). The dashboard `<stack>-llm` shows them per task (and in prod per model and prompt version). The integration tests' own model (`stub`) is in the logs only: it makes bad calls on purpose (#1133).
 
 1. Open the dashboard: which task, and (prod) which model and prompt version?
 2. **Many rejected outputs:** the model's replies no longer fit the schema. Check a recent prompt, schema, or model change (its PR eval), and run the eval (`AWS_PROFILE=… pnpm --filter @jobdeputy/llm eval --runs 3`). Revert the change if the eval fails. Injected text in pages can also cause it: look for one site in the worker's logs.
