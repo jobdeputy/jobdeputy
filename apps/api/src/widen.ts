@@ -472,23 +472,36 @@ const LINE_OF_SUPPORT =
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
-  // Not "JEE" alone, an exam in India, "Java 8 LPA", or a "spring 2027" internship.
+  // Not "JEE" alone, an exam in India, nor "Java 8 LPA".
   [
     'Java',
-    /\b(?:spring[ -]?boot|(?<=\bjava )spring(?: (?:mvc|security|cloud|batch|data|framework)\b)?(?! ?(?:of )?(?:20\d\d|summer|fall|intern\w*|co-?op)\b)|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b)?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:8|11|17|21)\b\+?)*(?!\.\d|\d| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?![\w])/gi,
+    /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b(?!\+| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k)\b))?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:8|11|17|21)\b\+?)*(?!\+|\.\d|\d| ?[/,&] ?\d| (?:or|and) \d| ?(?:-|–|to) ?(?:\d|hours?)| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?!\w)/gi,
+  ],
+  // Beside Java, once that is read: not a "spring 2027" internship, nor the "data" of a data engineer.
+  [
+    'Java',
+    /(?<=\bjava(?: |, ?|\/))spring\b(?: (?:mvc|framework)\b| (?:security|cloud|batch|data)\b(?! (?:engineer|architect|analyst|scientist)))?(?! ?(?:of )?(?:20\d\d|summer|fall|intern\w*|co-?op)\b)/gi,
   ],
   ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
 ];
 
 /** #1138: "html css javascript developer". No title says HTML. */
 const WEB_PAGES =
-  /(?<![.\w])(?<!\b(?:node|react|vue|next|angular|express) )(?:(?:css3?|javascript|js)(?: ?[,/&+] ?(?:and |& )?| and | ))*html5?(?:(?: ?[,/&+] ?(?:and |& )?| and | )(?:css3?|javascript|js|bootstrap|jquery)\b(?!\.))*(?!\w)/gi;
+  /(?<![.\w])(?:(?:css ?3?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)(?: ?[,/&+-] ?(?:and |& )?| and | ))*html(?: ?5)?\b(?:(?: ?[,/&+-] ?(?:and |& )?| and | )(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.))*/gi;
+/** Who does the work, and what kind: a "PHP developer", not a "senior" or "remote" one alone. */
+const SAYS_KIND =
+  /(?<!^|\b(?:senior|junior|sr\.?|jr\.?|lead|principal|staff|level|remote|hybrid|freelance|contract|an?|for|and|or|in)) (?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
 /** Left out beside a job, "web developer html css"; alone, front end work. Emails are other work. */
-function withoutHtml(line: string, home: readonly string[]): string {
+function withoutHtml(line: string): string {
   if (/\be-?mails?\b/i.test(line)) return line;
   const rest = line.replace(WEB_PAGES, ' ').replace(/ {2,}/g, ' ').trim();
-  if (isFullJob(readWish(rest, home).call.query ?? '')) return rest;
-  return line.replace(WEB_PAGES, 'front end');
+  if (rest === line || !SAYS_KIND.test(rest)) return line.replace(WEB_PAGES, 'front end');
+  return rest
+    .replace(
+      /,? (?:(?:with|using|and|in|knowledge of)(?: experience| skills)?|experience|skills)$/i,
+      '',
+    )
+    .trim();
 }
 /**
  * #925: a search that found nothing, without the words no job lists: "software engineer 5 years
@@ -650,7 +663,6 @@ export function widened(
   // Again after the pay: "willing to relocate, competitive salary".
   line = withoutPay(line, home).replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
-  line = withoutHtml(line, home);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
       .replace(framework, language)
@@ -660,6 +672,7 @@ export function widened(
         '$1',
       );
   }
+  line = withoutHtml(line);
   line = line
     .split(/\s/)
     .filter((word) => word !== '' && word !== ',')
