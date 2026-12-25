@@ -1548,6 +1548,21 @@ describe('other names for what the search knows (#1149)', () => {
     ['asp dot net developer', 'asp.net developer'],
     ['full stack web application developer', 'full stack developer'],
     ['full stack website developer', 'full stack developer'],
+    // #1163
+    ['ui developer', 'front end developer'],
+    ['senior user interface engineer in Austin', 'senior front end engineer in Austin'],
+    ['c# developer', '.net developer'],
+    ['senior C sharp developer', 'senior .net developer'],
+    ['vapt', 'penetration tester'],
+    ['vapt analyst jobs in Pune', 'penetration tester jobs in Pune'],
+    ['vapt security analyst in Pune', 'penetration tester in Pune'],
+    ['vapt testing', 'penetration tester'],
+    ['vapt engineer security cleared', 'penetration tester security clearance'],
+    ['vapt lead', 'penetration tester lead'],
+    ['associate full-stack developer', 'junior full-stack developer'],
+    ['associate c# developer', 'junior .net developer'],
+    ['associate software engineer', 'junior software engineer'],
+    ['Associate Data Analyst in London', 'junior Data Analyst in London'],
   ])('reads "%s" as "%s"', (line, job) => {
     expect(byKnownName(line, ['US'])).toBe(job);
   });
@@ -1565,6 +1580,19 @@ describe('other names for what the search knows (#1149)', () => {
     'devops aws engineer',
     'aws devops internship',
     'java developer azure devops',
+    'ui designer',
+    'ux/ui developer',
+    'ux-ui developer',
+    'ux and ui developer',
+    'ux & ui engineer',
+    'user experience/user interface developer',
+    'c developer',
+    'associate director of engineering',
+    'associate principal engineer',
+    'associate degree software engineer',
+    'associate product manager',
+    'associate - senior software engineer',
+    'sales associate',
   ])('keeps "%s"', (line) => {
     expect(byKnownName(line, ['US'])).toBeUndefined();
   });

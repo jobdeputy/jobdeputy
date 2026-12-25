@@ -782,6 +782,22 @@ const FULL_STACK_WEB =
 const FRONT_END_UI =
   /\b(?:front[ -]?end (?:ui|user interface)|(?:ui|user interface) front[ -]?end) (?=(?:web )?(?:developer|engineer|programmer)s?\b)/gi;
 
+const BUILDER = '(?:developer|engineer|programmer)s?\\b';
+/** #1163: who builds what people see, or with C#. Not "UX/UI developer", who also designs. */
+const UI_ALONE = new RegExp(
+  `(?<!\\b(?:ux|user experience) ?(?:[-/&,]|and)? ?)\\b(?:ui|user interface) (?=(?:web )?${BUILDER})`,
+  'gi',
+);
+const C_SHARP = new RegExp(`\\bc(?:#| sharp) (?=${BUILDER})`, 'gi');
+/** Vulnerability assessment and penetration testing, as India says it. */
+const VAPT =
+  /\bvapt(?: (?:security(?! clear)|testing|engineer|analyst|tester|specialist|consultant)s?){0,3}\b/gi;
+/** The entry level of a role, as every such job is stored. Not an associate director or degree. */
+const ASSOCIATE = new RegExp(
+  `^associate (?!(?:director|principal|staff|lead|senior|vice|partner|manager|degree)\\b)(?=(?:[.\\w][^\\s,]* ){0,3}(?:analysts?\\b|${BUILDER}))`,
+  'i',
+);
+
 /** #1149: a try of its own, by the name the search knows: "Azure AD" is Entra ID's old one. */
 export function byKnownName(
   typed: string,
@@ -796,6 +812,10 @@ export function byKnownName(
     .replace(/\bwebsite (?=(?:developer|engineer|programmer|designer)s?\b)/gi, 'web ')
     .replace(FULL_STACK_WEB, 'full stack ')
     .replace(FRONT_END_UI, 'front end ')
+    .replace(UI_ALONE, 'front end ')
+    .replace(C_SHARP, '.net ')
+    .replace(VAPT, 'penetration tester')
+    .replace(ASSOCIATE, 'junior ')
     .replace(/\b(?:(asp)[ .])?dot[ -]net\b/gi, '$1.net')
     .replace(
       CLOUD_DEVOPS,
