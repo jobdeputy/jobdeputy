@@ -8,7 +8,7 @@
 
 import { BROUGHT_ORIGINS } from '@jobdeputy/shared/brought-job';
 import { POSTED_WITHIN_DAYS, type PostedWithin } from '@jobdeputy/shared/profile';
-import { employerKey, jobEmployerKey } from './employer-name.js';
+import { employerKey, jobEmployerKeys } from './employer-name.js';
 
 export interface LeaveOutSettings {
   /** Companies never wanted, by name (`employerKey`). */
@@ -98,8 +98,9 @@ export function leaveOut(
   return (job) => {
     const reasons: LeaveOutReason[] = [];
     if (companies.size > 0) {
-      const company = jobEmployerKey(job);
-      if (company !== undefined && companies.has(company)) reasons.push('company_left_out');
+      if (jobEmployerKeys(job).some((company) => companies.has(company))) {
+        reasons.push('company_left_out');
+      }
     }
     if (postedWithin && isPostedWithin(job, postedWithin, now) === false) {
       reasons.push('posted_too_early');

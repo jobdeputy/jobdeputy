@@ -2378,6 +2378,23 @@ describe('the catalog search (#608)', () => {
     expect((await found('data science jobs')).at(-1)).toBe('14');
   });
 
+  it('names the company of a board that gives no name, and finds it by that name (#1173)', async () => {
+    const { companyName: _, ...unnamed } = line('1', { title: 'Backend Engineer' });
+    const { search } = searcher(
+      published({
+        software: [
+          { ...unnamed, boardKey: 'ashby:applied' },
+          { ...unnamed, jobId: '2', dupKey: 'two', boardKey: 'lever:acme-robotics' },
+        ] as SnapshotLine[],
+      }),
+    );
+    const names = async (query: string) =>
+      (await search({ country: 'US', query })).jobs.map((job) => job.companyName).sort();
+    expect(await names('engineer')).toEqual(['Acme Robotics', 'Applied Intuition']);
+    expect(await names('applied intuition jobs')).toEqual(['Applied Intuition']);
+    expect(await names('engineer at acme robotics')).toEqual(['Acme Robotics']);
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([

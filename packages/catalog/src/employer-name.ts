@@ -1,3 +1,4 @@
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { cleanedName } from '@jobdeputy/shared/job-id';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 
@@ -59,15 +60,20 @@ export function employerKey(name: string): string {
 
 /**
  * #1036: a job's company, by `employerKey`: the name its listing gives, else the one its board's
- * key says (`greenhouse:acme`, or Workday's tenant). Undefined when neither names one (a site's
- * own address does not).
+ * key says (`greenhouse:acme`, or Workday's tenant), as its address and (#1173) as it is shown:
+ * `ashby:applied` is "applied" and "Applied Intuition". Empty when neither names one (a site's own
+ * address does not).
  */
-export function jobEmployerKey(job: {
+export function jobEmployerKeys(job: {
   companyName?: string | undefined;
   companyKey?: string | undefined;
-}): string | undefined {
+}): string[] {
   const { companyName = '', companyKey = '' } = job;
+  const listed = employerKey(companyName);
+  if (listed) return [listed];
   const board = companyKey.slice(companyKey.indexOf(':') + 1);
   const ofBoard = workdayCompanyName(companyKey) ?? (/[./]/.test(board) ? '' : board);
-  return employerKey(companyName) || employerKey(ofBoard) || undefined;
+  const shown = boardCompanyName(companyKey);
+  const names = [ofBoard, shown === board ? '' : shown].map(employerKey);
+  return [...new Set(names)].filter((name) => name !== '');
 }

@@ -39,6 +39,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { ANY_CLEARANCE, askedSkills, isSkillName } from './asked-skills.js';
 import { searchCounter } from './search-counts.js';
 
@@ -851,7 +852,7 @@ const LINK = /^https?:\/\//i;
 function kept(line: SnapshotLine): Kept | undefined {
   // Only what a person can open: a link that is no web address is never given to an assistant.
   if (typeof line.title !== 'string' || !LINK.test(line.jobUrl ?? '')) return undefined;
-  const companyName = line.companyName ?? line.boardKey.slice(line.boardKey.indexOf(':') + 1);
+  const companyName = line.companyName ?? boardCompanyName(line.boardKey);
   const locations = line.locations.map((place) => place.text);
   const sponsorship = jobSponsorship(line.facets?.sponsorship as TextSponsorship, line.sponsor);
   const posted = Date.parse(line.postedAt ?? '');
@@ -907,7 +908,7 @@ function kept(line: SnapshotLine): Kept | undefined {
       remoteCountries: line.remoteCountries,
       sponsorshipText: line.facets?.sponsorship as TextSponsorship,
       employerSponsor: line.sponsor,
-      // As the listing gives it: the one shown may be the board's key.
+      // As the listing gives it: the one shown may be the board's.
       companyName: line.companyName,
       companyKey: line.boardKey,
     },
