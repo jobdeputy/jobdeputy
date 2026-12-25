@@ -1289,12 +1289,22 @@ describe('words about the pay or about applying (#1131)', () => {
     ['apply for software engineer', 'software engineer'],
     ['software engineer job description', 'software engineer'],
     ['software engineer direct hire', 'software engineer'],
+    ['software engineer salary range New York', 'software engineer New York'],
+    ['software engineer salary and benefits', 'software engineer'],
+    ['apply now software engineer', 'software engineer'],
+    ['apply online data analyst', 'data analyst'],
+    ['average salary range for software engineer', 'software engineer'],
+    ['software engineer contract or direct hire', 'software engineer contract'],
+    // The word that says what the number is stays.
+    ['software engineer 5 years experience salary 150000', 'software engineer salary 150000'],
+    ['software engineer 5 years experience 150000 salary', 'software engineer 150000 salary'],
   ])('leaves them out of "%s"', (line, job) => {
     expect(widened(line, ['US'])).toBe(job);
   });
 
   it.each([
     'salary analyst',
+    'salary survey analyst',
     'compensation analyst',
     'pay equity analyst',
     'apply digital engineer',

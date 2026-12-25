@@ -105,19 +105,29 @@ const WHO_ASKS = new RegExp(
  * Seattle", "average salary for a data analyst". Not the work of a "salary analyst".
  */
 const PAY =
-  '(?:(?:average|high|higher|good|great|best|top|competitive) )?salar(?:y|ies)(?: ranges?)?';
+  '(?:(?:average|high|higher|good|great|best|top|competitive) )?salar(?:y|ies)(?: ranges?)?(?: and benefits)?';
 const GOOD_PAY =
   '(?:(?:high|higher|good|great|better|competitive) pay|pay (?:ranges?|scales?|rates?))';
-const APPLYING = '(?:apply(?: (?:now|online|here|today))?|job descriptions?|direct hires?)';
+const APPLYING = 'apply(?: (?:now|online|here|today))?|job descriptions?';
 const PAY_AND_APPLYING = [
+  // "Contract or direct hire".
+  /,? (?:(?:or|and|to) )?direct hires?(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi,
   new RegExp(
-    `,? ?\\b(?:with (?:an? )?)?(?:${PAY}|${GOOD_PAY}|${APPLYING})(?=\\s*(?:,|$)| (?:in|near|remote|hybrid|on-?site)\\b)`,
+    `,? (?:with (?:an? )?)?(?:${PAY}|${GOOD_PAY}|${APPLYING})(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)`,
     'gi',
   ),
   // "Software engineer salary New York".
-  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern)s?) salar(?:y|ies)(?= )/gi,
-  /^(?:(?:average|high|good|best) salary|apply(?! digital\b)|job description)(?: for)?(?: an?)? (?=\S+ \S)/i,
+  new RegExp(
+    `(?<=\\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern)s?) ${PAY}(?= (?!ranges?\\b|and\\b))`,
+    'gi',
+  ),
+  new RegExp(
+    `^(?:${PAY}|apply(?! digital\\b)(?: (?:now|online|here|today))?|job description)(?: for)?(?: an?)? (?!and\\b|ranges?\\b|(?:survey|analysts?|specialists?|managers?|administrators?)\\b)(?=\\S+ \\S)`,
+    'i',
+  ),
 ];
+/** "Salary 150000", "150k salary": the word says what the number is, so it stays. */
+const HAS_AMOUNT = /\d{2}|\d ?(?:k|l|lpa|lakhs?|crores?)\b/i;
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -150,7 +160,6 @@ const UNLISTED = [
   /,? ?\b(?:for (?:military )?veterans|veterans?[- ]friendly|military[- ]friendly|(?:for )?women in (?:tech|stem)|for women)\b(?!['’]| (?:affairs|health\w*|services?|benefits)\b)/gi,
   BENEFITS,
   PAID_AFTER,
-  ...PAY_AND_APPLYING,
   UNSAID_OF_INTERNSHIPS,
 ];
 /** "Posted today", "in the last 24 hours": the newest come first anyway. Not "USA Today". */
@@ -596,6 +605,8 @@ export function widened(
     return after === '' || (!query && !titles) ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
+  if (!HAS_AMOUNT.test(line))
+    for (const words of PAY_AND_APPLYING) line = line.replace(words, '').trim();
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
