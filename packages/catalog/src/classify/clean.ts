@@ -281,6 +281,13 @@ export const BARE_ROLES: ReadonlySet<string> = new Set(
   ),
 );
 
+/** #1186: the roles "Staff" is a level of, so "Staff Engineer, Backend" is a backend engineer. */
+const STAFF_LADDER = new Set(['engineer', 'developer', 'designer', 'scientist', 'architect']);
+
+/** "Staff Engineer" and nothing more. */
+const isStaffRole = (words: readonly string[] | undefined) =>
+  words?.length === 2 && words[0] === 'staff' && STAFF_LADDER.has(words[1] as string);
+
 interface Found {
   levels: Set<JobLevel>;
   /** Levels from a part that was nothing else ("…, Principal"): none if it is the whole title. */
@@ -730,6 +737,10 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   } else {
     for (const level of found.aside) found.levels.add(level);
   }
+  // "Staff / Sr. Staff Engineer, Backend": the level is written twice.
+  if (raw.length > 2 && raw[0]?.join() === 'staff' && isStaffRole(raw[1])) raw.shift();
+  // Beside a team, "Staff Engineer" is as bare as "Engineer". The level is read elsewhere.
+  if (raw.length > 1 && isStaffRole(raw[0])) raw = [(raw[0] as string[]).slice(1), ...raw.slice(1)];
   // "Manager, Software Engineering" and "Engineer (Software)": the role's name comes last.
   const [first, second, ...others] = raw;
   const department = (words: string[] | undefined) =>

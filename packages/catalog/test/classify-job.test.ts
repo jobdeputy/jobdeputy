@@ -436,6 +436,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   17: '7467c11b4841b98d',
   // #1184: names of software jobs that were left out.
   18: '974ad2b1bb837768',
+  // #1186: "Staff Engineer, Backend" is read as "Engineer, Backend".
+  19: '1f7a2e7b4c7add6d',
 };
 
 /**

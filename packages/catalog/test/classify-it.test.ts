@@ -159,6 +159,30 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('joins a team to a staff engineer as to an engineer (#1186)', () => {
+    for (const [title, family, level] of [
+      ['Staff Engineer - Backend', 'software', 'lead'],
+      ['Staff Engineer (Fullstack)', 'software', 'lead'],
+      ['Senior Staff Engineer, Android', 'software', 'principal'],
+      ['Staff Engineer, Data Platform', 'data', 'lead'],
+      ['Staff / Sr. Staff Engineer, Data Engineering', 'data', 'principal'],
+      ['Sr. Staff Engineer - DevOps', 'cloud', 'principal'],
+      ['Staff Engineer, Offensive Security', 'security', 'lead'],
+    ] as const) {
+      expect(classify({ title }), title).toMatchObject({ field: 'it', family, level });
+    }
+    for (const title of [
+      'Staff Engineer',
+      'Senior Staff Engineer',
+      'Staff Engineer, Radar Systems',
+      'Staff Engineer, Battery Test and Validation',
+      'Staff Engineer - Mechanical',
+      'Staff Nurse, Data Platform',
+    ]) {
+      expect(classify({ title }).field, title).toBe('unclassified');
+    }
+  });
+
   it('keeps the code of a web or a blockchain developer whose language follows (#1184)', () => {
     expect(classify({ title: 'Web Developer - JavaScript' }).occ.onet).toBe('15-1254.00');
     expect(classify({ title: 'Blockchain Developer - Golang' }).occ.onet).toBe('15-1299.07');
