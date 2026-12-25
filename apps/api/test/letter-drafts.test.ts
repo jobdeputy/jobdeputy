@@ -357,6 +357,23 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
     expect(noTag.runs.request).not.toHaveBeenCalled();
   });
 
+  it('checks and saves a letter by the board’s checked name when the job has none (#1175)', async () => {
+    const nameless = job(1, { companyKey: 'ashby:openai', companyName: undefined });
+    const d = deps({
+      jobs: {
+        getSummaries: vi.fn(async () => [nameless as unknown as JobSummaryItem]),
+        get: vi.fn(async () => nameless),
+      },
+    });
+    const paragraphs = PARAGRAPHS.map((text) => text.replaceAll('Acme', 'OpenAI'));
+    const res = await saveLetterDraft('u1', { ...LETTER, paragraphs }, d, 'req-1', AGENT);
+    expect([res.statusCode, body(res).companyName]).toEqual([202, 'OpenAI']);
+    // The letter must name it: one naming another company is refused.
+    const wrong = await saveLetterDraft('u1', LETTER, d, 'req-1', AGENT);
+    expect(wrong.statusCode).toBe(422);
+    expect(body(wrong).code).not.toBe('no_company');
+  });
+
   it('writes only for a job the person can see, as POST /me/cover-letters does', async () => {
     const cases: [number, number, string | undefined][] = [
       [3, 422, 'no_jobs'],

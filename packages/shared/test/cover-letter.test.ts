@@ -7,7 +7,7 @@ import {
   letterText,
   TAILORING_ERRORS,
 } from '../src/index.js';
-import { companyNames } from '../src/letter-checks.js';
+import { companyNames, namesCompany } from '../src/letter-checks.js';
 
 const letter = {
   contact: { name: 'Sam Example', links: [] },
@@ -15,6 +15,26 @@ const letter = {
   jobTitle: 'Engineer',
   paragraphs: ['One\u0007 line.', 'Two.'],
 };
+
+describe('a letter names the company (#1175)', () => {
+  it.each([
+    ['I would like to join Current this year.', 'Current', true],
+    ['In my current role I build services.', 'Current', false],
+    ['In my current role I build what Current needs.', 'Current', true],
+    ['Your team at Whoop does this.', 'WHOOP', true],
+    ['Your team at Acme does this.', 'Acme, Inc.', true],
+    // Only one plain word needs its capital.
+    ['I would like to join the New York Times.', 'The New York Times', true],
+    ['I want to join eBay.', 'Ebay', true],
+    ['The team at monday.com does this.', 'Monday.com', true],
+    // A name that starts small may start a sentence.
+    ['Monday.com does this well.', 'monday.com', true],
+    ['The work at 42dot suits me.', '42dot', true],
+    ['Currently I build services.', 'Current', false],
+  ])('%s (%s): %s', (text, company, named) => {
+    expect(namesCompany(text, company)).toBe(named);
+  });
+});
 
 describe('cover letters (#51 PR D)', () => {
   it('copies as greeting, body, and sign-off: no header, no control characters', () => {

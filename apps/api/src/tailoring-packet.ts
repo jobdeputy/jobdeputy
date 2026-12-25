@@ -24,7 +24,7 @@ import {
   TAILORING_ERRORS,
   TermIndex,
 } from '@jobdeputy/shared';
-import { boardCompanyName } from '@jobdeputy/shared/board-name';
+import { boardCompanyName, knownCompanyName } from '@jobdeputy/shared/board-name';
 import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
 import { LETTER_WORDS, PUFFERY } from '@jobdeputy/shared/letter-checks';
 import { consentUrl } from './authorize.js';
@@ -169,7 +169,7 @@ export async function tailoringPacket(
   }
   // A letter names the company, never by its key: refused here as save_letter_draft refuses it,
   // so the assistant learns before writing.
-  if (jobId && !chosen[0]?.companyName?.trim()) {
+  if (jobId && !chosen[0]?.companyName?.trim() && !knownCompanyName(companyKey)) {
     return problem(422, 'No company name', {
       detail: COVER_LETTER_ERRORS.no_company,
       code: 'no_company',
