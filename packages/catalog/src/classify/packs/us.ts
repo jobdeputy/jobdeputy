@@ -6,6 +6,7 @@
  */
 import type { CountryPack, PackRegion } from './country.js';
 import { PAY_NOTES } from './pay-notes.js';
+import { US_TOWNS } from './us-towns.js';
 
 const STATES: readonly PackRegion[] = [
   ['AL', 'Alabama'],
@@ -319,6 +320,7 @@ export const usPack: CountryPack = {
     { name: 'Pacific Northwest', region: undefined },
     { name: 'Midwest', region: undefined },
   ].map(({ name, region }) => (region === undefined ? { name } : { name, region })),
+  towns: US_TOWNS,
   // From GeoNames: a place of 50,000 people or more of the same name in another country, at
   // least a tenth the size of ours, and not in the packs' tables. Georgia is the country.
   elsewhere: {

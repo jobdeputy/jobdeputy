@@ -110,6 +110,74 @@ describe('places', () => {
     expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
   });
 
+  it('reads a town beside its own state’s code when no town of the other country has its name (#1196)', () => {
+    for (const [text, region] of [
+      ['Hawthorne, CA', 'CA'],
+      ['Redlands, CA', 'CA'],
+      ['Littleton, CO', 'CO'],
+      ['Woodinville, WA', 'WA'],
+      ['Highland Park, IL', 'IL'],
+      ['South Bend, IN', 'IN'],
+      ['Coeur d’Alene, ID', 'ID'],
+    ] as const) {
+      expect(readPlace(text), text).toEqual({ country: 'US', region });
+    }
+    for (const text of [
+      // Canada's, Germany's and Australia's too, or theirs alone.
+      ...['Waterloo, CA', 'Toronto, CA', 'Concord, CA', 'Ontario, CA', 'Windsor, CA'],
+      ...['Stuttgart, DE', 'Munich, DE', 'Perth, WA', 'Auburn, WA'],
+      // Another state's town, and the town alone.
+      ...['Hawthorne, CO', 'Hawthorne', 'Redlands'],
+    ]) {
+      expect(readPlace(text), text).toBeUndefined();
+    }
+    expect(isCountryPlace('Hawthorne')).toBe(false);
+  });
+
+  it('refuses a town list for a region the pack does not have', () => {
+    const us = countryPack('US') as CountryPack;
+    expect(() => createPlaceReader([{ ...us, towns: { ZZ: 'Atlantis' } }])).toThrow(
+      'The US pack: its list of towns names a region it does not have: ZZ',
+    );
+  });
+
+  it('reads a place field however it orders its country (#1196)', () => {
+    const read = (text: string) => readWorkplaceField(text).places;
+    const sanMateo = { country: 'US', region: 'CA', city: 'San Mateo' };
+    const london = { country: 'GB', region: 'England', city: 'London' };
+    const pune = { country: 'IN', region: 'Maharashtra', city: 'Pune' };
+    const newYork = { country: 'US', region: 'NY', city: 'New York' };
+    const sanFrancisco = { country: 'US', region: 'CA', city: 'San Francisco' };
+    for (const [text, places] of [
+      ['San Mateo, CA United States', [sanMateo]],
+      ['United States, San Mateo, CA', [sanMateo]],
+      ['San Francisco, CA. USA', [sanFrancisco]],
+      ['UK - London', [london]],
+      ['US-NYC', [newYork]],
+      ['India - Pune', [pune]],
+      ['UK - London; India - Pune', [london, pune]],
+      ['London, United Kingdom - Deliveroo', [london]],
+      ['London, Greater London, England, United Kingdom', [london]],
+      ['Austin, Texas, United States, AMER', [{ country: 'US', region: 'TX', city: 'Austin' }]],
+      ['Remote, Colorado, United States, AMER', [{ country: 'US', region: 'CO' }]],
+      ['Northeast - United States', [{ country: 'US' }]],
+      [
+        'San Francisco, CA • New York, NY • United States',
+        [sanFrancisco, newYork, { country: 'US' }],
+      ],
+    ] as const) {
+      expect(read(text), text).toEqual(places);
+    }
+    for (const text of [
+      ...['Germany - Berlin', 'Berlin, Germany - HQ', 'Toronto, ON - HQ', 'Latin America'],
+      ...['Dublin, Ireland, EMEA', 'EMEA', 'USAGE', 'Paris - Industry', 'Office - Focus'],
+    ]) {
+      expect(read(text), text).toEqual([]);
+    }
+    // A field only: a sentence is still read strictly.
+    expect(readPlace('UK - London')).toBeUndefined();
+  });
+
   it('reads several places in one text, each alone', () => {
     const job = readJobPlaces([{ text: 'New York, NY; London, UK | Bangalore or Cambridge' }]);
     expect(job.countries).toEqual(['GB', 'IN', 'US']);

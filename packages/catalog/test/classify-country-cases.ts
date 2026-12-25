@@ -512,7 +512,8 @@ export const REVIEW_PLACES: readonly PlaceCase[] = [
   { text: 'Burlington, MA', place: at('US', 'MA') },
   { text: 'Columbia, MD', place: at('US', 'MD') },
   { text: 'Athens, GA', place: at('US', 'GA') },
-  ...none('DE is Germany too', 'Wilmington, DE', 'Berlin, DE'),
+  ...none('DE is Germany too', 'Smalltown, DE', 'Berlin, DE'),
+  { text: 'Wilmington, DE', place: at('US', 'DE'), why: 'no German town has the name (#1196)' },
   ...none('IL is Israel too', 'Smalltown, IL'),
 ];
 
