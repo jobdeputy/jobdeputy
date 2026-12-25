@@ -367,6 +367,50 @@ test.describe('landing page', () => {
     if (!(await link.isVisible())) return; // phones keep the bar to the brand and sign-in
     await expect(link).toHaveAttribute('href', '#features');
   });
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the header's Free tools opens a menu of the tools, by ${mode}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate((m) => localStorage.setItem('jd-landing-mode', m), mode);
+      await page.reload();
+      const button = page
+        .getByRole('navigation', { name: 'Sections' })
+        .getByRole('button', { name: 'Free tools' });
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      if (!(await button.isVisible())) return; // phones keep the bar to the brand and sign-in
+      // The cursor alone opens it; a click keeps it open.
+      await button.hover();
+      const menu = page.getByRole('menu', { name: 'Free tools' });
+      const items = menu.getByRole('menuitem');
+      // The links only, no descriptions.
+      await expect(items).toHaveText(['ATS résumé checker', 'Cover letter', 'Résumé templates']);
+      await button.click();
+      await expect(menu).toBeVisible();
+      for (const [index, path] of ['/ats-checker', '/cover-letter', '/resume-templates'].entries())
+        await expect(items.nth(index)).toHaveAttribute('href', path);
+      // The page's own colours: dark at night, though menus sit outside the page's wrapper.
+      await expect(menu).toHaveCSS(
+        'background-color',
+        mode === 'night' ? 'rgb(18, 17, 16)' : 'rgb(250, 248, 243)',
+      );
+      await expectNoAccessibilityViolations(page);
+      // It stays while the cursor is on it, and closes once the cursor leaves.
+      await items.first().hover();
+      await expect(menu).toBeVisible();
+      await page.mouse.move(5, 400);
+      await expect(menu).toBeHidden();
+      // By keyboard: Enter opens it, Escape closes it and gives the focus back.
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await expect(button).toBeFocused();
+      await button.hover();
+      await items.filter({ hasText: 'Cover letter' }).click();
+      await expect(page).toHaveURL(/\/cover-letter$/);
+    });
+  }
 });
 
 /** The film's chapter buttons, in order. */
