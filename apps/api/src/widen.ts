@@ -1,7 +1,15 @@
 import { IT_CLEARANCES } from '@jobdeputy/catalog/classify';
 import { ANY_CLEARANCE, askedSkills } from './asked-skills.js';
 import { NO_FIELD as CATALOG_NO_FIELD, CONTRACT, LINKS, TEMPORARY_WORK } from './catalog-search.js';
-import { HURRY_END, isAnyTechJob, isFullJob, placeLast, readWish, SAID } from './typed-wish.js';
+import {
+  eitherPlace,
+  HURRY_END,
+  isAnyTechJob,
+  isFullJob,
+  placeLast,
+  readWish,
+  SAID,
+} from './typed-wish.js';
 
 /**
  * #986: "paid", "paid or unpaid" and a student's visa before an internship: no title says them.
@@ -593,6 +601,7 @@ export function widened(
   // "Fresher" alone, and "startups in Seattle", name no work.
   if (line === '' && (isNew || isContract)) line = 'jobs';
   line = placeLast(line, home) ?? line;
+  line = eitherPlace(line, home) ?? line;
   // A place that alone is read as something else: "permanent DMV".
   if (line !== typed && readWish(line, home).call.query) {
     const { country, query, titles } = readWish(`jobs ${line}`, home).call;

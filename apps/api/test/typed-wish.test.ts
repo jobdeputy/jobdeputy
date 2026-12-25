@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeLast, readWish } from '../src/typed-wish.js';
+import { eitherPlace, placeLast, readWish } from '../src/typed-wish.js';
 
 describe('readWish (#890)', () => {
   it.each([
@@ -926,6 +926,32 @@ describe('a place first (#950)', () => {
     'qa engineer',
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
+});
+
+describe('two places side by side (#1129)', () => {
+  it.each([
+    ['software engineer ny nj', 'software engineer in ny or nj'],
+    ['software engineer New York New Jersey', 'software engineer in New York or New Jersey'],
+    ['data analyst seattle bellevue remote', 'data analyst in seattle or bellevue remote'],
+    ['software engineer raleigh-durham', 'software engineer in raleigh or durham'],
+    ['software engineer near boston cambridge', 'software engineer near boston or cambridge'],
+    ['engineer austin tx dallas tx', 'engineer in austin tx or dallas tx'],
+  ])('reads "%s"', (line, either) => {
+    expect(eitherPlace(line, ['US'])).toBe(either);
+    expect(readWish(either, ['US']).understood?.place).toMatch(/ or /);
+  });
+
+  it.each([
+    'software engineer washington dc',
+    'software engineer kansas city missouri',
+    'software engineer dallas fort worth',
+    'software engineer new york ny',
+    'boston scientific seattle',
+    'software engineer london seattle',
+    'seattle bellevue',
+  ])('finds one place or none in "%s"', (line) => {
+    expect(eitherPlace(line, ['US'])).toBeUndefined();
   });
 });
 

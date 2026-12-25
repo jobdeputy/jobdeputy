@@ -902,6 +902,38 @@ export function placeLast(typed: string, home: readonly string[]): string | unde
   return undefined;
 }
 
+/** What may stand after the places: "Seattle Bellevue remote". */
+const AFTER_PLACES =
+  /(?: (?:remote|hybrid|on-?site|(?:full|part)[- ]time|contract|(?:h-?1b )?visa sponsorship|h-?1b))*$/i;
+/**
+ * #1129: two places side by side, for the second try: "software engineer Seattle Bellevue" as
+ * "Seattle or Bellevue". "Washington DC" is one.
+ */
+export function eitherPlace(typed: string, home: readonly string[]): string | undefined {
+  const [after] = AFTER_PLACES.exec(typed) ?? [''];
+  const line = typed
+    .slice(0, typed.length - after.length)
+    .replace(/ ([a-z]{2}) ([a-z]{2})$/i, (said, one: string, other: string) =>
+      LEAD_CODE.test(one) && LEAD_CODE.test(other) ? ` in ${one} or ${other}` : said,
+    );
+  if (line.length + after.length !== typed.length) return `${line}${after}`;
+  const words = line.replace(/([a-z])-(?=[a-z]+$)/i, '$1 ').split(' ');
+  for (let n = Math.min(PLACE_WORDS, words.length - 2); n > 0; n--) {
+    const right = words.slice(-n).join(' ');
+    const left = words.slice(0, -n).join(' ');
+    const last = endingPlace(`x in ${right}`, home);
+    const first = last?.rest === 'x' ? endingPlace(left, home) : undefined;
+    if (!first?.rest || !first.place.region || !last?.place.region) continue;
+    if (first.place.country !== last.place.country) continue;
+    // "Kansas City Missouri" is one.
+    const [, near = 'in', one = ''] =
+      /^,? ?(?:(in|near|around) )?(.*)$/i.exec(left.slice(first.rest.length)) ?? [];
+    if (endingPlace(`x in ${one} ${right}`, home)?.rest === 'x') return undefined;
+    return `${first.rest} ${near} ${one} or ${right}${after}`;
+  }
+  return undefined;
+}
+
 /**
  * #952: a line that is only a place, or places: "Bangalore", "New York". Not "mobile", which is work,
  * nor "it", which is Italy's code too.
