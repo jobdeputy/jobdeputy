@@ -142,7 +142,8 @@ describe('the IT field pack (#377)', () => {
       ['IT Support - Staff', undefined],
       ['Network Administrator (Staff)', undefined],
       ['Data Center Technician - Staff', undefined],
-      ['Spacecraft Platform Software Engineer- Staff', 'lead'],
+      ['Spacecraft Platform Software Engineer - Staff', 'lead'],
+      ['Staff Front- and Back-End Engineer', 'lead'],
       ['Engineering Manager - Staff', 'manager'],
     ] as const) {
       expect(classify({ title }).level, title).toBe(level);
@@ -160,6 +161,8 @@ describe('the IT field pack (#377)', () => {
       ['Senior Cloud Platform Engineer - Vice President', 'senior'],
       ['Product Manager - Assistant Vice President / Vice President', undefined],
       ['Engineering Manager - Assistant Vice President / Vice President', 'manager'],
+      ['Data Engineer - Associate / Vice President', undefined],
+      ['Managing Consultant, Cyber Security - Vice President', 'senior'],
       ['Vice President, Software Engineering', 'executive'],
       ['Software Engineering, Payments - Vice President', 'executive'],
       ['General Manager, Software - Vice President', 'executive'],

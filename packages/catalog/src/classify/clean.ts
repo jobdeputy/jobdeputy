@@ -583,12 +583,13 @@ const GRADED_ROLES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
-/** Managers who head a business or a place: their "Vice President" is no grade. */
+/** Before "manager": who heads a business or a place, whose "Vice President" is no grade. */
 const BUSINESS_HEADS = new Set(['general', 'country', 'regional', 'area', 'managing']);
 
 /** Whether a title's first part is a job a bank gives a grade to ("Data Engineer - Vice President"). */
 const graded = (lead: Words): boolean =>
-  GRADED_ROLES.has(lead[lead.length - 1] ?? '') && !BUSINESS_HEADS.has(lead[lead.length - 2] ?? '');
+  GRADED_ROLES.has(lead[lead.length - 1] ?? '') &&
+  !(lead[lead.length - 1] === 'manager' && BUSINESS_HEADS.has(lead[lead.length - 2] ?? ''));
 
 /**
  * The level the role's own words name: "Engineering Manager", "Head of Data", "CTO". Read
@@ -607,7 +608,10 @@ function levelOfRole(
     words.includes('vice') && words.every((word) => VP_GRADE.has(word));
   // "Assistant Vice President / Vice President": from the lower grade up, so none is said.
   const range = written.some(
-    (words) => isGrade(words) && (words.includes('assistant') || words.includes('associate')),
+    (words) =>
+      words !== lead &&
+      words.every((word) => VP_GRADE.has(word)) &&
+      (words.includes('assistant') || words.includes('associate')),
   );
   for (const words of assists ? written.slice(0, 1) : written) {
     // "Assistant - Director of Nursing", its role's name put last.

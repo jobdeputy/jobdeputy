@@ -605,7 +605,7 @@ export function createClassifier(
     if (pack && pack.levels.length > 0) {
       // The title's first part, for a level that names the role's last word.
       const firstPart = rawWords(
-        (job.title.slice(0, MAX_TITLE).split(/\s?[-–—|]\s|[,(]/)[0] ?? '').trim(),
+        (job.title.slice(0, MAX_TITLE).split(/\s[-–—|]\s|[,(]/)[0] ?? '').trim(),
         spellings,
       );
       const ladder = pack.levels.some((own) => own.roles?.includes(firstPart.at(-1) ?? ''));
