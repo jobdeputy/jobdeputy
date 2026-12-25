@@ -7,6 +7,7 @@ import { ResumeMatch, RunWatcher } from '../src/components/jobs/tailor-section.t
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { type ApiClient, ApiContext, type ApiMethod } from '../src/lib/api/index.ts';
+import { PENDING_DELAY_MS } from '../src/lib/use-delayed-pending.ts';
 
 /** Links pressed here never navigate (happy-dom would follow them); their addresses are kept. */
 let pressed: string[] = [];
@@ -136,6 +137,33 @@ function answering(method: string, path: string, answer: () => unknown) {
       return api.request<T>(m, p, body);
     },
   });
+}
+
+/** `method path` answers only after `ms`: long enough for a button to show its wait. */
+function slow(method: string, path: string, ms: number) {
+  return (api: ApiClient): ApiClient => ({
+    ...api,
+    async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+      if (m === method && p.startsWith(path)) {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      }
+      return api.request<T>(m, p, body);
+    },
+  });
+}
+
+/**
+ * #1154: presses a button once it takes a press. A button ignores presses while its own work runs,
+ * and after a slow wait it keeps its waiting name for a moment longer (useDelayedPending's
+ * minimum), so its new name is not there to read as soon as the work has saved.
+ */
+async function pressOnceFree(section: ReturnType<typeof within>, name: string) {
+  const button = await waitFor(() => {
+    const found = section.getByRole('button', { name });
+    expect(found.getAttribute('aria-disabled')).toBeNull();
+    return found;
+  });
+  fireEvent.click(button);
 }
 
 describe('tailoring in the job pane (#51 PR C)', () => {
@@ -1304,7 +1332,24 @@ describe('Re-tailor from ⋯, said (#121 slice 3, review round 3)', () => {
         '/me/tailorings?companyKey=greenhouse:acme',
       );
       expect(listed.tailorings[0]?.approvedAt).toBeTruthy();
-      fireEvent.click(section.getByRole('button', { name: 'Remove approval' }));
+      await pressOnceFree(section, 'Remove approval');
+      expect(await section.findByRole('button', { name: 'Approve for auto-apply' })).toBeTruthy();
+      expect(section.queryByText('Approved for auto-apply')).toBeNull();
+    });
+
+    it('takes a slow approval back once the button takes a press (#1154)', async () => {
+      // Slower than the shared delay: the button shows its wait, then keeps it for its minimum.
+      await setUp({
+        autoApplyStreak: 10,
+        wrap: slow('PUT', '/me/tailorings/', PENDING_DELAY_MS + 100),
+      });
+      const section = await openSection(BACKEND);
+      fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+      fireEvent.click(await section.findByRole('button', { name: 'Approve for auto-apply' }));
+      expect(await section.findByRole('button', { name: 'Approving' })).toBeTruthy();
+      // The list is read again while the button still says it is waiting.
+      expect(await section.findByText('Approved for auto-apply')).toBeTruthy();
+      await pressOnceFree(section, 'Remove approval');
       expect(await section.findByRole('button', { name: 'Approve for auto-apply' })).toBeTruthy();
       expect(section.queryByText('Approved for auto-apply')).toBeNull();
     });
