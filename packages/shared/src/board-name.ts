@@ -50,16 +50,20 @@ export const boardAddress = (boardKey: string): string =>
 
 /**
  * The company a board's key names, as people write it, for a job with no `companyName`
- * ("ashby:openai" is OpenAI): its known name, a Workday board's tenant, else its address, tidied
- * when it is plain words ("greenhouse:acme-robotics" is Acme Robotics).
+ * ("ashby:openai" is OpenAI): its known name, a Workday board's tenant, else its address, tidied.
+ * None when the address is not plain words ("oracle:acme.example.com/cx_1").
  */
-export function boardCompanyName(boardKey: string): string {
+export function boardCompany(boardKey: string): string | undefined {
   const known = BOARD_NAMES.get(boardKey.toLowerCase()) ?? workdayCompanyName(boardKey);
   if (known !== undefined) return known;
   const address = boardAddress(boardKey);
-  if (!PLAIN_ADDRESS.test(address)) return address;
+  if (!PLAIN_ADDRESS.test(address)) return undefined;
   return address
     .split(/[-_]/)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 }
+
+/** The same, for where something must be shown: else the board's address as it is. */
+export const boardCompanyName = (boardKey: string): string =>
+  boardCompany(boardKey) ?? boardAddress(boardKey);

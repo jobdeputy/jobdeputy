@@ -41,9 +41,12 @@ describe('followUpsOn (#555)', () => {
 
   it('names a job with no company by its board (#1173)', async () => {
     const { companyName: _, ...unnamed } = applied('due', { companyKey: 'ashby:openai' });
-    const listApplied = vi.fn(async () => ({ items: [unnamed as JobSummaryItem] }));
+    const site = { ...unnamed, companyKey: 'oracle:acme.example.com/cx_1' };
+    const listApplied = vi.fn(async () => ({ items: [unnamed, site] as JobSummaryItem[] }));
     expect(await followUpsOn({ listApplied }, USER, '2026-12-20')).toEqual([
       { jobId: 'due', title: 'Job due', companyName: 'OpenAI' },
+      // Never a site's address.
+      { jobId: 'due', title: 'Job due' },
     ]);
   });
 

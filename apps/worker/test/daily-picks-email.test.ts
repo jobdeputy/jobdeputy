@@ -76,6 +76,15 @@ describe('the daily picks email (#546)', () => {
     expect(message.text).toMatch(/^Hi Pat,/);
   });
 
+  it('leaves the company out where only a site’s address is known (#1173)', async () => {
+    const { d, sent } = deps();
+    const site = pick('j4', 'Data Engineer', undefined, 'oracle:acme.example.com/cx_1');
+    await emailPicks(USER, [site], DAY, d);
+    const [message] = sent as [PicksEmailMessage];
+    expect(message.text).toContain('Data Engineer (Austin, TX)');
+    expect(message.text + message.html).not.toContain('acme.example.com');
+  });
+
   it('every email has a working unsubscribe link and RFC 8058 one-click headers', async () => {
     const { d, sent } = deps();
     await emailPicks(USER, PICKS, DAY, d);

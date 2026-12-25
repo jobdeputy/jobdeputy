@@ -1,6 +1,6 @@
 import type { JobRepository, JobSummaryItem } from '@jobdeputy/db';
 import { followUpDate } from '@jobdeputy/shared';
-import { boardCompanyName } from '@jobdeputy/shared/board-name';
+import { boardCompany } from '@jobdeputy/shared/board-name';
 
 /** An application to follow up on, as the daily email names it. Never the person's contact there. */
 export type FollowUpToday = Pick<JobSummaryItem, 'jobId' | 'title' | 'companyName'>;
@@ -26,7 +26,7 @@ export async function followUpsOn(
     for (const job of items) {
       if (followUpDate(job, 'UTC') !== day) continue;
       const { jobId, title, companyKey } = job;
-      const companyName = job.companyName ?? boardCompanyName(companyKey);
+      const companyName = job.companyName ?? boardCompany(companyKey);
       due.push({ jobId, title, ...(companyName ? { companyName } : {}) });
     }
     if (!next) break;
