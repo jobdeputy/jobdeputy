@@ -351,6 +351,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     if (named) {
       // "UK - IN": India's code. Beside the US it may be Indiana's.
       const code = named.some((one) => one.place?.country === 'US') ? undefined : codeOf(country);
+      if (code && named.some((one) => one.place?.country === code)) return named;
       const also =
         countriesIn(country) ?? (code ? [{ text: country, place: { country: code } }] : undefined);
       return also && [...named, ...also];
@@ -418,7 +419,9 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
       const unlisted = next?.region !== undefined && !WORK_CODES.has(next.region);
       const sure =
         next && (isKnown(after, next) || (!street && (isRegion(name) || listed || unlisted)));
-      return next && sure && (after.includes(',') || next.country !== place.country)
+      const again =
+        next?.city !== undefined && next.city === place.city && next.region === place.region;
+      return next && sure && !again && (after.includes(',') || next.country !== place.country)
         ? [
             { text: before, place },
             { text: after, place: next },
@@ -505,7 +508,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const whole = alone?.city ? full?.city === alone.city : !(isRegion(first) && !full?.city);
     if (full && whole && agrees(full)) return { size: 3, place: full };
     // "Armonk, New York, United States": the state, not its city.
-    if (full && !alone)
+    if (full && !alone && !isRegion(first))
       return { size: 3, place: { country: full.country, region: full.region as string } };
     const pair = read(`${first}, ${second}`);
     // "New York, New Jersey", "CA, TX": two states. "New York, NY", "Washington, DC": a city.
@@ -546,7 +549,9 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const states =
       items.some(
         (item) =>
-          !CODES_OF_COUNTRIES.has(item) && !elsewhere.has(placeKey(item)) && regionByCode(item),
+          !CODES_OF_COUNTRIES.has(item) &&
+          !elsewhere.has(placeKey(item)) &&
+          regionByCode(item)?.country === 'US',
       ) && items.every((item) => !isCountry(item) || read(item)?.country === 'US');
     const out: PlacePart[] = [];
     for (let at = 0; at < items.length; ) {
