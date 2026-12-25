@@ -772,11 +772,17 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
-/** #1153: who leads. In a title, "head" is one only before "of": "Head of Data". */
-const LEADS = /\b(?:managers?|directors?|vps?|vice presidents?|heads? of|chief)\b/i;
-const DOES = /\b(?:engineer|developer|programmer)s?\b/i;
+/** #1153: who leads. A bank's "Engineer - Vice President" is a grade: only at the start. */
+const LEADS =
+  /\b(?:managers?|directors?|heads? of|chief)\b|^(?:(?:senior|sr\.?|executive) )?(?:vp|vice president)\b/i;
 /** #1153: whether an engineer is asked for, and no one who leads them. */
-const asksWhoDoes = (line: string): boolean => DOES.test(line) && !LEADS.test(line);
+const asksWhoDoes = (line: string): boolean =>
+  /\b(?:engineer|developer|programmer|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
+    spelledOut(line),
+  ) && !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
+/** Who does the work, in a title: not "Developer Experience", "SRE Manager" or "Manager, Software Engineers". */
+const DOES =
+  /(?:\b(?:engineer|developer|programmer)|^(?:(?:senior|sr\.?|staff|lead|principal|junior|jr\.?) ){0,2}(?:swe|sde|sdet|sre|mle)[1-3]?)\b(?! (?:experiences?|relations|tools?|tooling|products?|platforms?|productivity|velocity|ecosystem|systems|managers?|directors?)\b)/i;
 /** #1153: "Director, Site Reliability Engineering", not "Chief Systems Engineer". */
 const onlyLeads = (title: string): boolean => LEADS.test(title) && !DOES.test(title);
 

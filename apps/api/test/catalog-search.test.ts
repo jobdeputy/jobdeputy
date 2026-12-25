@@ -795,6 +795,7 @@ describe('the catalog search (#608)', () => {
     const found = async (query: string) => ids(await search({ country: 'US', query }));
     // Before the titles with the words apart, and no job is left out.
     expect(await found('site reliability engineer')).toEqual(['4', '5', '3', '1', '2', '6']);
+    expect(await found('sre')).toEqual(['4', '5', '3', '1', '2', '6']);
     // Asked for by name, or by the field alone: the newest first, as before.
     expect((await found('site reliability engineering manager'))[0]).toBe('2');
     expect((await found('site reliability engineering')).slice(0, 2)).toEqual(['1', '2']);
@@ -804,6 +805,27 @@ describe('the catalog search (#608)', () => {
       queries: ['site reliability engineer', 'program manager'],
     });
     expect(ids(both).slice(0, 2)).toEqual(['1', '2']);
+  });
+
+  it.each([
+    ['Software Engineering Manager, Developer Experience', true],
+    ['Manager, Software Engineers', true],
+    ['Software Developer Manager', true],
+    ['VP, Software Engineering', true],
+    ['Software Engineering - Vice President', false],
+    ['SDE II, Campaign Manager', false],
+    ['Senior Software Engineer, Chief Data Office', false],
+  ])('reads "%s" as one who leads: %s (#1153)', async (title, leads) => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title, postedAt: '2026-12-20T00:00:00.000Z' }),
+          line('2', { title: 'Software Engineer', postedAt: '2026-12-10T00:00:00.000Z' }),
+        ],
+      }),
+    );
+    const found = ids(await search({ country: 'US', query: 'software engineer' }));
+    expect(found).toEqual(leads ? ['2', '1'] : ['1', '2']);
   });
 
   it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
