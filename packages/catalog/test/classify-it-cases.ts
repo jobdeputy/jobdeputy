@@ -1530,9 +1530,47 @@ export const MORE_NAMES_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/** #1190: research that says it is AI's, and research that does not. */
+export const AI_RESEARCH_CASES: readonly TitleCase[] = [
+  ...it(
+    'data',
+    'Principal Research Scientist - Machine Learning',
+    'Research Engineer, ML Infrastructure',
+    'Research Engineer, Reinforcement Learning Systems',
+    'Research Engineer, Pretraining Scaling',
+    'Research Engineer/Research Scientist-Post Training, Consumer Agents',
+    'Research Engineer, Interpretability',
+    'Staff AI Research Engineer',
+    'LLM Researcher',
+    'Researcher, AI Evaluations',
+    'Post-Training Applied Researcher',
+    'Sr. Model Engineer, RL Inference',
+    'Staff Inference Engineer',
+    'AI Agent Engineer - US Remote',
+    'AI Systems Engineer, Codex Agents',
+  ),
+  ...it('software', 'Inference Engineering Manager', 'Staff Engineer, Serverless Inference'),
+  ...not(
+    'The title names no AI work, or another field’s research.',
+    'Research Engineer',
+    'Research Engineer, Discovery',
+    'Researcher, Alignment',
+    'Research Scientist, Life Sciences (Computational Chemistry)',
+    'Research Scientist, AI for Drug Discovery',
+    'Market Researcher, AI',
+    'AI Policy Researcher',
+    'Quantitative Researcher - Machine Learning',
+    'Research Scientist, Sports Training',
+    'Research Engineer, Machine Tools',
+    'Model Engineer',
+    'Director, Inference Engineering',
+  ),
+];
+
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...LEFT_OUT_CASES,
   ...MORE_NAMES_CASES,
+  ...AI_RESEARCH_CASES,
   ...FAMILY_CASES,
   ...LEVEL_CASES,
   ...VARIANT_CASES,

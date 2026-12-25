@@ -160,6 +160,22 @@ const NOT_COMPUTER_STORAGE = [
   ...['carbon', 'co2', 'grid', 'hydro', 'solar', 'grain', 'nuclear', 'waste', 'geological'],
 ];
 
+/** #1190: AI and machine learning by their own words. "AI" is read as "artificial intelligence". */
+const SAYS_AI = [
+  ...['artificial', 'machine', 'llm', 'nlp', 'genai', 'rl', 'reinforcement', 'pretraining'],
+  ...['finetuning', 'interpretability', 'multimodal'],
+];
+
+/** #1190: research of people, markets, rules or a laboratory, whatever it uses. */
+const NOT_AI_RESEARCH = [
+  ...['user', 'ux', 'design', 'market', 'policy', 'economic', 'economics', 'people', 'customer'],
+  ...['life', 'biology', 'biological', 'chemistry', 'clinical', 'medicinal', 'molecule', 'drug'],
+  ...['disease', 'physics', 'material', 'materials', 'quantitative', 'equity', 'investment'],
+  // Of a machine, or of training, that is not a model's.
+  ...['tool', 'tooling', 'sport', 'athlete', 'medical', 'health', 'military', 'education'],
+  ...RUNS_A_TEAM,
+];
+
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
   ...['pharma', 'pharmaceutical', 'medical', 'device', 'chemical', 'building', 'consumer'],
@@ -604,6 +620,21 @@ const IT_RULES: readonly TitleRule[] = [
         (what) => ({ phrase: `artificial intelligence ${what} engineer` }),
       ),
       { phrase: 'applied scientist', anyOf: ['llm', 'artificial', 'nlp', 'recommender'] },
+      // #1190: the tables' "Research Engineer" is any field's; the words after it say whose.
+      ...['research engineer', 'research scientist', 'applied scientist', 'applied researcher'].map(
+        (phrase) => ({ phrase, anyOf: [...SAYS_AI, 'training'], none: NOT_AI_RESEARCH }),
+      ),
+      { phrase: 'researcher', anyOf: SAYS_AI, none: NOT_AI_RESEARCH },
+      {
+        phrase: 'model engineer',
+        anyOf: ['rl', 'llm', 'inference', 'pretraining'],
+        none: RUNS_A_TEAM,
+      },
+      { phrase: 'inference engineer', none: [...RUNS_A_TEAM, 'serverless'] },
+      ...['agent', 'performance', 'system'].map((what) => ({
+        phrase: `artificial intelligence ${what} engineer`,
+        none: RUNS_A_TEAM,
+      })),
       { phrase: 'prompt engineer' },
       // #1188
       ...['platform architect', 'technical architect', 'agent developer'].map((role) => ({
