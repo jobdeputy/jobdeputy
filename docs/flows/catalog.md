@@ -258,7 +258,7 @@ It runs inside the visit worker, in a few milliseconds a job, with no network ca
 | Level | Words in the title, on the scale the code already uses (`intern`, `junior`, `mid`, `senior`, `lead`, `principal`, `manager`, `director`, `executive`). The sector's own grade ("SDE-2", "Band 6") is kept beside it |
 | Job type, workplace | The feed's fields first, then title words |
 | Places | The feed's parts when given; otherwise the text looked up in GeoNames with the country pack's aliases. A field nothing reads is tried again with its country last ("UK - London") and without a market or a note after it (#1196), then as a list with only commas ("San Francisco, New York City, Seattle"), when every item is a place we know (#1198) |
-| Pay | The feed's fields first, then the description. Stored as written, never converted |
+| Pay | The feed's fields first, then the description. Stored as written, never converted. A mistyped amount ("$254,0000"), or one no job pays, is left out (#1200) |
 | Facts of the field | From the description, by the field pack's word lists |
 
 - **The IT pack's families:** software engineering, data and machine learning, cloud and DevOps, security, QA, IT support and administration, product, design, technical program management.

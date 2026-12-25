@@ -79,6 +79,17 @@ const FLOORS: Readonly<Record<string, Readonly<Record<SalaryPeriod | 'unstated',
   GBP: { hour: 5, day: 40, week: 150, month: 500, year: 8_000, unstated: 10_000 },
   INR: { hour: 50, day: 300, week: 1_500, month: 3_000, year: 50_000, unstated: 200_000 },
 };
+/**
+ * #1200: more than any job pays for a period: "a weekly view of each business. Salary: $125,000"
+ * is a year's, and "$130,000,000" a year is mistyped.
+ */
+const CEILINGS: Readonly<Record<string, Readonly<Record<SalaryPeriod, number>>>> = {
+  USD: { hour: 2_000, day: 10_000, week: 40_000, month: 100_000, year: 10_000_000 },
+  GBP: { hour: 2_000, day: 10_000, week: 40_000, month: 100_000, year: 10_000_000 },
+  INR: { hour: 50_000, day: 200_000, week: 1_000_000, month: 5_000_000, year: 500_000_000 },
+};
+/** #1200: commas that group the digits: "120,000", "8,00,000"; not "$254,0000" or "$170,00". */
+const GROUPED = /^(?:\d{1,3}(?:,\d{3}){1,5}|\d{1,2}(?:,\d{2}){1,5},\d{3})(?:\.\d+)?$/;
 /** At most this many amounts are looked at: a real description has a handful. */
 const MAX_CANDIDATES = 500;
 /** "Up to £60,000": the most, not the least. */
@@ -119,6 +130,8 @@ interface Amount {
   millions?: boolean;
   /** Another currency's: "C$", "CAD" beside it. */
   foreign?: boolean;
+  /** Its commas group no number: "$254,0000". */
+  mistyped?: boolean;
 }
 
 const MULTIPLY: Record<string, number> = {
@@ -140,7 +153,9 @@ function amountOf(match: RegExpExecArray, packs: readonly CountryPack[]): Amount
   const number = Number((digits as string).replace(/,/g, ''));
   if (!Number.isFinite(number) || number <= 0) return undefined;
   const unit = written?.toLowerCase();
-  const multiplier = unit !== undefined ? MULTIPLY[unit] : undefined;
+  // #1200: "$180,000k" is $180,000: the thousands are written already.
+  const spare = unit === 'k' && number >= 10_000 && digits?.includes(',');
+  const multiplier = unit !== undefined && !spare ? MULTIPLY[unit] : undefined;
   let currency: string | undefined;
   let shared: string | undefined;
   for (const one of [before, code]) {
@@ -158,6 +173,7 @@ function amountOf(match: RegExpExecArray, packs: readonly CountryPack[]): Amount
     start: match.index,
     end: match.index + whole.length,
     value: number * (multiplier ?? 1),
+    ...(digits?.includes(',') && !GROUPED.test(digits) ? { mistyped: true } : {}),
     ...(multiplier !== undefined ? { unit: multiplier } : {}),
     ...(currency !== undefined ? { currency } : {}),
     ...(shared !== undefined ? { shared } : {}),
@@ -244,10 +260,11 @@ export function readPay(
   }
 
   for (let i = 0; i < found.length; i++) {
-    const low = { ...(found[i] as Amount) };
+    let low = { ...(found[i] as Amount) };
     const next = found[i + 1];
-    const high = next && isRange(body, low, next) ? next : undefined;
+    let high = next && isRange(body, low, next) ? next : undefined;
     if (high) i += 1;
+    if (low.mistyped && (!high || high.mistyped)) continue;
     // "$120–150k", "12–18 LPA": the multiplier after the range is both ends'.
     if (high && low.unit === undefined && high.unit !== undefined) {
       low.value *= high.unit;
@@ -257,6 +274,11 @@ export function readPay(
     if (low.millions || high?.millions || low.foreign || high?.foreign) continue;
     const end = (high ?? low).end;
     const before = body.slice(Math.max(0, low.start - BEFORE), low.start);
+    const start = low.start;
+    // "$170,00 - $235,000": up to $235,000. "$133,000 - $254,0000": from $133,000.
+    const onlyMost = high !== undefined && low.mistyped === true;
+    if (high && onlyMost) low = { ...high };
+    if (high && (onlyMost || high.mistyped)) high = undefined;
     const after = body.slice(end, end + AFTER);
     const ctc =
       low.lpa === true ||
@@ -276,13 +298,14 @@ export function readPay(
     if (notPay > pay && !payAfter) continue;
     if (NOT_PAY_AFTER.test(CLAUSE.exec(after)?.[0] ?? '')) continue;
 
+    const ceilings = (CEILINGS[currency] ?? CEILINGS.USD) as (typeof CEILINGS)[string];
     let period = PERIOD_AFTER.find(([pattern]) => pattern.test(after))?.[1];
     if (period === undefined && (low.lpa || high?.lpa)) period = 'year';
     if (period === undefined) {
       let at = -1;
       for (const [pattern, which] of PERIOD_BEFORE) {
         const where = lastAt(pattern, before);
-        if (where > at) {
+        if (where > at && low.value <= ceilings[which]) {
           at = where;
           period = which;
         }
@@ -292,7 +315,7 @@ export function readPay(
     // "£45,000 per annum", "About the role. $20/hour, full time".
     const opensLine =
       /(?:\n|[.!?]\s{1,3})[\s*•·:-]{0,6}$/.test(before) ||
-      (low.start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
+      (start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
     if (
       pay < 0 &&
       !ctc &&
@@ -309,9 +332,9 @@ export function readPay(
       if (!(low.lakhs && currency === 'INR') && low.value < floors.unstated) continue;
       period = 'year';
     }
-    if (low.value < floors[period]) continue;
+    if (low.value < floors[period] || (high ?? low).value > ceilings[period]) continue;
 
-    const upTo = !high && UP_TO.test(before);
+    const upTo = onlyMost || (!high && UP_TO.test(before));
     return {
       ...(upTo ? { max: low.value } : { min: low.value }),
       ...(high && high.value !== low.value ? { max: high.value } : {}),

@@ -449,6 +449,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #1196: places the packs could not read: towns beside their state's code, and the country first.
   24: 'd090fc6da33f8c02',
   25: 'd090fc6da33f8c02',
+  26: 'd090fc6da33f8c02',
 };
 
 /**

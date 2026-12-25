@@ -448,6 +448,37 @@ describe('pay', () => {
     },
   );
 
+  it('leaves out a mistyped amount, and keeps the right end of its range (#1200)', () => {
+    const usd = (text: string) => readPay(text, COUNTRY_PACKS, ['US']);
+    const year = { currency: 'USD', period: 'year' };
+    for (const [text, pay] of [
+      ['Compensation: $133,000 - $254,0000', { min: 133_000, ...year }],
+      ['Base salary range: $170,00 - $235,000 annually.', { max: 235_000, ...year }],
+      ['Salary range: $120,000 - $185,000', { min: 120_000, max: 185_000, ...year }],
+      ['The monthly rate for this internship is $12,5000 USD', undefined],
+      ['Salary: $170,00 - $235,00', undefined],
+      ['The salary is $130,000,000 - $150,000,000 per year', undefined],
+      ['Salary: $125,000 per hour', undefined],
+      ['The base salary is $180,000k + $120,000 variable', { min: 180_000, ...year }],
+      ['The salary range is $130,000 - 150,000K (OTE)', { min: 130_000, max: 150_000, ...year }],
+      ['Salary: $180k', { min: 180_000, ...year }],
+      // A period named before it counts only when the amount can be pay for it.
+      [
+        'A clear weekly view of each business.\nSalary: $125,000 - $175,000',
+        { min: 125_000, max: 175_000, ...year },
+      ],
+      ['Weekly rate: $2,500', { min: 2_500, currency: 'USD', period: 'week' }],
+    ] as const) {
+      expect(usd(text), text).toEqual(pay);
+    }
+    // India's grouping is no mistake.
+    expect(readPay('Salary: ₹12,00,000 per annum', COUNTRY_PACKS, ['IN'])).toEqual({
+      min: 1_200_000,
+      currency: 'INR',
+      period: 'year',
+    });
+  });
+
   it('is read for a job through readJobPay, with the job’s countries', () => {
     expect(readJobPay('Salary: $100,000', ['US'])).toEqual({
       min: 100_000,
