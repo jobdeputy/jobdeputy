@@ -772,19 +772,30 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
-/** #1153: who leads. A bank's "Engineer - Vice President" is a grade: only at the start. */
+/** #1153: who leads. A bank's "Engineer - Vice President" is a grade: only with more after it. */
 const LEADS =
-  /\b(?:managers?|directors?|heads? of|chief)\b|^(?:(?:senior|sr\.?|executive) )?(?:vp|vice president)\b/i;
+  /\b(?:managers?|directors?|heads? of|chief)\b|\b(?:vp|vice president)\b(?=,? [\p{L}\p{N}])/iu;
+/** A developer, not a team's name: "Developer Experience". */
+const A_DEVELOPER = String.raw`developer(?! (?:experiences?|relations|tools?|tooling|products?|platforms?|productivity|velocity|ecosystem|systems)\b)`;
 /** #1153: whether an engineer is asked for, and no one who leads them. */
+const ASKS_WHO_DOES = new RegExp(
+  `\\b(?:engineer|${A_DEVELOPER}|programmer|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\\b`,
+  'i',
+);
 const asksWhoDoes = (line: string): boolean =>
-  /\b(?:engineer|developer|programmer|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
-    spelledOut(line),
-  ) && !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
-/** Who does the work, in a title: not "Developer Experience", "SRE Manager" or "Manager, Software Engineers". */
-const DOES =
-  /(?:\b(?:engineer|developer|programmer)|^(?:(?:senior|sr\.?|staff|lead|principal|junior|jr\.?) ){0,2}(?:swe|sde|sdet|sre|mle)[1-3]?)\b(?! (?:experiences?|relations|tools?|tooling|products?|platforms?|productivity|velocity|ecosystem|systems|managers?|directors?)\b)/i;
+  ASKS_WHO_DOES.test(spelledOut(line)) &&
+  !/\b(?:managers?|directors?|heads? of|chief|vp|vice president)\b/i.test(line);
+/** Who does the work, in a title: not "Software Developer Manager" or "Manager, Software Engineers". */
+const DOES = new RegExp(
+  `\\b(?:engineer|${A_DEVELOPER}|programmer)\\b(?! (?:managers?|directors?)\\b)|(?<!\\b(?:managers?|directors?|heads? of)\\b.{0,60})\\b(?:engineer|developer|programmer)s\\b`,
+  'i',
+);
+/** "SDE II, Campaign Manager", not "SRE Program Manager". */
+const DOES_IN_SHORT =
+  /^(?:(?:senior|sr\.?|staff|lead|principal|junior|jr\.?) ){0,2}(?:swe|sde|sdet|sre|mle)s?[1-3]?\b(?![^,(]*\b(?:managers?|directors?)\b|, ?(?:managers?|directors?)\b)/i;
 /** #1153: "Director, Site Reliability Engineering", not "Chief Systems Engineer". */
-const onlyLeads = (title: string): boolean => LEADS.test(title) && !DOES.test(title);
+const onlyLeads = (title: string): boolean =>
+  LEADS.test(title) && !DOES.test(title) && !DOES_IN_SHORT.test(title);
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =

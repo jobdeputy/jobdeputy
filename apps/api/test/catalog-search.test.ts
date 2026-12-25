@@ -812,8 +812,13 @@ describe('the catalog search (#608)', () => {
     ['Manager, Software Engineers', true],
     ['Software Developer Manager', true],
     ['VP, Software Engineering', true],
+    ['Group Vice President, Software Engineering', true],
+    ['SWE Program Manager', true],
+    ['SWE, Director', true],
     ['Software Engineering - Vice President', false],
     ['SDE II, Campaign Manager', false],
+    ['Software Engineers, Chief Data Office', false],
+    ['Software Engineer Platform, Chief Data Office', false],
     ['Senior Software Engineer, Chief Data Office', false],
   ])('reads "%s" as one who leads: %s (#1153)', async (title, leads) => {
     const { search } = searcher(
@@ -826,6 +831,19 @@ describe('the catalog search (#608)', () => {
     );
     const found = ids(await search({ country: 'US', query: 'software engineer' }));
     expect(found).toEqual(leads ? ['2', '1'] : ['1', '2']);
+  });
+
+  it('keeps the order of a field that only has "developer" in its name (#1153)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Head of Developer Relations', postedAt: '2026-12-20T00:00:00.000Z' }),
+          line('2', { title: 'Developer Relations Lead', postedAt: '2026-12-10T00:00:00.000Z' }),
+        ],
+      }),
+    );
+    const found = ids(await search({ country: 'US', query: 'developer relations' }));
+    expect(found).toEqual(['1', '2']);
   });
 
   it('puts the other spellings of a role beside it, the newest first (#817)', async () => {
