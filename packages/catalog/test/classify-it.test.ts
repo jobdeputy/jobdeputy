@@ -165,7 +165,13 @@ describe('the IT field pack (#377)', () => {
       'Engineering Manager, Launch & Sandboxes',
       'Engineering Manager, SSCS: Supply Chain',
       'Engineering Manager - Finance & Supply Chain Engineering',
-      'Engineering Manager, Cloud Cost',
+      'Engineering Manager, Cloud Cost Engineering',
+      'Engineering Manager, Bare Metal',
+      'Engineering Manager, Supplier Experience',
+      'Engineering Manager, Event Sourcing',
+      'Engineering Manager, Linux Kernel Sustaining',
+      'Engineering Manager, UI Component Engineering',
+      'Engineering Manager, AI Systems Safety',
       'Engineering Manager, Fleet Engineering',
     ]) {
       expect(classify({ title }), title).toMatchObject({ field: 'it', level: 'manager' });

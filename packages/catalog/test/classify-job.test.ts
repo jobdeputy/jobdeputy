@@ -433,7 +433,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #1180: a build engineer is IT only with a word of software.
   16: '29fb3f35f8274507',
   // #1182: managers of suppliers', sourcing and circuit board engineering are not IT.
-  17: '86c7e92d99928c39',
+  17: '7467c11b4841b98d',
 };
 
 /**
