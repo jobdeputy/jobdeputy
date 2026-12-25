@@ -213,6 +213,11 @@ async function world(postings: Posting[], over: Partial<PicksWorkerDeps> = {}) {
 }
 
 describe('the daily top 3 (#551)', () => {
+  it('never picks from a board of invitations to paid studies (#1157)', async () => {
+    const w = await world([{ slug: 'a' }, { slug: 'prolificacademicltd' }, { slug: 'b' }]);
+    expect(await w.run()).toMatchObject({ outcome: 'saved', picked: 2, fitting: 2 });
+  });
+
   it('saves the best 3, from 3 employers, to the person’s Matches, marked with the day', async () => {
     const w = await world([{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: 'd' }]);
     expect(await w.run()).toEqual({ outcome: 'saved', day: '2026-12-20', picked: 3, fitting: 4 });

@@ -1,4 +1,5 @@
 import {
+  isFromJobsBoard,
   type Manifest,
   manifestKey,
   type PoolJob,
@@ -108,6 +109,7 @@ async function readFile(
   const jobs: PoolJob[] = [];
   let unreadable = 0;
   for (const line of readLines(readShard(text.text), seq, 0).jobs) {
+    if (!isFromJobsBoard(line)) continue;
     // The files' reader checks a line's keys alone: one odd job never costs a person the day.
     try {
       const job = poolJob(line);

@@ -19,6 +19,7 @@ export * from './fixture.js';
 export * from './gem.js';
 export * from './job.js';
 export * from './never-read.js';
+export * from './no-jobs-boards.js';
 // The unregistered adapters it holds stay unexported: only the host check is.
 export { adapterOwning, ownedByOtherAdapter } from './owned-hosts.js';
 export * from './pinpoint.js';
