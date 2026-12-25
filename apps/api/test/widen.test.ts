@@ -1329,3 +1329,34 @@ describe('words about the pay or about applying (#1131)', () => {
     expect(widened(line, ['US'])).toBeUndefined();
   });
 });
+
+describe('words after a job that say nothing of the work (#1132)', () => {
+  it.each([
+    ['software engineer opportunities', 'software engineer'],
+    ['devops opportunities in Texas', 'devops in Texas'],
+    ['data analyst opportunities remote', 'data analyst remote'],
+    ['software engineer nearby', 'software engineer'],
+    ['software engineer in my area', 'software engineer'],
+    ['software engineer latest', 'software engineer'],
+    ['software engineer urgent', 'software engineer'],
+    ['software engineer willing to relocate', 'software engineer'],
+    ['software engineer, open to relocation', 'software engineer'],
+    ['software engineer relocation package', 'software engineer'],
+    ['software engineer with 401k', 'software engineer'],
+    ['software engineer flexible hours', 'software engineer'],
+  ])('reads %j as %j', (typed, left) => {
+    expect(widened(typed, ['US'])).toBe(left);
+  });
+
+  it.each([
+    'opportunities',
+    'nearby',
+    'business opportunities',
+    'opportunity manager',
+    'relocation consultant',
+    'urgent care nurse',
+    'software engineer not willing to relocate',
+  ])('keeps %j', (typed) => {
+    expect(widened(typed, ['US'])).toBeUndefined();
+  });
+});

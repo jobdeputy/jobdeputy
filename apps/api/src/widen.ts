@@ -143,11 +143,20 @@ function withoutPay(line: string, home: readonly string[]): string {
   const words = HAS_AMOUNT.test(line) ? APPLYING : [...APPLYING, ...PAY];
   return words.reduce((left, one) => left.replace(one, ''), line).trim();
 }
+/**
+ * #1132: "opportunities", "nearby", "willing to relocate", where the job has been said. Not "business
+ * opportunities", nor who is "not willing to relocate".
+ */
+const SAID_AFTER = new RegExp(
+  `(?<=\\S)(?<!\\b(?:not|no|never|equal|business|sales|investment|growth|market|new)),? (?:opportunit(?:y|ies)|nearby|in my (?:area|city|town)|latest|urgent|(?:(?:and|with|i am|i['’]m) )?(?:(?:willing|able|ready|open|happy) to (?:relocate|relocation|move)|will relocate|relocation (?:package|offered|provided))|(?:with )?(?:401 ?\\(?k\\)?|flexible (?:hours|schedule)))${NO_WORK_AFTER}`,
+  'gi',
+);
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
   /(?:,? ?\b(?:with|and|requir(?:es|ing))(?: an?)?)?(?:,? ?\b(?:(?<!\b(?:user|customer|client|guest|patient|employee|member|digital|developer|product|candidate) )experience|minimum(?: of)?|min|at least|over|more than)){0,2} ?\b\d{1,2}(?:\.\d)?\+?(?: ?(?:-|–|to) ?\d{1,2}(?:\.\d)?\+?)? ?(?:years?|yrs?|yoe)\b['’]?(?: of)?(?: (?:(?:work|professional|relevant|industry) )?(?:experience|exp)\b)?(?: (?:required|needed|minimum|min)\b)?/gi,
   /,? ?\b(?:with )?(?:no|without an?|without) (?:college |cs |university )?degree\b(?: (?:required|needed)\b)?/gi,
+  SAID_AFTER,
   KINDS_OF_EMPLOYER,
   // #937: "anywhere in the US" keeps its country. Nationwide is an employer too.
   /,? ?\b(?:anywhere|(?<!\b(?:at|for|with|by) )nation-?wide(?! (?:insurance|mutual|building|financial|bank)\b)|country-?wide)\b/gi,
