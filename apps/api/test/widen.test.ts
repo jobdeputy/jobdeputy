@@ -1511,3 +1511,35 @@ describe('a visa, a notice period and a line of support (#1147)', () => {
     expect(widened(line, ['GB'])).toBeUndefined();
   });
 });
+
+describe('other names for what the search knows (#1149)', () => {
+  it.each([
+    ['ba jobs', 'business analyst jobs'],
+    ['ba remote', 'business analyst remote'],
+    ['senior ba in Austin', 'senior business analyst in Austin'],
+    ['azure ad engineer', 'entra id engineer'],
+    ['software engineer security cleared', 'software engineer security clearance'],
+    ['software engineer rtp', 'software engineer research triangle park'],
+    ['data analyst in RTP, NC', 'data analyst in research triangle park, NC'],
+    ['aws devops in Austin', 'aws devops engineer in Austin'],
+    ['devops azure', 'devops engineer azure'],
+    ['aws devops bangalore', 'aws devops engineer bangalore'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
+  });
+
+  it.each(['rtp engineer', 'ba degree', 'azure devops developer', 'devops aws engineer'])(
+    'keeps "%s"',
+    (line) => {
+      expect(widened(line, ['US'])).toBeUndefined();
+    },
+  );
+
+  it('keeps "RTP" as typed outside the US', () => {
+    expect(widened('software engineer rtp', ['GB'])).toBeUndefined();
+  });
+
+  it('never reads "BA" as a job in India', () => {
+    expect(widened('ba jobs', ['IN']) ?? '').not.toContain('business analyst');
+  });
+});

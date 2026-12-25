@@ -489,6 +489,21 @@ const VISA_ASKED = new RegExp(`${WHO_ASKS_FOR_IT}(?: with(?: an?)?)? visa${NOTHI
 /** #1147: "2nd line", "2nd/3rd line", alone or before a place: the UK's help desk. */
 const LINE_ALONE =
   /^((?:1st|2nd|3rd|first|second|third)(?: ?\/ ?(?:2nd|3rd|second|third))? line)(?=$| in )/i;
+const NO_ROLE_NEXT =
+  '(?! (?:[a-z]+ )?(?:engineer|developer|architect|admin|administrator|consultant|specialist|manager|lead|analyst|intern|trainer|sre)s?\\b)';
+/** #1149: other names for what the search knows. Azure AD is Entra ID's old one. */
+const KNOWN_AS: [RegExp, string][] = [
+  [/\bazure (?:ad|active directory)\b/gi, 'entra id'],
+  [/\b(?:security|sec)[ -]cleared\b/gi, 'security clearance'],
+  [new RegExp(`\\b(aws|azure|gcp) devops${NO_ROLE_NEXT}`, 'gi'), '$1 devops engineer'],
+  [new RegExp(`\\bdevops (aws|azure|gcp)${NO_ROLE_NEXT}`, 'gi'), 'devops engineer $1'],
+];
+/** #1149: "BA jobs". In India it is a degree. */
+const BA_FIRST =
+  /^((?:it|senior|junior|lead|technical) )?ba(?=$| (?:jobs?|roles?|in|near|remote|hybrid|on-?site)\b)/i;
+/** #1149: Research Triangle Park, alone or after a job. A network protocol too: "RTP engineer". */
+const RTP =
+  /(?<=^|\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? (?:in |near )?)rtp(?=$|,? nc$)/i;
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
@@ -566,6 +581,9 @@ export function widened(
     )
     .replace(LINE_ALONE, '$1 support')
     .trim();
+  for (const [words, name] of KNOWN_AS) line = line.replace(words, name);
+  if (home[0] !== 'IN') line = line.replace(BA_FIRST, '$1business analyst');
+  if (home[0] === 'US') line = line.replace(RTP, 'research triangle park');
   /** Takes the words out, and says whether there were any. */
   const take = (words: RegExp): boolean => {
     const left = line.replace(words, ' ');
