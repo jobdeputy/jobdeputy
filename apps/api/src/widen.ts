@@ -475,7 +475,7 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   // Not "JEE" alone, an exam in India, nor "Java 8 LPA".
   [
     'Java',
-    /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b(?!\+| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k)\b))?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:8|11|17|21)\b\+?)*(?!\+|\.\d|\d| ?[/,&] ?\d| (?:or|and) \d| ?(?:-|–|to) ?(?:\d|hours?)| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?!\w)/gi,
+    /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b\+?(?!\+| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k)\b))?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:[5-9]|1\d|2[0-5])\b\+?)*(?!\+|\.\d|\d| ?[/,&] ?\d| (?:or|and) \d| ?(?:-|–|to) ?(?:\d|hours?)| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?!\w)/gi,
   ],
   // Beside Java, once that is read: not a "spring 2027" internship, nor the "data" of a data engineer.
   [
@@ -487,20 +487,21 @@ const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
 
 /** #1138: "html css javascript developer". No title says HTML. */
 const WEB_PAGES =
-  /(?<![.\w])(?:(?:css ?3?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)(?: ?[,/&+-] ?(?:and |& )?| and | ))*html(?: ?5)?\b(?:(?: ?[,/&+-] ?(?:and |& )?| and | )(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.))*/gi;
-/** Who does the work, and what kind: a "PHP developer", not a "senior" or "remote" one alone. */
-const SAYS_KIND =
-  /(?<!^|\b(?:senior|junior|sr\.?|jr\.?|lead|principal|staff|level|remote|hybrid|freelance|contract|an?|for|and|or|in)) (?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
-/** Left out beside a job, "web developer html css"; alone, front end work. Emails are other work. */
+  /(?:(?: ?[-–:,]| with| using| and| in| knowledge of)+ | |^)(?:(?:css ?3?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)(?: ?[,/&+-] ?(?:and |& )?| and | ))*html(?: ?5)?\b(?:(?: ?[,/&+-] ?(?:and |& )?| and | )(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.))*(?: (?:experience|skills)\b)?/gi;
+const DOES_THE_WORK =
+  /\b(?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
+/** Front end work, unless a job is said before it: "web developer html css". Emails are other work. */
 function withoutHtml(line: string): string {
   if (/\be-?mails?\b/i.test(line)) return line;
-  const rest = line.replace(WEB_PAGES, ' ').replace(/ {2,}/g, ' ').trim();
-  if (rest === line || !SAYS_KIND.test(rest)) return line.replace(WEB_PAGES, 'front end');
-  return rest
-    .replace(
-      /,? (?:(?:with|using|and|in|knowledge of)(?: experience| skills)?|experience|skills)$/i,
-      '',
-    )
+  return line
+    .replace(WEB_PAGES, (said: string, at: number) => {
+      const before = line.slice(0, at);
+      const isItsKind = /^ (?:engineer|developer|programmer|designer|coder|intern)/i.test(
+        line.slice(at + said.length),
+      );
+      if (isItsKind) return /\b(?:front[ -]?end|web|ui)$/i.test(before) ? '' : ' front end';
+      return DOES_THE_WORK.test(before) && !/ or$/i.test(before) ? '' : ' front end';
+    })
     .trim();
 }
 /**
