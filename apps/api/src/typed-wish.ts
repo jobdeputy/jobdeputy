@@ -905,7 +905,7 @@ export function placeLast(typed: string, home: readonly string[]): string | unde
 const CITY_AND_STATE = /^(?:new york(?: city)?|nyc|washington,? d\.?c\.?)$/i;
 /** What may stand after the places: "Seattle Bellevue remote". */
 const AFTER_PLACES =
-  /(?: (?:remote|hybrid|on-?site|(?:full|part)[- ]time|contract|(?:h-?1b )?visa sponsorship|h-?1b))*$/i;
+  /(?: (?:remote|hybrid|on-?site|(?:full|part)[- ]time|contract|h-?1b|visa sponsorship)){0,6}$/i;
 /**
  * #1129: two places side by side, for the second try: "software engineer Seattle Bellevue" as
  * "Seattle or Bellevue". "Washington DC" is one.
