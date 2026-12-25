@@ -3,16 +3,17 @@ import { DEFAULT_DESIGN, DESIGN_IDS, type DesignId } from '@jobdeputy/shared/doc
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PandaPose } from '@/components/deputy/panda.tsx';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
+import { CopyButton } from '@/components/public/copy-button.tsx';
+import { StoryParagraphs, StrongerLines } from '@/components/public/cover-letter-sections.tsx';
+import { COVER_LETTER_FAQ, coverLetterCopy } from '@/components/public/cover-letter-text.ts';
 import { LetterSheet } from '@/components/public/document-sheets.tsx';
+import { LetterCheckCard } from '@/components/public/letter-check-card.tsx';
 import { COVER_LETTER_PATH } from '@/components/public/public-paths.ts';
 import {
   AgentLog,
   Choice,
   DeputyMore,
   DeputyThinks,
-  FeatureCards,
-  FileGlyph,
-  HowSteps,
   LimitCard,
   LOG_STEP_MS,
   PrivacyNote,
@@ -23,7 +24,9 @@ import {
   ToolFaq,
   ToolHero,
 } from '@/components/public/tool-page.tsx';
+import { useFaqData } from '@/components/public/use-faq-data.ts';
 import { Button } from '@/components/ui/button.tsx';
+import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import { MAX_ATS_TEXT } from '@/lib/ats-check.ts';
 import { type AtsFileProblem, readResumeFile } from '@/lib/ats-file.ts';
@@ -33,17 +36,24 @@ import {
   type Draft,
   draftLetter,
   FREE_COVER_LETTERS,
-  gapsIn,
   TONES,
   type Tone,
   usedCoverLetters,
 } from '@/lib/cover-letter-draft.ts';
 import { fileName } from '@/lib/file-name.ts';
+import { letterFindings } from '@/lib/letter-check.ts';
+import {
+  type LetterBody,
+  type NameKind,
+  paragraphsOf,
+  renamed,
+  typed,
+} from '@/lib/letter-names.ts';
 import { keepHandOver, takeHandOver } from '@/lib/tool-hand-over.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
-const text = copy.coverLetterPage;
+const text = coverLetterCopy;
 /** A letter waiting for a sign-up, or carried over from the ATS checker: this tab only. */
 
 type Moment = keyof typeof text.deputy;
@@ -64,63 +74,6 @@ export function keepCoverLetterPending(pending: Pending) {
 }
 function takePending(): Pending | null {
   return takeHandOver<Pending>('coverLetter');
-}
-
-/** Step 1's scene: the résumé, read on the device. */
-function FileScene() {
-  return (
-    <div className="grid w-[80%] max-w-[260px] justify-items-center gap-3">
-      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-white px-3 py-2.5 shadow-sm motion-safe:animate-ats-bob">
-        <FileGlyph />
-        <span className="grid text-xs font-semibold">
-          {text.howScenes.file}
-          <span className="font-normal text-muted-foreground">54 KB</span>
-        </span>
-      </div>
-      <div className="grid w-full place-items-center rounded-xl border-2 border-dashed border-green/50 bg-white/60 py-3 text-xs font-semibold text-green-ink">
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true">🛡</span>
-          {text.howScenes.read}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/** Step 2's scene: a job post, the skills the résumé shows picked out. */
-function PostScene() {
-  return (
-    <div className="grid w-[82%] max-w-[270px] gap-2 rounded-xl border border-line-soft bg-white p-3.5 shadow-sm">
-      <span className="text-xs font-bold">{text.howScenes.job}</span>
-      <span className="h-1.5 w-full rounded-full bg-ink/10" />
-      <span className="h-1.5 w-4/5 rounded-full bg-ink/10" />
-      <span className="mt-1 flex flex-wrap gap-1.5">
-        {['TypeScript', 'AWS', 'PostgreSQL'].map((k) => (
-          <span
-            key={k}
-            className="rounded-full bg-green-wash px-2 py-0.5 text-[0.6875rem] font-semibold text-green-ink"
-          >
-            ✓ {k}
-          </span>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-/** Step 3's scene: the letter, one gap still to fill. */
-function LetterScene() {
-  return (
-    <div className="grid w-[78%] max-w-[250px] gap-1.5 rounded-xl border border-line-soft bg-white p-3.5 shadow-sm">
-      <span className="text-[0.6875rem] font-semibold">{text.howScenes.letter}</span>
-      <span className="h-1.5 w-full rounded-full bg-ink/10" />
-      <span className="h-1.5 w-5/6 rounded-full bg-ink/10" />
-      <span className="justify-self-start rounded-sm bg-sun-soft px-1 text-[0.6875rem] font-semibold">
-        {text.howScenes.gap}
-      </span>
-      <span className="h-1.5 w-2/3 rounded-full bg-ink/10" />
-    </div>
-  );
 }
 
 /** The deputy's log for this letter: what he really found in this résumé and post. */
@@ -199,10 +152,14 @@ export function CoverLetterPage({
   const [tone, setTone] = useState<Tone>('formal');
   const [design, setDesign] = useState<DesignId>(DEFAULT_DESIGN);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [paragraphs, setParagraphs] = useState<string[]>([]);
+  /** What the letter was written from, whatever the form holds since. */
+  const [source, setSource] = useState({ resume: '', post: '' });
+  const [body, setBody] = useState<LetterBody>({ text: '', names: [] });
   const [company, setCompany] = useState('');
   const [role, setRole] = useState('');
-  const [copied, setCopied] = useState(false);
+  /** #943: what waits for the person's answer, because it would write over their own changes. */
+  const [asking, setAsking] = useState<{ why: 'tone' | 'again'; go: () => void } | null>(null);
+  useFaqData(COVER_LETTER_FAQ);
   const fileInput = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const form = useId();
@@ -213,19 +170,35 @@ export function CoverLetterPage({
   const still = useReducedMotion();
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const show = (next: Draft, edits: { company: string; role: string }) => {
+  /** The letter as the deputy writes it; `names` are what the boxes hold, once there is one. */
+  const written = (
+    resumeText: string,
+    post: string,
+    inTone: Tone,
+    names?: { company: string; role: string },
+  ) => draftLetter(resumeText, post, inTone, text.tones[inTone], text.gaps, names);
+  const bodyOf = (next: Draft): LetterBody => ({
+    text: next.paragraphs.join('\n\n'),
+    names: next.names,
+  });
+  const show = (next: Draft) => {
     setDraft(next);
-    setParagraphs(next.paragraphs);
-    setCompany(edits.company || next.facts.company || '');
-    setRole(edits.role || next.facts.role || '');
+    setBody(bodyOf(next));
+    setCompany(next.facts.company ?? '');
+    setRole(next.facts.role ?? '');
   };
-  const write = (resumeText: string, post: string, nextTone: Tone, edits = { company, role }) =>
-    show(draftLetter(resumeText, post, nextTone, text.tones[nextTone], text.gaps, edits), edits);
+  /** #943: runs `go`, asking first when it would write over what the person typed. */
+  const keepingEdits = (why: 'tone' | 'again', go: () => void) => {
+    const untouched = () =>
+      bodyOf(written(source.resume, source.post, tone, { company, role })).text === body.text;
+    if (!draft || untouched()) go();
+    else setAsking({ why, go });
+  };
   /** A new letter: the deputy works through his log first, then the letter shows. */
-  const compose = (resumeText: string, post: string) => {
-    const edits = { company: '', role: '' };
-    const next = draftLetter(resumeText, post, tone, text.tones[tone], text.gaps, edits);
-    const lines = logOf(next, text.tones[tone].name);
+  const compose = (resumeText: string, post: string, inTone = tone) => {
+    const next = written(resumeText, post, inTone);
+    setSource({ resume: resumeText, post });
+    const lines = logOf(next, text.tones[inTone].name);
     setDraft(null);
     setLog(lines);
     setWorking(true);
@@ -233,7 +206,7 @@ export function CoverLetterPage({
     timer.current = window.setTimeout(
       () => {
         setWorking(false);
-        show(next, edits);
+        show(next);
       },
       still ? 0 : LOG_STEP_MS * (lines.length + 0.6),
     );
@@ -257,11 +230,16 @@ export function CoverLetterPage({
     heading?.focus({ preventScroll: true });
   }, [draft, limit]);
 
-  const choose = async (file: File | undefined) => {
+  const choose = (file: File | undefined) => {
+    if (!file) return;
+    // Emptied, so the same file can be chosen again after Keep my changes.
+    if (fileInput.current) fileInput.current.value = '';
+    keepingEdits('again', () => void readFile(file));
+  };
+  const readFile = async (file: File) => {
     setResume(null);
     setDraft(null);
     setLimit(false);
-    if (!file) return;
     setReading(true);
     setError(null);
     const read = await readResumeFile(file);
@@ -289,14 +267,12 @@ export function CoverLetterPage({
       return;
     }
     setError(null);
-    if (!signedIn) {
-      if (used >= FREE_COVER_LETTERS) {
-        setDraft(null);
-        setLimit(true);
-        return;
-      }
-      setUsed(countCoverLetter());
-    }
+    // #943: a letter already written stays under the limit's card.
+    if (!signedIn && used >= FREE_COVER_LETTERS) setLimit(true);
+    else keepingEdits('again', start);
+  };
+  const start = () => {
+    if (!signedIn) setUsed(countCoverLetter());
     setLimit(false);
     compose(resume?.text ?? '', job);
   };
@@ -322,9 +298,9 @@ export function CoverLetterPage({
       },
       company: company || text.gaps.company,
       jobTitle: role || text.gaps.role,
-      paragraphs: paragraphs.length > 0 ? paragraphs : [''],
+      paragraphs: paragraphsOf(body.text),
     } as CoverLetter;
-  }, [draft, paragraphs, company, role]);
+  }, [draft, body, company, role]);
   const word = async () => {
     if (!letter) return;
     const { downloadDocx, letterDocx } = await import('@/lib/document-docx.ts');
@@ -333,7 +309,28 @@ export function CoverLetterPage({
       fileName(letter.contact.name, 'cover-letter'),
     );
   };
-  const gaps = gapsIn([...paragraphs, letter?.contact.name ?? '']);
+  const names = { company, role, readCompany: draft?.facts.readCompany ?? null };
+  const findings = useMemo(
+    () =>
+      draft
+        ? letterFindings({
+            text: body.text,
+            tone,
+            company,
+            role,
+            readCompany: draft.facts.readCompany,
+            skills: draft.facts.skills,
+            shown: draft.facts.matched,
+            otherBlanks: draft.facts.name ? 0 : 1,
+          })
+        : [],
+    [draft, body.text, tone, company, role],
+  );
+  /** #943: a new name goes in where the letter says it; every other word stays as it is. */
+  const rename = (kind: NameKind, name: string) => {
+    (kind === 'company' ? setCompany : setRole)(name);
+    setBody((now) => renamed(now, kind, name.trim() || text.gaps[kind]));
+  };
   const left = Math.max(0, FREE_COVER_LETTERS - used);
   const moment: Moment = limit
     ? 'limit'
@@ -350,8 +347,15 @@ export function CoverLetterPage({
               : 'idle';
 
   const retone = (next: Tone) => {
-    setTone(next);
-    if (draft) write(resume?.text ?? '', job, next);
+    if (!draft) {
+      setTone(next);
+      if (working) compose(source.resume, source.post, next);
+      return;
+    }
+    keepingEdits('tone', () => {
+      setTone(next);
+      show(written(source.resume, source.post, next, { company, role }));
+    });
   };
   const again = () => {
     remove();
@@ -362,17 +366,6 @@ export function CoverLetterPage({
       fileInput.current?.closest('form')?.scrollIntoView?.({ block: 'center' }),
     );
   };
-  const copyText = async () => {
-    if (!letter) return;
-    try {
-      await navigator.clipboard.writeText(letterText(letter));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // No clipboard (an insecure page, or refused): the text is still on the page to select.
-    }
-  };
-
   return (
     <>
       <ToolHero
@@ -397,8 +390,8 @@ export function CoverLetterPage({
             reading={reading}
             error={error && !resume ? error : null}
             inputRef={fileInput}
-            onChoose={(file) => void choose(file)}
-            onRemove={remove}
+            onChoose={choose}
+            onRemove={() => keepingEdits('again', remove)}
           />
           <div className="grid gap-1.5">
             <StepTitle n={2} done={job.trim().length > 0} htmlFor={`${form}-job`}>
@@ -477,19 +470,22 @@ export function CoverLetterPage({
           setWorking(false);
           remove();
           setJob('');
-          setParagraphs([]);
+          setBody({ text: '', names: [] });
+          setSource({ resume: '', post: '' });
           setCompany('');
           setRole('');
         }}
       />
 
       <div ref={result} aria-live="polite">
-        {limit ? (
-          <LimitCard id="cover-letter-limit" text={text} onSignUp={signUp} />
-        ) : draft && letter ? (
+        {limit && <LimitCard id="cover-letter-limit" text={text} onSignUp={signUp} />}
+        {draft && letter ? (
           <section
             aria-labelledby={`${form}-result`}
-            className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
+            className={cn(
+              'grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]',
+              limit && 'mt-10',
+            )}
           >
             <div className="grid content-start gap-5">
               <h2
@@ -505,8 +501,7 @@ export function CoverLetterPage({
                   {text.companyLabel}
                   <input
                     value={company}
-                    onChange={(event) => setCompany(event.target.value)}
-                    onBlur={() => write(resume?.text ?? '', job, tone)}
+                    onChange={(event) => rename('company', event.target.value)}
                     className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
@@ -514,8 +509,7 @@ export function CoverLetterPage({
                   {text.roleLabel}
                   <input
                     value={role}
-                    onChange={(event) => setRole(event.target.value)}
-                    onBlur={() => write(resume?.text ?? '', job, tone)}
+                    onChange={(event) => rename('role', event.target.value)}
                     className="rounded-[14px] border border-line bg-surface px-[15px] py-2.5 font-normal outline-none focus:border-green focus:bg-white"
                   />
                 </label>
@@ -532,22 +526,17 @@ export function CoverLetterPage({
               <label className="grid gap-1 text-sm font-semibold">
                 {text.editLabel}
                 <textarea
-                  value={paragraphs.join('\n\n')}
+                  value={body.text}
                   rows={10}
-                  onChange={(event) => setParagraphs(event.target.value.split(/\n[ \t]*\n/))}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setBody((now) => typed(now, next));
+                  }}
                   className="rounded-[14px] border border-line bg-surface px-[15px] py-3 text-[0.9375rem] leading-relaxed font-normal outline-none focus:border-green focus:bg-white"
                 />
                 <span className="text-xs font-normal text-muted-foreground">{text.editHint}</span>
               </label>
-              <p
-                role="status"
-                className={cn(
-                  'm-0 rounded-xl px-3 py-2 text-sm font-semibold',
-                  gaps.length > 0 ? 'bg-sun-soft text-ink' : 'bg-green-wash text-ink',
-                )}
-              >
-                {gaps.length > 0 ? plural(text.gapsLeft, gaps.length) : text.gapsNone}
-              </p>
+              <LetterCheckCard id={`${form}-check`} findings={findings} names={names} />
               <div className="flex flex-wrap items-center gap-3">
                 <Button size="lg" onClick={() => window.print()}>
                   {text.print}
@@ -555,10 +544,8 @@ export function CoverLetterPage({
                 <Button size="lg" variant="outline" onClick={() => void word()}>
                   {text.word}
                 </Button>
-                <Button size="lg" variant="outline" onClick={() => void copyText()}>
-                  {copied ? text.copied : text.copyText}
-                </Button>
-                <Button size="lg" variant="outline" onClick={again}>
+                <CopyButton size="lg" read={() => letterText(letter)} />
+                <Button size="lg" variant="outline" onClick={() => keepingEdits('again', again)}>
                   {text.startAgain}
                 </Button>
               </div>
@@ -573,7 +560,7 @@ export function CoverLetterPage({
               />
             </div>
           </section>
-        ) : (
+        ) : limit ? null : (
           <TemplateGallery
             id="cover-letter-gallery"
             kind="letter"
@@ -601,15 +588,8 @@ export function CoverLetterPage({
         {draft && <RelatedTools here="letter" />}
       </div>
       <DeputyThinks id="cover-letter-think" text={text} />
-      <FeatureCards
-        id="cover-letter-features"
-        eyebrow={text.featuresEyebrow}
-        title={text.featuresTitle}
-        line={text.featuresLine}
-        items={text.features}
-        glyphs={text.featureGlyphs}
-      />
-      <HowSteps id="cover-letter-how" text={text} scenes={[FileScene, PostScene, LetterScene]} />
+      <StrongerLines />
+      <StoryParagraphs />
       <DeputyMore
         id="cover-letter-more"
         text={text}
@@ -617,7 +597,23 @@ export function CoverLetterPage({
         onSignUp={signUp}
         scenes={[WrittenScene, 1, 2]}
       />
-      <ToolFaq id="cover-letter-faq" title={text.faqTitle} faq={text.faq} />
+      <ToolFaq id="cover-letter-faq" title={text.faqTitle} faq={COVER_LETTER_FAQ} />
+      <ConfirmSheet
+        open={asking !== null}
+        onOpenChange={(open) => !open && setAsking(null)}
+        eyebrow={text.replace.eyebrow}
+        title={text.replace.title}
+        description={text.replace[asking?.why ?? 'tone']}
+        confirm={text.replace.confirm}
+        pendingLabel={text.replace.confirm}
+        keep={text.replace.keep}
+        pending={false}
+        error={null}
+        onConfirm={() => {
+          asking?.go();
+          setAsking(null);
+        }}
+      />
     </>
   );
 }

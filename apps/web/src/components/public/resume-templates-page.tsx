@@ -39,10 +39,11 @@ import {
   templateText,
 } from '@/lib/resume-template.ts';
 import { TEMPLATE_SCORES } from '@/lib/template-scores.ts';
+import { withTemplates } from '@/lib/template-words.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
-const text = copy.resumeTemplatesPage;
+const text = withTemplates(copy.resumeTemplatesPage);
 /** A template's own made-up person, in its role (the gallery card and Use show it). */
 const roleText = (id: DesignId) => text.roleSamples[id].join('\n');
 const ROLE_BLOCKS = Object.fromEntries(

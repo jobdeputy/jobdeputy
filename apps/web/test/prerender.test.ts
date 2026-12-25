@@ -137,6 +137,27 @@ describe('the public pages’ own HTML (#603)', () => {
     expect(file('help.html')).not.toContain('ld+json');
   });
 
+  it('carries the cover letter page’s words and questions, every slot filled (#943)', () => {
+    const page = parse(file('cover-letter.html'));
+    const data = JSON.parse(
+      page.querySelector('script[type="application/ld+json"]')?.textContent ?? '',
+    );
+    expect(data['@type']).toBe('FAQPage');
+    const asked = data.mainEntity.map((one: { name: string }) => one.name);
+    expect(asked).toEqual(copy.coverLetterPage.faq.map(([question]) => question));
+    expect(asked.slice(0, 2)).toEqual(['Do I need a cover letter?', 'How long should it be?']);
+    // What a search engine is told is what the page says.
+    const words = page.body.textContent ?? '';
+    for (const { name, acceptedAnswer } of data.mainEntity) {
+      expect(words).toContain(name);
+      expect(words).toContain(acceptedAnswer.text);
+    }
+    for (const title of [copy.coverLetterPage.linesTitle, copy.coverLetterPage.storiesTitle])
+      expect(words).toContain(title);
+    for (const name of ['cover-letter.html', 'resume-templates.html', 'ats-checker.html'])
+      expect(file(name)).not.toMatch(/\{\w+\}(?!")/);
+  });
+
   it('carries the Claude guide’s words, its connect steps and its questions (#788)', () => {
     const html = file('job-search-with-claude.html');
     expect(html).toContain(`<title>${copy.guides.claude.tabTitle} · JobDeputy</title>`);
