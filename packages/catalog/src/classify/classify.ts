@@ -42,7 +42,8 @@ const higherOfTwo = (title: string): string =>
 
 /**
  * "Software Engineer - Staff" and "Software Engineer (Senior Staff)" as "Staff Software Engineer"
- * and "Senior Staff Software Engineer", which the pack's levels read (#1178).
+ * and "Senior Staff Software Engineer", which the pack's levels read (#1178). Only
+ * for a role of its ladder: "Network Administrator (Staff)" is a college's staff.
  */
 const staffFirst = (title: string): string =>
   title.replace(
@@ -602,16 +603,15 @@ export function createClassifier(
     // The sector's own level words, once the job's field is known.
     let { level, grade } = cleaned;
     if (pack && pack.levels.length > 0) {
-      // As much of the title as cleaning read.
-      const written = rawWords(
-        staffFirst(higherOfTwo(job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE))),
-        spellings,
-      );
       // The title's first part, for a level that names the role's last word.
       const firstPart = rawWords(
-        (job.title.slice(0, MAX_TITLE).split(/\s[-–—|]\s|[,(]/)[0] ?? '').trim(),
+        (job.title.slice(0, MAX_TITLE).split(/\s?[-–—|]\s|[,(]/)[0] ?? '').trim(),
         spellings,
       );
+      const ladder = pack.levels.some((own) => own.roles?.includes(firstPart.at(-1) ?? ''));
+      const whole = higherOfTwo(job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE));
+      // As much of the title as cleaning read.
+      const written = rawWords(ladder ? staffFirst(whole) : whole, spellings);
       for (const own of pack.levels) {
         const found = own.first
           ? written.length > own.phrase.length &&

@@ -140,6 +140,9 @@ describe('the IT field pack (#377)', () => {
       ['Software Engineer - Staff Portal', undefined],
       ['Member of Technical Staff', undefined],
       ['IT Support - Staff', undefined],
+      ['Network Administrator (Staff)', undefined],
+      ['Data Center Technician - Staff', undefined],
+      ['Spacecraft Platform Software Engineer- Staff', 'lead'],
       ['Engineering Manager - Staff', 'manager'],
     ] as const) {
       expect(classify({ title }).level, title).toBe(level);
@@ -148,13 +151,18 @@ describe('the IT field pack (#377)', () => {
 
   it('reads a bank’s vice president after a role as a grade, not an executive (#1178)', () => {
     for (const [title, level] of [
-      ['Data Engineer - Vice President', undefined],
-      ['Application Security Architect- Vice President', undefined],
+      ['Data Engineer - Vice President', 'senior'],
+      ['Application Security Architect- Vice President', 'senior'],
+      ['Data Engineer - SVP', 'senior'],
+      ['Data Engineer - Executive Vice President', 'senior'],
+      ['Lead Data Engineer - Vice President', 'lead'],
       ['Data Engineer - Assistant Vice President', undefined],
       ['Senior Cloud Platform Engineer - Vice President', 'senior'],
       ['Product Manager - Assistant Vice President / Vice President', undefined],
       ['Engineering Manager - Assistant Vice President / Vice President', 'manager'],
       ['Vice President, Software Engineering', 'executive'],
+      ['Software Engineering, Payments - Vice President', 'executive'],
+      ['General Manager, Software - Vice President', 'executive'],
       ['Head of Software Engineering - Vice President', 'executive'],
       ['Software Engineering Senior Vice President', 'executive'],
     ] as const) {

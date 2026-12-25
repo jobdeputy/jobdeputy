@@ -583,28 +583,42 @@ const GRADED_ROLES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** Managers who head a business or a place: their "Vice President" is no grade. */
+const BUSINESS_HEADS = new Set(['general', 'country', 'regional', 'area', 'managing']);
+
+/** Whether a title's first part is a job a bank gives a grade to ("Data Engineer - Vice President"). */
+const graded = (lead: Words): boolean =>
+  GRADED_ROLES.has(lead[lead.length - 1] ?? '') && !BUSINESS_HEADS.has(lead[lead.length - 2] ?? '');
 
 /**
  * The level the role's own words name: "Engineering Manager", "Head of Data", "CTO". Read
  * from the words before the table's joins ("team leader" is one word to the table).
  */
-function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
+function levelOfRole(
+  written: readonly Words[],
+  { levels, fields }: Pick<Found, 'levels' | 'fields'>,
+): void {
   // Who assists says whom in a later part too: "Executive Assistant, CEO".
   const lead = written[0] ?? [];
   const assists =
     AIDES.has(lead[lead.length - 1] ?? '') ||
     lead.some((word, at) => word === 'to' && lead.slice(0, at).some((w) => AIDES.has(w)));
+  const isGrade = (words: Words) =>
+    words.includes('vice') && words.every((word) => VP_GRADE.has(word));
+  // "Assistant Vice President / Vice President": from the lower grade up, so none is said.
+  const range = written.some(
+    (words) => isGrade(words) && (words.includes('assistant') || words.includes('associate')),
+  );
   for (const words of assists ? written.slice(0, 1) : written) {
     // "Assistant - Director of Nursing", its role's name put last.
     if (words.length > 1 && AIDES.has(words[words.length - 1] as string)) continue;
     const part = comparable(words);
     const last = part[part.length - 1];
-    // "Data Engineer - Vice President" is a bank's engineer, not one of its executives.
-    const grade =
-      words !== lead &&
-      GRADED_ROLES.has(lead[lead.length - 1] ?? '') &&
-      words.every((word) => VP_GRADE.has(word));
-    if (!grade && executive(words)) levels.add('executive');
+    // "Data Engineer - Vice President" is a bank's senior engineer, not one of its executives;
+    // "Software Engineering, Payments - Vice President" heads a department.
+    if (words !== lead && !fields.has(lead as string[]) && graded(lead) && isGrade(words)) {
+      if (!range) levels.add('senior');
+    } else if (executive(words)) levels.add('executive');
     // "Assistant to the General Manager" manages nobody.
     const serves = (word: string) => {
       const to = words.lastIndexOf('to', words.indexOf(word));
@@ -752,7 +766,7 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const parts = raw
     .map((words) => comparable(words, options.joins))
     .filter((words) => words.length > 0);
-  levelOfRole(raw, found.levels);
+  levelOfRole(raw, found);
 
   let level: JobLevel | undefined;
   // An intern or a trainee is one whatever else the title says ("Store Manager Trainee"). Who
