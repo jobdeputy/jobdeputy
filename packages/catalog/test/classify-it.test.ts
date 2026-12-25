@@ -150,6 +150,15 @@ describe('the IT field pack (#377)', () => {
     }
   });
 
+  it('reads who runs software’s build engineers as IT (#1180)', () => {
+    for (const title of [
+      'Engineering Manager, Build Engineering - CI/CD',
+      'Engineering Manager, Build Engineering (Android)',
+    ]) {
+      expect(classify({ title }), title).toMatchObject({ field: 'it', level: 'manager' });
+    }
+  });
+
   it('reads a bank’s vice president after a role as a grade, not an executive (#1178)', () => {
     for (const [title, level] of [
       ['Data Engineer - Vice President', 'senior'],

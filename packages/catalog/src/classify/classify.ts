@@ -230,6 +230,10 @@ export function createClassifier(
         }
       }
     }
+    for (const word of pack.rules.flatMap((rule) => rule.anyOf ?? [])) {
+      // "SRE" is read as "site reliability engineer": any one of its words would do.
+      if (words(word).length !== 1) throw wrong(`"${word}" of a rule's \`anyOf\` is not one word`);
+    }
     for (const phrase of pack.rules.flatMap((rule) => rule.noneOf ?? [])) {
       // No word is in every title: such a phrase would switch its rule off.
       if (words(phrase).length === 0) throw wrong(`the phrase "${phrase}" of a rule has no word`);

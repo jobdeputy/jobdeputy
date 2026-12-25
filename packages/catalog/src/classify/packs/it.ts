@@ -296,16 +296,15 @@ const NOT_SOFTWARE_ENGINEERING = [
  */
 const SOFTWARE_BUILDS = [
   ...['software', 'sw', 'release', 'ci', 'cd', 'devops', 'pipeline', 'cloud', 'platform'],
-  ...['infrastructure', 'linux', 'android', 'ios', 'mobile', 'game', 'compiler', 'jenkins'],
+  ...['infrastructure', 'linux', 'windows', 'macos', 'android', 'ios', 'mobile', 'web', 'game'],
+  ...['compiler', 'jenkins', 'bazel', 'gradle', 'docker', 'kubernetes', 'aws', 'azure', 'gcp'],
+  ...['python', 'java', 'c++', 'unreal', 'unity', 'firmware', 'embedded', 'developer', 'sdk'],
 ];
 
 /** #1004: a building's fire safety. "Fire" alone is a product's name too ("Fire TV"). */
 const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'].map(
   (what) => `fire ${what}`,
 );
-
-/** #1180: nor who runs a factory's build engineers; software's are taken by their own rule first. */
-const NOT_ENGINEERING_TEAMS = [...FIRE_SAFETY, 'build engineer'];
 
 /** #1004: a nurse's "NOC" is the night shift. #1008: a chip's "NoC" is its network. */
 const NOT_A_NOC = [
@@ -856,8 +855,15 @@ const IT_RULES: readonly TitleRule[] = [
     // nothing of software.
     ...coded(
       IT_MANAGER,
-      ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING, noneOf: NOT_ENGINEERING_TEAMS }),
+      ...['engineering manager', 'engineering team lead', 'engineering team leader'].flatMap(
+        (phrase) => {
+          const rule = { phrase, none: NOT_SOFTWARE_ENGINEERING };
+          return [
+            // #1180: nor who runs a factory's build engineers, but who runs software's.
+            { ...rule, noneOf: [...FIRE_SAFETY, 'build engineer'] },
+            { ...rule, noneOf: FIRE_SAFETY, anyOf: SOFTWARE_BUILDS },
+          ];
+        },
       ),
     ),
   ),

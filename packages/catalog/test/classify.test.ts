@@ -491,6 +491,9 @@ describe('classifying a job in code (#376)', () => {
     expect(
       wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyOf: ['intern'] }] }),
     ).toThrow('is in no cleaned title');
+    expect(
+      wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyOf: ['power bi'] }] }),
+    ).toThrow('is not one word');
     expect(wrong({ rules: [{ family: 'software', phrase: 'Internet of Things' }] })).toThrow(
       'has "of" or "to the"',
     );
