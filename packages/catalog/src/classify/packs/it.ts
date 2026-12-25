@@ -127,6 +127,19 @@ const NOT_CYBER = [
   ...['field', 'mobile', 'service'],
 ];
 
+/** #1184: beside who researches or detects threats: a country's, a border's or a disease's. */
+const NOT_CYBER_RESEARCH = [
+  ...NOT_CYBER,
+  ...['national', 'international', 'homeland', 'global', 'food', 'social', 'energy', 'nuclear'],
+  ...['border', 'climate', 'water', 'health', 'economic', 'biodefense', 'biological', 'cbrn'],
+  ...['chemical', 'radiological', 'explosive', 'drone', 'missile', 'airborne'],
+];
+
+/** #1184: a grid's or a railway's network and infrastructure. */
+const NOT_COMPUTER_NETWORKS = [
+  ...['electric', 'grid', 'distribution', 'substation', 'railway', 'railroad', 'transmission'],
+];
+
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
   ...['pharma', 'pharmaceutical', 'medical', 'device', 'chemical', 'building', 'consumer'],
@@ -419,7 +432,10 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['sqa'], none: NOT_SOFTWARE_QUALITY },
       { all: ['selenium'], none: NOT_SOFTWARE_QUALITY },
       // #1184
-      ...['servicenow', 'sap'].map((tech) => ({ all: [tech, 'tester'] })),
+      ...['servicenow', 'sap'].map((tech) => ({
+        all: [tech, 'tester'],
+        none: ['penetration', 'security'],
+      })),
     ),
   ),
   ...rules(
@@ -431,7 +447,19 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'application security' },
       { phrase: 'product security' },
       { phrase: 'cloud security' },
-      { phrase: 'detection engineer', none: ['leak', 'fire', 'gas'] },
+      {
+        phrase: 'detection engineer',
+        none: [
+          'leak',
+          'fire',
+          'gas',
+          'biological',
+          'biodefense',
+          'cbrn',
+          'radiological',
+          'explosive',
+        ],
+      },
       { phrase: 'iam engineer' },
       { phrase: 'identity and access' },
       { phrase: 'secure software' },
@@ -440,7 +468,7 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['secdevops'] },
       ...['operation', 'automation', 'research', 'assurance'].map((what) => ({
         phrase: `security ${what} engineer`,
-        none: NOT_CYBER,
+        none: NOT_CYBER_RESEARCH,
       })),
       { all: ['pki'] },
     ),
@@ -496,10 +524,14 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'threat intelligence' },
       { phrase: 'threat hunter' },
       // #1184
-      { phrase: 'threat researcher', none: ['biodefense', 'biological', 'chemical'] },
-      { phrase: 'threat research engineer', none: ['biodefense', 'biological', 'chemical'] },
-      { phrase: 'threat detection', anyOf: ['engineer', 'analyst', 'architect'], none: NOT_CYBER },
-      { phrase: 'security researcher', none: NOT_CYBER },
+      { phrase: 'threat researcher', none: NOT_CYBER_RESEARCH },
+      { phrase: 'threat research engineer', none: NOT_CYBER_RESEARCH },
+      {
+        phrase: 'threat detection',
+        anyOf: ['engineer', 'analyst', 'architect'],
+        none: NOT_CYBER_RESEARCH,
+      },
+      { phrase: 'security researcher', none: NOT_CYBER_RESEARCH },
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
       { phrase: 'blue team' },
@@ -534,7 +566,7 @@ const IT_RULES: readonly TitleRule[] = [
       })),
       { all: ['llm', 'engineer'] },
       // #1184
-      { all: ['genai', 'engineer'], none: ['solution'] },
+      { phrase: 'genai engineer' },
       ...['automation', 'enablement', 'operation', 'application', 'product', 'reliability'].map(
         (what) => ({ phrase: `artificial intelligence ${what} engineer` }),
       ),
@@ -621,7 +653,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'observability engineer' },
       { phrase: 'platform monitoring engineer' },
       ...['infrastructure reliability engineer', 'infrastructure operation engineer'].map(
-        (phrase) => ({ phrase, none: NOT_COMPUTERS }),
+        (phrase) => ({ phrase, none: [...NOT_COMPUTERS, ...NOT_COMPUTER_NETWORKS] }),
       ),
       { phrase: 'production engineer', anyOf: ['python', 'linux', 'kubernetes', 'devops'] },
       { phrase: 'cloud architect' },
@@ -654,7 +686,7 @@ const IT_RULES: readonly TitleRule[] = [
         'network reliability engineer',
       ].map((phrase) => ({
         phrase,
-        none: NOT_DATA_NETWORKS,
+        none: [...NOT_DATA_NETWORKS, ...NOT_COMPUTER_NETWORKS],
       })),
     ),
     ...coded(
@@ -791,8 +823,8 @@ const IT_RULES: readonly TitleRule[] = [
       },
       {
         phrase: 'forward deployed engineer',
-        none: ['partner', 'alliance'],
-        noneOf: ['program manager'],
+        none: ['partner', 'alliance', 'coordinator'],
+        noneOf: ['program manager', 'project manager', 'operation manager'],
       },
       { phrase: 'compiler engineer' },
       { phrase: 'compiler developer' },
@@ -801,12 +833,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'trading system engineer' },
       { phrase: 'trading system developer' },
       { phrase: 'cno developer' },
-      // A developer whose language comes after a comma: "Market Access Developer - C++".
-      {
-        all: ['developer'],
-        anyOf: ['c++', 'c#', 'java', 'python', 'javascript', 'typescript', 'golang', 'kotlin'],
-        noneOf: ['business developer', 'curriculum developer'],
-      },
       { all: ['backend'] },
       { phrase: 'back end developer' },
       { phrase: 'back end engineer' },
@@ -950,6 +976,16 @@ const IT_RULES: readonly TitleRule[] = [
     // #1184
     ...coded(SYSTEMS_ANALYST, { all: ['servicenow', 'analyst'] }),
     ...coded(BLOCKCHAIN, ...builds('blockchain'), { all: ['blockchain', 'architect'] }),
+    ...coded(
+      SOFTWARE,
+      // A developer whose language comes after a comma: "Market Access Developer - C++".
+      {
+        all: ['developer'],
+        anyOf: ['c++', 'c#', 'java', 'python', 'javascript', 'typescript', 'golang', 'kotlin'],
+        none: [...NOT_TECHNOLOGY_LEAD, 'course', 'instructional', 'test'],
+        noneOf: ['business developer'],
+      },
+    ),
     // #379's ruling, the narrow option. Not a bare director, head or VP of engineering, a chief
     // engineer, an "Engineering Lead", or a bare staff or principal engineer: those say
     // nothing of software.

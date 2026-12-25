@@ -1429,6 +1429,10 @@ export const LEFT_OUT_CASES: readonly TitleCase[] = [
   ),
   ...it('it-support', 'Cloud Sys Admin', 'SAP Basis Administrator', 'Desktop Systems Engineer'),
   ...it('qa', 'ServiceNow Tester', 'SAP Functional Tester'),
+  // As before: an earlier or a later family's own.
+  ...it('security', 'SAP Penetration Tester', 'SAP Security Tester'),
+  ...it('software', 'Senior GenAI Software Engineer'),
+  ...it('cloud', 'GenAI DevOps Engineer', 'GenAI Platform Engineer'),
   ...not(
     'The guide calls these another field’s, or says the title alone does not tell.',
     'Quantitative Researcher',
@@ -1447,6 +1451,17 @@ export const LEFT_OUT_CASES: readonly TitleCase[] = [
     'Forward Deployed Engineering Partner Manager',
     'Program Manager, Forward Deployed Engineering',
     'DBA Program Coordinator',
+    'Content Developer - Python',
+    'Course Developer, Java',
+    'Developer Documentation Writer - Python',
+    'National Security Researcher',
+    'Food Security Researcher',
+    'Biological Threat Detection Engineer',
+    'CBRN Threat Detection Analyst',
+    'Network Reliability Engineer, Electric Distribution',
+    'Railway Infrastructure Reliability Engineer',
+    'Forward Deployed Engineering Project Manager',
+    'Forward Deployed Engineering Coordinator',
   ),
 ];
 
