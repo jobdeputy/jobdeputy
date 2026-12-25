@@ -769,7 +769,9 @@ const CLOUD_DEVOPS = new RegExp(
   'i',
 );
 const BA_FIRST = new RegExp(`^(${SAID_BEFORE})ba(?=$|[ ,])`, 'i');
-const BA_DEGREE = /\bba,? (?:graduates?|grads?|degrees?)\b/i;
+/** "BA (recent) graduate"; a graduate scheme is a job. */
+const BA_DEGREE =
+  /\bba[\s()[\],]{1,4}(?:(?:new|recent|fresh|college|university)\s{1,4}){0,2}(?:graduates?|grads?|degrees?)\b(?!\s{1,4}(?:schemes?|program(?:me)?s?)\b)/i;
 /** Research Triangle Park, alone, after "in" or a job. A network protocol too: "RTP engineer". */
 const RTP =
   /(?<=^|\b(?:in|near|engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? )rtp(?=$|,? nc$| (?:jobs?|remote|hybrid|on-?site|(?:full|part)[ -]time)$)/i;

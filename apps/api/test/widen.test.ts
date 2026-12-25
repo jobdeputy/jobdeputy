@@ -1560,7 +1560,9 @@ describe('other names for what the search knows (#1149)', () => {
   it('reads "trainee BA" as the job and "BA graduate" as the degree', () => {
     const read = (typed: string) => byKnownName(widened(typed, ['US']) ?? typed, ['US'], typed);
     expect(read('trainee ba')).toContain('business analyst');
-    expect(read('BA graduate jobs in Austin')).toBeUndefined();
+    expect(read('ba graduate scheme jobs in Austin')).toContain('business analyst');
+    for (const typed of ['BA graduate jobs in Austin', 'BA recent graduate', 'BA  (graduate)'])
+      expect(read(typed)).toBeUndefined();
   });
 
   it('keeps "RTP" as typed outside the US', () => {
