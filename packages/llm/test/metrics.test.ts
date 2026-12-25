@@ -54,6 +54,18 @@ describe('task metrics (Embedded Metric Format)', () => {
     expect(dims('full')).toEqual([[], ['task'], ['task', 'modelId', 'promptVersion', 'keySource']]);
   });
 
+  it('leaves the tests’ own model out of the metrics, and in the log (#1133)', () => {
+    const line = taskMetricsLine(
+      { ...ok, provider: 'stub', modelId: 'stub-model' },
+      {},
+      'task',
+      AT,
+    );
+    expect(line).not.toHaveProperty('_aws');
+    expect(line).toMatchObject({ provider: 'stub', RejectedOutputs: 1, Calls: 2 });
+    expect(taskMetricsLine(ok, {}, 'task', AT)).toHaveProperty('_aws');
+  });
+
   it('never writes the output, a user, or anything not measured', () => {
     const line = JSON.stringify(taskMetricsLine(ok, {}, 'full', AT));
     expect(line).not.toContain('job text');
