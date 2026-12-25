@@ -463,6 +463,23 @@ describe('classifying a job in code (#376)', () => {
     expect(one({ title: 'Widget Keeper, Castings' }).field).toBe('unclassified');
   });
 
+  it('asks one phrase of `anyPhrase` anywhere in the title (#1190)', () => {
+    const one = createClassifier({
+      packs: [
+        {
+          ...IT,
+          rules: [{ family: 'cloud', phrase: 'widget keeper', anyPhrase: ['deep water', 'linux'] }],
+        },
+      ],
+      table,
+    });
+    expect(one({ title: 'Widget Keeper - Deep Water' }).family).toBe('cloud');
+    expect(one({ title: 'Linux Widget Keeper' }).family).toBe('cloud');
+    // The words apart are not the phrase.
+    expect(one({ title: 'Widget Keeper, Deep Blue Water' }).field).toBe('unclassified');
+    expect(one({ title: 'Widget Keeper, Water' }).field).toBe('unclassified');
+  });
+
   it('refuses a pack with a mistake when it is made, not per job', () => {
     const wrong = (pack: Partial<FieldPack>) => () =>
       createClassifier({ packs: [{ ...IT, ...pack }], table });
@@ -494,6 +511,9 @@ describe('classifying a job in code (#376)', () => {
     expect(
       wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyOf: ['power bi'] }] }),
     ).toThrow('is not one word');
+    expect(
+      wrong({ rules: [{ family: 'data', phrase: 'data analyst', anyPhrase: ['of the'] }] }),
+    ).toThrow('has no word');
     expect(wrong({ rules: [{ family: 'software', phrase: 'Internet of Things' }] })).toThrow(
       'has "of" or "to the"',
     );

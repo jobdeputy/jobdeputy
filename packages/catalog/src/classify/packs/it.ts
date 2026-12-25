@@ -160,21 +160,29 @@ const NOT_COMPUTER_STORAGE = [
   ...['carbon', 'co2', 'grid', 'hydro', 'solar', 'grain', 'nuclear', 'waste', 'geological'],
 ];
 
-/** #1190: AI and machine learning by their own words. "AI" is read as "artificial intelligence". */
+/** #1190: how a title says its work is AI's. One word of a pair is other fields' too. */
 const SAYS_AI = [
-  ...['artificial', 'machine', 'llm', 'nlp', 'genai', 'rl', 'reinforcement', 'pretraining'],
-  ...['finetuning', 'interpretability', 'multimodal'],
+  ...['artificial intelligence', 'machine learning', 'deep learning', 'reinforcement learning'],
+  ...['computer vision', 'natural language', 'language model', 'foundation model', 'generative'],
+  ...['llm', 'llms', 'nlp', 'genai', 'rl', 'pretraining', 'pre training', 'post training'],
+  ...['posttraining', 'finetuning', 'fine tuning', 'interpretability'],
+  ...['multimodal model', 'multi modal model', 'multimodal reasoning', 'multimodal safety'],
+];
+
+/** #1190: beside AI research: who runs or serves the team. A bank's "Vice President" is a grade. */
+const NOT_THE_RESEARCHER = [
+  ...RUNS_A_TEAM.filter((word) => word !== 'president' && word !== 'vp'),
+  ...['coordinator', 'administrator', 'assistant'],
 ];
 
 /** #1190: research of people, markets, rules or a laboratory, whatever it uses. */
 const NOT_AI_RESEARCH = [
-  ...['user', 'ux', 'design', 'market', 'policy', 'economic', 'economics', 'people', 'customer'],
+  ...NOT_THE_RESEARCHER,
+  ...['user', 'ux', 'market', 'economic', 'economics', 'people'],
   ...['life', 'biology', 'biological', 'chemistry', 'clinical', 'medicinal', 'molecule', 'drug'],
   ...['disease', 'physics', 'material', 'materials', 'quantitative', 'equity', 'investment'],
-  // Of a machine, or of training, that is not a model's.
-  ...['tool', 'tooling', 'sport', 'athlete', 'medical', 'health', 'military', 'education'],
-  ...RUNS_A_TEAM,
 ];
+const NOT_AI_RESEARCHER = ['policy researcher', 'design researcher', 'customer researcher'];
 
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
@@ -621,19 +629,20 @@ const IT_RULES: readonly TitleRule[] = [
       ),
       { phrase: 'applied scientist', anyOf: ['llm', 'artificial', 'nlp', 'recommender'] },
       // #1190: the tables' "Research Engineer" is any field's; the words after it say whose.
-      ...['research engineer', 'research scientist', 'applied scientist', 'applied researcher'].map(
-        (phrase) => ({ phrase, anyOf: [...SAYS_AI, 'training'], none: NOT_AI_RESEARCH }),
-      ),
-      { phrase: 'researcher', anyOf: SAYS_AI, none: NOT_AI_RESEARCH },
-      {
-        phrase: 'model engineer',
-        anyOf: ['rl', 'llm', 'inference', 'pretraining'],
-        none: RUNS_A_TEAM,
-      },
-      { phrase: 'inference engineer', none: [...RUNS_A_TEAM, 'serverless'] },
+      ...[
+        ...['research engineer', 'research scientist', 'applied scientist', 'researcher'],
+        'model engineer',
+      ].map((phrase) => ({
+        phrase,
+        anyPhrase: SAYS_AI,
+        none: NOT_AI_RESEARCH,
+        noneOf: NOT_AI_RESEARCHER,
+      })),
+      { phrase: 'model engineer', anyOf: ['inference'], none: NOT_THE_RESEARCHER },
+      { phrase: 'inference engineer', none: [...NOT_THE_RESEARCHER, 'serverless'] },
       ...['agent', 'performance', 'system'].map((what) => ({
         phrase: `artificial intelligence ${what} engineer`,
-        none: RUNS_A_TEAM,
+        none: NOT_THE_RESEARCHER,
       })),
       { phrase: 'prompt engineer' },
       // #1188

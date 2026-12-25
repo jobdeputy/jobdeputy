@@ -137,6 +137,7 @@ interface Pack {
     all: string[];
     none: string[];
     anyOf: string[];
+    anyPhrase: string[][];
     noneOf: string[][];
     onet?: string;
     isco?: string;
@@ -234,8 +235,11 @@ export function createClassifier(
       // "SRE" is read as "site reliability engineer": any one of its words would do.
       if (words(word).length !== 1) throw wrong(`"${word}" of a rule's \`anyOf\` is not one word`);
     }
-    for (const phrase of pack.rules.flatMap((rule) => rule.noneOf ?? [])) {
-      // No word is in every title: such a phrase would switch its rule off.
+    for (const phrase of pack.rules.flatMap((rule) => [
+      ...(rule.noneOf ?? []),
+      ...(rule.anyPhrase ?? []),
+    ])) {
+      // No word is in every title: such a phrase would switch its rule off, or always on.
       if (words(phrase).length === 0) throw wrong(`the phrase "${phrase}" of a rule has no word`);
     }
     for (const hint of pack.hints ?? []) {
@@ -254,6 +258,7 @@ export function createClassifier(
         all: (rule.all ?? []).flatMap(words),
         none: (rule.none ?? []).flatMap(words),
         anyOf: (rule.anyOf ?? []).flatMap(words),
+        anyPhrase: (rule.anyPhrase ?? []).map(words),
         noneOf: (rule.noneOf ?? []).map(words),
         ...(rule.onet !== undefined ? { onet: rule.onet } : {}),
         ...(rule.isco !== undefined ? { isco: rule.isco } : {}),
@@ -332,6 +337,7 @@ export function createClassifier(
         if (rule.none.some((word) => says(title, word))) continue;
         if (rule.noneOf.some((phrase) => has(title, phrase))) continue;
         if (rule.anyOf.length > 0 && !rule.anyOf.some((word) => says(title, word))) continue;
+        if (rule.anyPhrase.length > 0 && !rule.anyPhrase.some((said) => has(title, said))) continue;
         // The rule's own codes. A rule that names none takes the table's for this title, when
         // they are the pack's: its codes are never mixed with a looser match's.
         const own = rule.onet !== undefined || rule.isco !== undefined;
