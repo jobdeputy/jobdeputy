@@ -2141,6 +2141,8 @@ export const en = {
       saving: 'Putting it aside…',
       /** In the job's place, once it is put aside. */
       done: 'Put aside: {title} at {company}.',
+      /** On the chosen reason, on a phone: a press takes it off, and the others are back. */
+      unchoose: '×',
       /** Names the choices under it; none has to be pressed. */
       why: 'Want to say why?',
       reasons: {
@@ -2152,6 +2154,40 @@ export const en = {
         other: 'Something else',
       },
       reasonFailed: 'That reason didn’t save. Try again.',
+      /**
+       * #1037: after a reason, the one change to the saved search settings that goes with it. Made
+       * only by its button; `done` is said then, with Undo.
+       */
+      offer: {
+        company: {
+          ask: 'Leave out {company} from now on?',
+          yes: 'Leave out {company}',
+          done: '{company} is left out of your jobs now.',
+        },
+        pay: {
+          ask: 'Set your lowest pay to {pay}, just above this job’s?',
+          yes: 'Set it to {pay}',
+          done: 'Your lowest pay is now {pay}. It counts from your next search.',
+        },
+        level: {
+          ask: 'Take {level} off the levels you look for?',
+          yes: 'Take {level} off',
+          done: '{level} is off the levels you look for. It counts from your next search.',
+        },
+        saving: 'Saving…',
+        /** Read out on its Undo: which one (the job’s own Undo is above it). */
+        undoLabel: 'Undo the change to your search settings',
+        undone: 'Undone. Your search settings are as they were.',
+        /** Undo, once the same setting was changed in another place: it is left alone. */
+        undoChanged: 'You changed this setting somewhere else since, so it stays as it is now.',
+        /** The settings changed between the offer and the yes. */
+        conflict: 'Your search settings changed somewhere else, so this didn’t save.',
+        /** Where there is no one change to offer: the way to the settings themselves. */
+        links: {
+          workplace: 'Change remote, hybrid or on-site',
+          words: 'Change the titles you leave out',
+        },
+      },
       /** The list: how to open it, and back. */
       open: 'Jobs you put aside',
       close: 'Back to your jobs',
@@ -2161,7 +2197,9 @@ export const en = {
       loadFailed: 'The jobs you put aside didn’t load.',
       emptyTitle: 'Nothing put aside',
       emptyLine: 'Press Not for me on a job, and you find it here.',
-      on: 'Put aside {date}',
+      on: 'Put aside {date}.',
+      /** After it, the reason they gave. */
+      said: 'You said: {reason}.',
       closed: 'Its posting has closed',
       newTab: '(opens in a new tab)',
       bringBack: 'Bring back',

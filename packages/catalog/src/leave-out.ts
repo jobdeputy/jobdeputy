@@ -41,6 +41,35 @@ export function statesPay(job: Pick<LeaveOutJob, 'salary'>): boolean {
   return job.salary !== undefined && (job.salary.min ?? job.salary.max) !== undefined;
 }
 
+const PER_YEAR: Record<string, number> = { year: 1, month: 12, week: 52, day: 260, hour: 2080 };
+
+/**
+ * #777: less than this a year is no yearly pay: "200 to 330" in thousands, or "23" an hour. What was
+ * meant is not said, so it is not compared.
+ */
+const LEAST_A_YEAR = 1_000;
+
+interface StatedPay {
+  min?: number | undefined;
+  max?: number | undefined;
+  currency: string;
+  period: string;
+}
+
+/** The job's top pay against a minimum; `undefined` when it states none we can compare. */
+export function payMeets(
+  job: { salary?: StatedPay | undefined },
+  min: { amount: number; currency: string; period: string },
+): boolean | undefined {
+  if (!job.salary || job.salary.currency !== min.currency) return undefined;
+  const top = job.salary.max ?? job.salary.min;
+  const jobRate = PER_YEAR[job.salary.period];
+  const minRate = PER_YEAR[min.period];
+  if (top === undefined || jobRate === undefined || minRate === undefined) return undefined;
+  if (top * jobRate < LEAST_A_YEAR) return undefined;
+  return top * jobRate >= min.amount * minRate;
+}
+
 const DAY_MS = 86_400_000;
 
 /**
