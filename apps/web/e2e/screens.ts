@@ -52,9 +52,9 @@ export interface Screen {
   clockUpTo?: number;
 }
 
-/** #910, #922: a browser set to dark, as a person's would be: the site follows it. */
+/** #910: night chosen with the header's toggle, as a person would (kept in the browser). */
 async function chooseNight(page: Page) {
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => localStorage.setItem('jd-landing-mode', 'night'));
 }
 
 /** #912: a résumé the template reader can't split into sections, opened in the Proven template. */

@@ -88,6 +88,8 @@ export const en = {
       integrations: 'Integrations',
       tools: 'Free tools',
     },
+    /** The header's day and night switch (day-night.tsx). */
+    mode: { toNight: 'Switch to night mode', toDay: 'Switch to day mode' },
     /** The free tools band (free-tools.tsx): what anyone can use without an account. */
     freeTools: {
       eyebrow: 'FREE · NO SIGN-UP',

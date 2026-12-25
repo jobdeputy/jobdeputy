@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx';
 import { HOME_PAGE } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
-import { useDayNight } from '@/components/landing/day-night.tsx';
+import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
 import { FreeTools } from '@/components/landing/free-tools.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
@@ -423,7 +423,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   const main = useRef<HTMLElement>(null);
-  const mode = useDayNight();
+  const [mode, toggleMode] = useDayNight();
   return (
     <>
       {/* The header takes its height; the main area (and the hero in it) fills the rest. Page
@@ -434,7 +434,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
         data-mode={mode}
         className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] bg-paper text-ink"
       >
-        <SiteHeader auth={auth} />
+        <SiteHeader auth={auth} toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />} />
         {/* #563: the hero is as tall as its content, so no empty band sits around it on large
             screens; the sections follow in a wrapper of their own (the hero stays main's only
             section). */}
@@ -532,10 +532,15 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
   // #408: the landing's header, its section links opening the home page there; signed out, Log
   // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
   const { auth, bar } = useSignInButtons();
-  // Every public page has the landing's day and night, from the browser's setting (#922).
-  const mode = useDayNight();
+  // Every public page has the landing's day and night (kept between visits), with its toggle.
+  const [mode, toggleMode] = useDayNight();
   const header = (
-    <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
+    <SiteHeader
+      away
+      {...(who === 'out' ? { auth } : {})}
+      actions={who !== 'unknown'}
+      toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />}
+    />
   );
   const head = useMemo(() => pageHead(page), [page]);
   const body =
