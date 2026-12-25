@@ -50,6 +50,8 @@ const BETWEEN = /^\s{0,3}(?:-|–|—|to|and)\s{0,3}$/i;
 
 const PAY_WORDS =
   /\b(?:salary|salaries|pay|pays|paid|compensation|remuneration|wage|wages|rate|ctc|lpa|stipend|earn|earnings|package|base|range|offer|offers|offering|make|makes|starting|starts|hourly)\b/gi;
+/** The words that name pay and nothing else, unlike "range" or "offer". */
+const SALARY_WORDS = /\b(?:salary|salaries|compensation|remuneration|wages?)\b/i;
 const NOT_PAY_WORDS =
   'bonus|bonuses|sign-on|signing|revenue|revenues|arr|funding|funded|raised|raise|series|valuation|valued|investment|investors?|budget|allowances?|reimburse\\w{0,6}|relocation|equity|stock|rsus?|401\\(?k|match|matching|assets|aum|turnover|gmv|loan|grant|prize|award|referral|tuition|insurance|deals?|quota|spend|customers?|users?|differentials?|premiums?|wellness|internet|commissions?|per diem|mileage|perks?|commut\\w{0,3}|transit|childcare|benefits? worth|stipend for|seed';
 const NOT_PAY = new RegExp(`\\b(?:${NOT_PAY_WORDS})\\b`, 'gi');
@@ -132,6 +134,8 @@ interface Amount {
   foreign?: boolean;
   /** Its commas group no number: "$254,0000". */
   mistyped?: boolean;
+  /** "$180,000k": a "k" after thousands already written, not counted. */
+  spare?: boolean;
 }
 
 const MULTIPLY: Record<string, number> = {
@@ -175,6 +179,7 @@ function amountOf(match: RegExpExecArray, packs: readonly CountryPack[]): Amount
     value: number * (multiplier ?? 1),
     ...(digits?.includes(',') && !GROUPED.test(digits) ? { mistyped: true } : {}),
     ...(multiplier !== undefined ? { unit: multiplier } : {}),
+    ...(spare ? { spare } : {}),
     ...(currency !== undefined ? { currency } : {}),
     ...(shared !== undefined ? { shared } : {}),
     ...(unit !== undefined && /^(?:lakhs?|lacs?|lpa|l|cr|crores?)$/.test(unit)
@@ -259,12 +264,19 @@ export function readPay(
     if (found.length >= MAX_CANDIDATES) break;
   }
 
+  // Where the last figure left out as a mistake ends: its pay word is not the next figure's
+  // ("The base salary is $180,0000 + $20,000 variable").
+  let from = 0;
   for (let i = 0; i < found.length; i++) {
     let low = { ...(found[i] as Amount) };
     const next = found[i + 1];
     let high = next && isRange(body, low, next) ? next : undefined;
     if (high) i += 1;
-    if (low.mistyped && (!high || high.mistyped)) continue;
+    // Its top is mistyped: the least alone would count as all the job pays, so no pay is kept.
+    if ((high ?? low).mistyped) {
+      from = (high ?? low).end;
+      continue;
+    }
     // "$120–150k", "12–18 LPA": the multiplier after the range is both ends'.
     if (high && low.unit === undefined && high.unit !== undefined) {
       low.value *= high.unit;
@@ -273,12 +285,19 @@ export function readPay(
     }
     if (low.millions || high?.millions || low.foreign || high?.foreign) continue;
     const end = (high ?? low).end;
-    const before = body.slice(Math.max(0, low.start - BEFORE), low.start);
+    const before = body.slice(Math.max(from, low.start - BEFORE), low.start);
     const start = low.start;
-    // "$170,00 - $235,000": up to $235,000. "$133,000 - $254,0000": from $133,000.
+    // "$170,00 - $235,000": up to $235,000. The currency may be on either end.
     const onlyMost = high !== undefined && low.mistyped === true;
-    if (high && onlyMost) low = { ...high };
-    if (high && (onlyMost || high.mistyped)) high = undefined;
+    if (high && onlyMost) {
+      const { currency = low.currency, shared = low.shared } = high;
+      low = {
+        ...high,
+        ...(currency !== undefined ? { currency } : {}),
+        ...(shared !== undefined ? { shared } : {}),
+      };
+      high = undefined;
+    }
     const after = body.slice(end, end + AFTER);
     const ctc =
       low.lpa === true ||
@@ -287,6 +306,8 @@ export function readPay(
       /^\s{0,2}ctc\b/i.test(after);
     const currency = currencyOf(low, ctc) ?? (high ? currencyOf(high, ctc) : undefined);
     if (currency === undefined) continue;
+    // "Projects range from $10,000K to $50,000K": millions, unless it is called a salary.
+    if ((low.spare || high?.spare) && !SALARY_WORDS.test(before)) continue;
     // A pay word must come after the last word that makes the figure something else, and
     // nothing in the amount's own clause after it may make it so ("$1,500 per year wellness
     // budget"). A pay word right after it wins: "$200k OTE ($100k base)".
@@ -305,7 +326,7 @@ export function readPay(
       let at = -1;
       for (const [pattern, which] of PERIOD_BEFORE) {
         const where = lastAt(pattern, before);
-        if (where > at && low.value <= ceilings[which]) {
+        if (where > at && (high ?? low).value <= ceilings[which]) {
           at = where;
           period = which;
         }
@@ -315,7 +336,7 @@ export function readPay(
     // "£45,000 per annum", "About the role. $20/hour, full time".
     const opensLine =
       /(?:\n|[.!?]\s{1,3})[\s*•·:-]{0,6}$/.test(before) ||
-      (start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
+      (from === 0 && start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
     if (
       pay < 0 &&
       !ctc &&
@@ -332,7 +353,11 @@ export function readPay(
       if (!(low.lakhs && currency === 'INR') && low.value < floors.unstated) continue;
       period = 'year';
     }
-    if (low.value < floors[period] || (high ?? low).value > ceilings[period]) continue;
+    if (low.value < floors[period]) continue;
+    if ((high ?? low).value > ceilings[period]) {
+      from = end;
+      continue;
+    }
 
     const upTo = onlyMost || (!high && UP_TO.test(before));
     return {

@@ -448,11 +448,21 @@ describe('pay', () => {
     },
   );
 
-  it('leaves out a mistyped amount, and keeps the right end of its range (#1200)', () => {
+  it('leaves out a mistyped amount, and keeps the top of its range (#1200)', () => {
     const usd = (text: string) => readPay(text, COUNTRY_PACKS, ['US']);
     const year = { currency: 'USD', period: 'year' };
     for (const [text, pay] of [
-      ['Compensation: $133,000 - $254,0000', { min: 133_000, ...year }],
+      // The least alone would count as all the job pays, for someone who wants $150,000.
+      ['Compensation: $133,000 - $254,0000', undefined],
+      ['Base salary range: $170,00 - 235,000 annually', { max: 235_000, ...year }],
+      ['Salary: 170,00 - 235,000 USD', { max: 235_000, ...year }],
+      // The next figure is not the salary the mistyped one was.
+      ['The base salary is $180,0000 + $20,000 variable', undefined],
+      ['Projects range from $10,000K to $50,000K in value', undefined],
+      [
+        'Prepare monthly reports.\nSalary: $90,000 - $120,000',
+        { min: 90_000, max: 120_000, ...year },
+      ],
       ['Base salary range: $170,00 - $235,000 annually.', { max: 235_000, ...year }],
       ['Salary range: $120,000 - $185,000', { min: 120_000, max: 185_000, ...year }],
       ['The monthly rate for this internship is $12,5000 USD', undefined],
