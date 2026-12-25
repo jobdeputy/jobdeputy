@@ -773,11 +773,17 @@ export function spread<T>(
 const listed = <T extends string>(value: T | readonly T[] | undefined): readonly T[] =>
   value === undefined ? [] : typeof value === 'string' ? [value] : value;
 
-/** #1153: whether an engineer is asked for: not "developer relations", nor who leads them. */
+/** Who does the work: engineers (#1153) and the other hands-on roles (#1159). */
+const DOER =
+  '(?:engineer|developer|programmer|analyst|architect|designer|administrator|technician|tester|specialist|scientist|researcher)s?';
+const NAMES_DOER = new RegExp(
+  `\\b(?:${DOER}(?! (?:experience|relations|tools?|tooling|productivity)\\b)|(?:swe|sde|sdet|sre|mle)[1-3]?s?)\\b`,
+  'i',
+);
+const ENDS_IN_DOER = new RegExp(`\\b${DOER}$`, 'i');
+/** Whether who does the work is asked for: not "developer relations", nor who leads them. */
 const asksWhoDoes = (line: string): boolean =>
-  /\b(?:engineer|programmer|developer(?! (?:experience|relations|tools?|tooling|productivity)\b)|(?:swe|sde|sdet|sre|mle)[1-3]?)s?\b/i.test(
-    spelledOut(line),
-  ) &&
+  NAMES_DOER.test(spelledOut(line)) &&
   !/\b(?:managers?|mgr|management|supervisor|directors?|head|chief|vp|vice president)\b/i.test(
     line,
   );
@@ -787,7 +793,7 @@ const asksWhoDoes = (line: string): boolean =>
  */
 const leadsOthers = ({ title, level, family }: FoundJob): boolean =>
   (level === 'manager' || level === 'director' || family === 'product' || family === 'tpm') &&
-  !/\b(?:engineer|developer|programmer)s?$/i.test(title.split(/,|\(|\/| [-–—]/)[0]?.trim() ?? '');
+  !ENDS_IN_DOER.test(title.split(/,|\(|\/| [-–—]/)[0]?.trim() ?? '');
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
