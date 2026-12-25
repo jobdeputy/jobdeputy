@@ -14,6 +14,7 @@ import {
 import { MAX_PAY_TEXT, readPay } from '../src/classify/packs/pay.js';
 import { payNote } from '../src/classify/packs/pay-notes.js';
 import { cityRows, createPlaceReader } from '../src/classify/packs/places.js';
+import { US_TOWNS } from '../src/classify/packs/us-towns.js';
 import { VISIT_TIME_ZONES } from '../src/plan.js';
 import {
   GB_PLACES,
@@ -134,6 +135,20 @@ describe('places', () => {
     expect(isCountryPlace('Hawthorne')).toBe(false);
   });
 
+  it('reads every town of the list beside its code (#1196)', () => {
+    for (const [region, names] of Object.entries(US_TOWNS)) {
+      for (const name of names.split('|').map((one) => one.trim())) {
+        if (name === '') continue;
+        expect(readPlace(`${name}, ${region}`), `${name}, ${region}`).toEqual({
+          country: 'US',
+          region,
+        });
+      }
+    }
+    expect(readPlace('Kent, WA, United States')).toEqual({ country: 'US', region: 'WA' });
+    expect(readPlace('Kent, UK')).toMatchObject({ country: 'GB' });
+  });
+
   it('refuses a town list for a region the pack does not have', () => {
     const us = countryPack('US') as CountryPack;
     expect(() => createPlaceReader([{ ...us, towns: { ZZ: 'Atlantis' } }])).toThrow(
@@ -161,6 +176,12 @@ describe('places', () => {
       ['Austin, Texas, United States, AMER', [{ country: 'US', region: 'TX', city: 'Austin' }]],
       ['Remote, Colorado, United States, AMER', [{ country: 'US', region: 'CO' }]],
       ['Northeast - United States', [{ country: 'US' }]],
+      ['US, MA, Lexington', [{ country: 'US', region: 'MA' }]],
+      ['United States, California, San Mateo', [sanMateo]],
+      ['San Francisco, CA - New York, NY', [sanFrancisco, newYork]],
+      ['New York, NY - London, UK', [newYork, london]],
+      ['US & UK', [{ country: 'US' }, { country: 'GB' }]],
+      ['Remote - India - US', [{ country: 'IN' }, { country: 'US' }]],
       [
         'San Francisco, CA • New York, NY • United States',
         [sanFrancisco, newYork, { country: 'US' }],
@@ -171,6 +192,7 @@ describe('places', () => {
     for (const text of [
       ...['Germany - Berlin', 'Berlin, Germany - HQ', 'Toronto, ON - HQ', 'Latin America'],
       ...['Dublin, Ireland, EMEA', 'EMEA', 'USAGE', 'Paris - Industry', 'Office - Focus'],
+      ...['Remote - Non-US', 'Outside US', 'Remote (Outside the United States)'],
     ]) {
       expect(read(text), text).toEqual([]);
     }
