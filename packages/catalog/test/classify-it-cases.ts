@@ -1597,10 +1597,56 @@ export const AI_RESEARCH_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/** #1192: roles of any field whose title names software work, and the same without it. */
+export const NAMED_WORK_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
+    'Product Engineer (Backend)',
+    'Product Engineer, AI',
+    'Product Engineer II – On-premises Kubernetes, ArcGIS Enterprise',
+    'Sr. Product Engineer - Cloud Automation',
+    'Lead Engineer - Stock Trading App',
+    'Senior AI Platform Developer',
+    'Founding Developer Tooling Engineer',
+    'Workday Integrations Engineer',
+    'Solution Integrations Architect - Oracle',
+  ),
+  ...it(
+    'data',
+    'Autonomy Engineer - Deep Learning Infrastructure',
+    'Senior Autonomy Engineer - Computer Vision',
+    'Senior Data Integration Engineer',
+  ),
+  ...it(
+    'cloud',
+    'Senior Cloud Infra Engineer',
+    'Infrastructure Systems Engineer – Linux, Storage & Automation',
+    'System Engineer, Linux Technology',
+  ),
+  ...it('security', 'Windows Endpoint Security Developer'),
+  ...not(
+    'The title names no software work, or another field’s.',
+    'Product Engineer',
+    'Product Engineer, NPI',
+    'Optical Transceiver Product Engineer, AI',
+    'Product Engineer, Silicon Validation',
+    'Product Engineer, Medical Devices, Software',
+    'Lead Engineer (UK)',
+    'Autonomy Engineer',
+    'Systems Engineer',
+    'Satellite Systems Engineer, Linux',
+    'Integration Engineer',
+    'Vehicle Integration Engineer',
+    'Workday Integrations Engineer, Pre-Sales',
+    'Director of Product Engineering, AI',
+  ),
+];
+
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...LEFT_OUT_CASES,
   ...MORE_NAMES_CASES,
   ...AI_RESEARCH_CASES,
+  ...NAMED_WORK_CASES,
   ...FAMILY_CASES,
   ...LEVEL_CASES,
   ...VARIANT_CASES,
