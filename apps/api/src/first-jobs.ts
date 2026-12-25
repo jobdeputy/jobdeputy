@@ -41,7 +41,7 @@ import { placesRespelled, respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { withProfileSkills } from './search-counts.js';
 import { readWish, type Understood } from './typed-wish.js';
-import { isTheirCity, maybePlace, withIn } from './unlisted-place.js';
+import { isTheirCity, maybePlaces, withIn } from './unlisted-place.js';
 import {
   aloneWords,
   byKnownName,
@@ -293,7 +293,6 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           typed: string,
           /** A place no list has, in place of the line's country. */
           place?: string,
-          offset = asked.data.offset,
         ): Promise<
           CatalogSearchAnswer & { understood?: Understood; savedFilters?: SavedFilters }
         > => {
@@ -301,7 +300,7 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           const call = place ? { ...read.call, place } : read.call;
           const understood = place ? { ...read.understood, place } : read.understood;
           const { search, savedFilters } = savedSearch(
-            { offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
+            { offset: asked.data.offset, ...call, skillsInText: true, limit: SEARCH_PAGE },
             saved,
             country,
             needsSponsorshipIn,
@@ -327,11 +326,15 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         };
         /** #1171: the answer with the words after "in" as the place, when its jobs say they are one. */
         const inTheirCity = async (typed: string) => {
-          const maybe = maybePlace(typed, home);
-          if (!maybe) return undefined;
-          const first = await answer(maybe.line, maybe.place, 0);
-          if (!isTheirCity(maybe.place, first.jobs)) return undefined;
-          return asked.data.offset ? answer(maybe.line, maybe.place) : first;
+          for (const maybe of maybePlaces(typed, home)) {
+            const { country, place, line } = maybe;
+            // Any job there: a remote one is open to the whole country.
+            const { jobs } = await deps.search({ country, place, limit: SEARCH_PAGE });
+            if (!isTheirCity(maybe, jobs)) continue;
+            const there = await answer(line, place);
+            if (there.total > 0) return there;
+          }
+          return undefined;
         };
         // #963: "stem opt" alone, before "opt" finds what is optical.
         const alone = aloneWords(asked.data.query, home);

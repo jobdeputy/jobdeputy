@@ -453,14 +453,23 @@ describe('GET /me/open-jobs (#875)', () => {
       total: places.length,
       countries: ['US'],
     });
-    search.mockResolvedValueOnce(at('Foster City, California, United States', 'Foster City, CA'));
-    const res = await route(typed({ query: 'remote engineer in Foster City, CA' }), deps);
-    expect(search.mock.calls[0]?.[0]).toMatchObject({ query: 'engineer', country: 'US' });
-    expect(body(res)).toMatchObject({
-      total: 2,
-      understood: { remote: true, place: 'Foster City, CA' },
-    });
-    expect(search).toHaveBeenCalledTimes(1);
+    // The city is asked for alone first; the answer may have remote jobs of anywhere.
+    const city = at('Foster City, California, United States', 'Foster City, CA', 'US-CA-Foster');
+    for (const query of [
+      'remote engineer in Foster City, CA',
+      'remote engineer in Foster City CA',
+    ]) {
+      search.mockReset();
+      search.mockResolvedValueOnce(city).mockResolvedValueOnce(at('Remote, US'));
+      const res = await route(typed({ query }), deps);
+      expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US', place: 'Foster City, CA' });
+      expect(search.mock.calls[0]?.[0].query).toBeUndefined();
+      expect(search.mock.calls[1]?.[0]).toMatchObject({ query: 'engineer', remote: true });
+      expect(body(res)).toMatchObject({
+        total: 1,
+        understood: { remote: true, place: 'Foster City, CA' },
+      });
+    }
 
     // Another place with the word, or no jobs there: the line as it was typed.
     for (const first of [at('Columbia, MD', 'Washington, District of Columbia'), at()]) {
@@ -472,14 +481,30 @@ describe('GET /me/open-jobs (#875)', () => {
       expect(body(other).understood).toBeUndefined();
     }
 
-    // The next page is asked of the same place.
+    // Two states are no city in the second.
     search.mockReset();
-    search.mockResolvedValue(at('San Carlos, CA'));
-    await route(typed({ query: 'jobs in san carlos', offset: '20' }), deps);
-    expect(search.mock.calls.map(([asked]) => [asked.place, asked.offset])).toEqual([
-      ['san carlos', 0],
-      ['san carlos', 20],
-    ]);
+    search.mockResolvedValue(at('New York, NY'));
+    await route(typed({ query: 'engineer in ny nj' }), deps);
+    expect(search.mock.calls.map(([asked]) => asked.place)).toEqual([undefined]);
+
+    // An area the search knows by its cities.
+    search.mockReset();
+    search.mockResolvedValue(at('Las Vegas, NV'));
+    const vegas = await route(typed({ query: 'engineer in Vegas' }), deps);
+    expect(body(vegas).understood).toEqual({ place: 'Vegas' });
+  });
+
+  it('looks for a city on no list in each country the person looks in (#1171)', async () => {
+    const { deps, search } = person({
+      settings: { locations: [{ country: 'IN' }, { country: 'US' }] },
+    });
+    search.mockImplementation(async ({ country }) =>
+      country === 'US'
+        ? { jobs: [{ ...found('1'), locations: ['Foster City, CA'] }], total: 1, countries: ['US'] }
+        : { jobs: [], total: 0, countries: ['IN'] },
+    );
+    const res = await route(typed({ query: 'engineer in Foster City, CA' }), deps);
+    expect(body(res)).toMatchObject({ total: 1, understood: { place: 'Foster City, CA' } });
   });
 
   it('reads a city after a job without "in" once nothing is found (#1171)', async () => {
@@ -495,8 +520,13 @@ describe('GET /me/open-jobs (#875)', () => {
       expect(search.mock.calls[0]?.[0].place).toBeUndefined();
       expect(body(res), query).toMatchObject({ total: 1, understood: { place: 'Phoenix' } });
     }
-    // Not the end of another name.
-    for (const query of ['the hartford', 'phoenix software engineer platform'])
+    // Not the end of another name, nor a field of work.
+    for (const query of [
+      'the hartford',
+      'engineer at the hartford',
+      'firmware engineer mobile',
+      'phoenix software engineer platform',
+    ])
       expect(body(await route(typed({ query }), deps)).total, query).toBe(0);
   });
 
