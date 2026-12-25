@@ -442,6 +442,21 @@ export const SCREENS: Screen[] = [
   // #374: a board the catalog cannot read now: its jobs as last read, with the date.
   { name: 'jobs-held', path: '/', open: 'Get started free', still: true, steps: toJobsHeld },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
+  // #1037: a job put aside: its place says so, with Undo and why; then the list of them.
+  {
+    name: 'matches-put-aside',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesPutAside,
+  },
+  {
+    name: 'matches-put-aside-list',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesPutAsideList,
+  },
   // #1036: with two of the person's own filters on: how many jobs each leaves out, and Change them.
   {
     name: 'matches-left-out',
@@ -2096,7 +2111,7 @@ export async function toTodayFull(page: Page) {
   await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
   await openTab(page, 'Jobs for you');
   // Acme's three are applied to: these are Globex's.
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await press(page.getByRole('button', { name: 'Get my application ready' }));
   await serverWork(page, page.getByRole('button', { name: 'Review your résumé' }), 30_000);
   await page.keyboard.press('Escape');
@@ -2379,7 +2394,7 @@ async function toJobsDone(page: Page) {
 }
 
 /** Matches after a link was read: its jobs in the table, best fit first. */
-async function toMatches(page: Page) {
+export async function toMatches(page: Page) {
   await toJobsDone(page);
   await openTab(page, 'Jobs for you');
   await page
@@ -2387,6 +2402,24 @@ async function toMatches(page: Page) {
     .getByText('Strong fit')
     .filter({ visible: true })
     .waitFor();
+}
+
+/** #1037: one of the jobs put aside, and why. */
+export async function toMatchesPutAside(page: Page) {
+  await toMatches(page);
+  await press(page.getByRole('button', { name: /^Not for me: Senior Backend Engineer/ }));
+  const why = page.getByRole('group', { name: 'Want to say why?' });
+  await press(why.getByRole('button', { name: 'Pay too low' }));
+  await why.getByRole('button', { name: 'Pay too low', pressed: true }).waitFor();
+}
+
+/** #1037: that job and another, in the list of the jobs put aside. */
+export async function toMatchesPutAsideList(page: Page) {
+  await toMatchesPutAside(page);
+  await press(page.getByRole('button', { name: /^Not for me: Staff Software Engineer/ }));
+  await page.getByText(/^Put aside: Staff Software Engineer/).waitFor();
+  await press(page.getByRole('button', { name: 'Jobs you put aside' }));
+  await page.getByRole('list', { name: 'Jobs you put aside' }).waitFor();
 }
 
 /** #1036: Matches from two companies, then one of them left out and only the last 3 days kept. */
@@ -2451,7 +2484,7 @@ async function toMatchesSponsor(page: Page) {
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
   await page.getByText('H-1B: 24 approvals, FY2025').filter({ visible: true }).first().waitFor();
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await scrolledTo(await unfold(page, 'Visa sponsorship'));
 }
 
@@ -2673,7 +2706,7 @@ async function toJobsListDone(page: Page) {
 /** A job open in its pane: beside the table on a wide screen, a view of its own on a phone. */
 async function toJobsPreview(page: Page) {
   await toMatches(page);
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
 }
 
@@ -2682,7 +2715,7 @@ async function openFactsJob(page: Page, title: string, board = 'job-facts') {
   await findJobs(page, `boards.greenhouse.io/${board}`);
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: title }).click();
+  await page.getByRole('button', { name: title, exact: true }).click();
 }
 
 async function toJobFacts(page: Page) {
@@ -2721,7 +2754,7 @@ async function toMatchesTailored(
   { gaps = false }: { gaps?: boolean } = {},
 ) {
   await toMatches(page);
-  await page.getByRole('button', { name: title }).click();
+  await page.getByRole('button', { name: title, exact: true }).click();
   await press(page.getByRole('button', { name: 'Get my application ready' }));
   // The score is in the box under the job's fit.
   await serverWork(
@@ -2759,7 +2792,7 @@ async function toResumeApproved(page: Page) {
     window.history.pushState(null, '', '/matches');
     window.dispatchEvent(new Event('jobdeputy:navigate'));
   });
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).first().click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).first().click();
   const section = await unfold(page, 'Your résumé for Acme');
   await press(section.getByRole('button', { name: 'Approve for auto-apply' }));
   await section.getByText('Approved for auto-apply', { exact: true }).waitFor();
@@ -2770,7 +2803,7 @@ async function toMatchesFitCapped(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/skills-gap');
   await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await press(page.getByRole('button', { name: 'Get my application ready' }));
   await openFold(page.locator('details').filter({ has: page.getByText('Why?', { exact: true }) }));
   await serverWork(
@@ -2793,7 +2826,7 @@ async function unfold(page: Page, name: string): Promise<Locator> {
 async function toTailoring(page: Page) {
   await toMatches(page);
   // Before the press: the work passes on the page's clock (serverWork), which now stands still.
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
   await press(page.getByRole('button', { name: 'Get my application ready' }));
   await page.getByRole('heading', { name: 'Getting your résumé ready…' }).waitFor();
@@ -2811,7 +2844,7 @@ async function toJobAt(page: Page, board: string) {
   await findJobs(page, `boards.greenhouse.io/${board}`);
   await serverWork(page, page.getByText('Done with boards.greenhouse.io: 12 jobs read.'));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
 }
 
@@ -2904,7 +2937,7 @@ async function toResumePreview(page: Page) {
  */
 async function toCoverLetter(page: Page) {
   await toMatches(page);
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   const section = await unfold(page, 'Cover letter');
   await press(section.getByRole('button', { name: 'Write cover letter' }));
   await serverWork(page, section.getByText(/from your base résumé\.$/));
@@ -2967,7 +3000,7 @@ async function toAssistantDrafts(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/drafted');
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await unfold(page, 'Your résumé for Drafted');
   await unfold(page, 'Cover letter');
   await page.getByRole('article', { name: 'Claude drafted a résumé for this company' }).waitFor();
@@ -2994,7 +3027,7 @@ async function toAssistantDraftSkillsUsed(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/skills-drafted');
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await unfold(page, 'Your résumé for Skills drafted');
   const card = page.getByRole('article', { name: 'Claude drafted a résumé for this company' });
   await card.getByText(/^Skills match for this job: 91%/).waitFor();
@@ -3011,7 +3044,7 @@ async function toAssistantDraftSkillsUsed(page: Page) {
  */
 async function toMatchesCooling(page: Page) {
   await toCoolingCompany(page);
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await page.getByText(/^You reached the limit of 3 applications to Cooling co/).waitFor();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
 }
@@ -3028,7 +3061,7 @@ async function toMatchesCoolingHeld(page: Page) {
   await findJobs(page, 'boards.greenhouse.io/packet-co');
   await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
   await openTab(page, 'Jobs for you');
-  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
   await page.getByText(/^Your deputy is applying to Packet co now\./).waitFor();
   await page.getByText(/Design and run TypeScript services on AWS/).waitFor();
 }
@@ -3157,7 +3190,7 @@ export async function toApplicationsGroups(page: Page) {
     'Staff Software Engineer, Payments',
     'Platform Engineer, Developer Experience',
   ]) {
-    await page.getByRole('button', { name: title }).click();
+    await page.getByRole('button', { name: title, exact: true }).click();
     const employer = page.waitForEvent('popup');
     await press(page.getByRole('link', { name: /^Apply without tailoring/ }));
     await (await employer).close();

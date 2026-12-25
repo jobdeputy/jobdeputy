@@ -138,6 +138,7 @@ function setup(fetchImpl: FetchFn = async () => page(), fitInputs: FitInputs = N
       }),
     ),
     now: () => NOW,
+    putAsideAmong: vi.fn(async (): Promise<Set<string>> => new Set()),
     sightings: vi.fn(
       async (_u: string, _ids: string[]) =>
         new Map<string, { readAt: string; closedAt?: string }>(),

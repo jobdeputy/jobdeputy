@@ -192,7 +192,7 @@ describe('POST /me/tailorings', () => {
   });
 
   it(`takes at most ${TAILORING_JOBS} jobs, leaving out closed and hidden ones`, async () => {
-    const shown = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [job(n), { p: 100 - n }]));
+    const shown = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((n) => [job(n), { p: 100 - n }]));
     const { deps, runs } = setup({
       shown: { get: async () => ({ version: 1, shown }) },
       jobs: {
@@ -212,6 +212,8 @@ describe('POST /me/tailorings', () => {
                   }
                 : {}),
               ...(id === job(3) ? { limitState: 'over_limit' } : {}),
+              // #1037: the best one, put aside by the person.
+              ...(id === job(0) ? { putAside: { at: NOW.toISOString() } } : {}),
             }),
           ),
       },
@@ -795,6 +797,7 @@ describe('cover letters (#51 PR D)', () => {
     for (const over of [
       { closedAt: NOW.toISOString() },
       { limitState: 'over_limit' as const },
+      { putAside: { at: NOW.toISOString() } },
       { filter: { state: 'not_relevant' } },
     ]) {
       const { deps, runs } = setup({

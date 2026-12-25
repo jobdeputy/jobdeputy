@@ -61,6 +61,7 @@ import {
   passesSponsorFilter,
   picksDay,
   problem,
+  putAsideBody,
   type RankedJob,
   rankedJobSchema,
   rankShown,
@@ -99,6 +100,9 @@ export interface JobsDeps {
     | 'setSentWith'
     | 'setFollowUp'
     | 'setNote'
+    | 'setPutAside'
+    | 'bringBack'
+    | 'listPutAside'
     | 'removeCatalogRef'
     | 'dropMatchedApply'
   >;
@@ -113,8 +117,8 @@ export interface JobsDeps {
   ) => Promise<{ status: string; adapter?: string } | undefined>;
   /** #385: the catalog's switches (a match is shown only while the catalog answers people). */
   catalogSwitches?: () => Promise<CatalogSwitches>;
-  /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
-  companies: Pick<CompanyLimitRepository, 'listShown'>;
+  /** #49: each company's shown jobs (`usage` `COMPANY#` items); #1037: one job's place there. */
+  companies: Pick<CompanyLimitRepository, 'listShown' | 'setPlace'>;
   /** #554: where the person needs visa sponsorship (Matches puts known sponsors first there). */
   applicants: Pick<ApplicantRepository, 'get'>;
   /**
@@ -143,6 +147,11 @@ export interface JobsDeps {
    * Off, one sent is refused as any body the route doesn't know, so none is ever said saved.
    */
   applicationNotes?: boolean;
+  /**
+   * #1037: whether a person can put a job aside in this stage (`putAside` in `STAGES`). Off, the
+   * change and the list are refused as any the route doesn't know; a job put aside before stays so.
+   */
+  putAside?: boolean;
 }
 
 /** Arguments left out from the last one given (a call without them stays as it was). */
@@ -166,6 +175,7 @@ export function defaultDeps(): JobsDeps {
     CATALOG_BOARDS_TABLE_NAME,
     CATALOG_SWITCHES_PARAMETER,
     APPLICATION_NOTES,
+    PUT_ASIDE,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
@@ -206,6 +216,7 @@ export function defaultDeps(): JobsDeps {
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
     autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
     applicationNotes: APPLICATION_NOTES === 'on',
+    putAside: PUT_ASIDE === 'on',
     ...(CATALOG_JOBS_TABLE_NAME
       ? {
           catalogJob: (boardKey: string, jobId: string) =>
@@ -489,6 +500,13 @@ const webOnlyOf = (j: Pick<JobSummaryItem, 'followUp' | 'note'>) => ({
   ...(j.note ? { note: j.note } : {}),
 });
 
+/**
+ * #1037: when the person put it aside, and why: the web app only, as their follow-up. A list anyone
+ * else reads leaves the job out, and one read by its ID says only that it is `hidden`.
+ */
+const putAsideOf = (j: Pick<JobSummaryItem, 'putAside'>) =>
+  j.putAside ? { putAside: j.putAside } : {};
+
 /** One job in full. Descriptions are plain text; clients must still render them as text. */
 export function jobView(j: Job) {
   return {
@@ -501,6 +519,7 @@ export function jobView(j: Job) {
     firstCrawlId: j.firstCrawlId,
     lastCrawlId: j.lastCrawlId,
     ...webOnlyOf(j),
+    ...putAsideOf(j),
   };
 }
 
@@ -631,7 +650,8 @@ const MATCHES_PARALLEL = 4;
 
 /**
  * #551: the newest day's daily top 3, best first, whatever became of them since (applied
- * to, hidden and closed ones too: `status`, `hidden`); one the person no longer has is left out. `picks` is
+ * to, hidden and closed ones too: `status`, `hidden`); one the person no longer has, or (#1037) put
+ * aside, is left out. `picks` is
  * null when none was ever made. `pick` says why: the target role matched, and what the pay said.
  */
 async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilter) {
@@ -653,7 +673,8 @@ async function latestPicks(userId: string, deps: JobsDeps, sponsor?: SponsorFilt
     },
     jobs: picks.jobs.flatMap(({ jobId, role, pay }) => {
       const job = byId.get(jobId);
-      if (!job || !passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor)) return [];
+      if (!job || job.putAside || !passesSponsorFilter(sponsorshipOf(job).sponsorship, sponsor))
+        return [];
       return [{ ...jobSummary(job), pick: { ...(role ? { role } : {}), ...(pay ? { pay } : {}) } }];
     }),
   };
@@ -855,12 +876,14 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       const query = jobsPageQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const { limit, cursor, view, sponsor } = query.data;
+      if (view === 'put_aside') return putAsidePage(caller, limit, cursor, deps, requestId);
       const page = await deps.repo.list(caller.userId, limit, cursor, view);
       return json(200, {
         // #399: filtered within the page, so a page can hold fewer than `limit` (even none) and
         // still have a next one.
+        // #1037: `all` has the hidden jobs too, but never one put aside: its own view has those.
         jobs: page.items
-          .filter((j) => passesSponsorFilter(sponsorshipOf(j).sponsorship, sponsor))
+          .filter((j) => !j.putAside && passesSponsorFilter(sponsorshipOf(j).sponsorship, sponsor))
           .map(jobSummary),
         ...(page.next !== undefined ? { nextCursor: page.next } : {}),
       });
@@ -1074,6 +1097,10 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       if (!id.success) return validationProblem(id.error, requestId);
       const raw = parseJsonBody(event.body, event.isBase64Encoded);
       if (raw === undefined) return problem(400, 'Invalid JSON', { requestId });
+      // #1037: a body with `putAside` is that alone, on this route so it needs none of its own.
+      if (deps.putAside === true && Object.hasOwn(Object(raw), 'putAside')) {
+        return changePutAside(caller.userId, id.data, raw, deps, requestId);
+      }
       // #1021: a body with `note` is the note alone, on this route so it needs none of its own.
       const isNote = deps.applicationNotes === true && Object.hasOwn(Object(raw), 'note');
       const body = isNote ? applicationNoteBody.safeParse(raw) : followUpBody.safeParse(raw);
@@ -1126,6 +1153,96 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
     default:
       return problem(404, 'Not found', { requestId });
   }
+}
+
+/**
+ * #1037: the jobs the person put aside (`GET /me/jobs?view=put_aside`), in key order; the web app's
+ * alone, and only where the stage has it on.
+ */
+async function putAsidePage(
+  caller: Pick<Caller, 'userId' | 'webScope'>,
+  limit: number,
+  cursor: string | undefined,
+  deps: JobsDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  if (!caller.webScope) return problem(403, 'Forbidden', { requestId });
+  if (deps.putAside !== true) {
+    return problem(400, 'Invalid request', { detail: 'Unknown view.', requestId });
+  }
+  const page = await deps.repo.listPutAside(caller.userId, limit, cursor);
+  return json(200, {
+    jobs: page.items.map((j) => ({ ...jobSummary(j), ...putAsideOf(j) })),
+    ...(page.next !== undefined ? { nextCursor: page.next } : {}),
+  });
+}
+
+/**
+ * #1037: puts a job aside, says why, or brings it back (`PUT /me/jobs/{jobId}/follow-up` with
+ * `putAside`; the web app only, checked by the route). Then its place at its company: given up at
+ * once, or taken again as it was ranked. The place is a write of its own, after the job's: a failure
+ * between the two is put right by trying again (each write is safe to repeat) or by the next crawl.
+ */
+async function changePutAside(
+  userId: string,
+  jobId: string,
+  raw: unknown,
+  deps: JobsDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const body = putAsideBody.safeParse(raw);
+  if (!body.success) return validationProblem(body.error, requestId);
+  const { putAside } = body.data;
+  const entity = { type: 'job', id: jobId };
+  try {
+    // The history says that it happened, never why.
+    const result = putAside
+      ? await deps.repo.setPutAside(
+          userId,
+          jobId,
+          putAside,
+          deps.audit('job.put_aside', entity, 'Put aside'),
+        )
+      : await deps.repo.bringBack(
+          userId,
+          jobId,
+          deps.audit('job.brought_back', entity, 'Brought back'),
+          () => expiresAt(deps),
+        );
+    if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+    const { job } = result;
+    if (result.kind === 'applied') {
+      return problem(409, 'Applied', {
+        detail: 'You applied to this job: change its stage instead.',
+        code: 'already-applied',
+        requestId,
+        job: jobView(job),
+      });
+    }
+    if (putAside) {
+      // It is put aside whatever happens here: a place not freed now is by the next crawl.
+      await deps.companies
+        .setPlace(userId, job.companyKey, jobId, undefined)
+        .catch((error: Error) => logger.warn('Place of a job put aside not freed', error));
+    } else if (job.closedAt === undefined && !isHidden(job)) {
+      await deps.companies.setPlace(userId, job.companyKey, jobId, placeOf(job));
+    }
+    return json(200, jobView(job));
+  } catch (error) {
+    const busy = concurrentUpdateProblem(error, requestId);
+    if (busy) return busy;
+    throw error;
+  }
+}
+
+/** #1037: what a job is ranked by at its company, as the crawl and the scoring run rank it. */
+function placeOf(job: Job) {
+  return {
+    p: job.filter?.priority ?? 0,
+    ...(job.filter?.wordsOnly ? { w: true as const } : {}),
+    ...(job.postedAt ? { t: job.postedAt } : {}),
+    ...(job.relevance ? { s: job.relevance.score } : {}),
+  };
 }
 
 /** "1 day", "30 days". */

@@ -194,7 +194,9 @@ test('a remote job’s pane says Remote once, on one line with its place (#1095)
   page,
 }) => {
   await open(page, 'matches');
-  await page.getByRole('button', { name: 'Platform Engineer, Developer Experience' }).click();
+  await page
+    .getByRole('button', { name: 'Platform Engineer, Developer Experience', exact: true })
+    .click();
   const header = page.getByRole('dialog').locator('header');
   await expect(header.getByRole('heading', { level: 2 })).toHaveText(
     'Platform Engineer, Developer Experience',

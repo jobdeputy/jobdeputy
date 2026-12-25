@@ -51,7 +51,7 @@ A day is made once. Changing a role or a setting changes the next day's picks.
 2. **The filter:** `jobFilter`, as for Matches and `search_jobs`, and one rule more: a job whose text refuses sponsorship is left out where the person needs it (a published line has no description, which is where the filter looks for this).
 3. **Left out:**
    - a job first seen more than 30 days ago;
-   - a job the person has, at any stage or hidden, the posting a brought job was matched to, or a repost of one they have;
+   - a job the person has, at any stage, hidden or put aside (#1037), the posting a brought job was matched to, or a repost of one they have;
    - a job picked before;
    - a company at the application limit, on every board it is known by;
    - a company with all its places in Matches taken: a pick there would be hidden, or would hide another job.

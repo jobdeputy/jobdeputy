@@ -76,7 +76,7 @@ export interface RelevanceWorkerDeps {
   fitInputs: (userId: string) => Promise<FitInputs>;
   /** The start of the default résumé's text, when there is one. */
   resume: (userId: string) => Promise<string | undefined>;
-  jobs: Pick<JobRepository, 'getMany' | 'applyRelevance' | 'markOverLimit'>;
+  jobs: Pick<JobRepository, 'getMany' | 'applyRelevance' | 'markOverLimit' | 'putAsideAmong'>;
   shown: ShownStore;
   recordMetrics: typeof recordTaskMetrics;
   auditTable: string;
@@ -144,9 +144,13 @@ export async function processRecord(
   const [inputs, resume] = await Promise.all([deps.fitInputs(userId), deps.resume(userId)]);
   const candidates = crawl.candidates ?? [];
   const order = new Map(candidates.map((id, i) => [id, i]));
-  // Still open and still kept by the filter (a later crawl or the user may have changed it).
+  // Still open and still kept by the filter (a later crawl or the user may have changed it), and
+  // (#1037) not put aside: the person's own key is never spent on one.
   const jobs = (await deps.jobs.getMany(userId, candidates))
-    .filter((j) => j.filter?.state === 'candidate' && j.closedAt === undefined)
+    .filter(
+      (j) =>
+        j.filter?.state === 'candidate' && j.closedAt === undefined && j.putAside === undefined,
+    )
     .sort((a, b) => (order.get(a.jobId) ?? 0) - (order.get(b.jobId) ?? 0));
 
   const version = promptVersion(relevanceTask);
@@ -328,6 +332,7 @@ export async function processRecord(
  * Hides jobs scored below the admin's minimum, and ranks each company's other scored jobs
  * by score through its shown list (T08c's limit). Jobs without a score keep their verdict.
  * #385: a job the person brought is never hidden by its score (they chose it); it is ranked.
+ * #1037: one put aside while the run was at work (read now) takes no place at its company.
  */
 async function applyScores(
   userId: string,
@@ -342,17 +347,19 @@ async function applyScores(
     if (!scores.has(job.jobId)) continue;
     byCompany.set(job.companyKey, [...(byCompany.get(job.companyKey) ?? []), job]);
   }
+  const aside = await deps.jobs.putAsideAmong(userId, [...scores.keys()]);
   const pushedOut: string[] = [];
   let hidden = 0;
   let overLimit = 0;
   for (const [companyKey, companyJobs] of byCompany) {
-    const kept = companyJobs.filter(
+    const present = companyJobs.filter((j) => !aside.has(j.jobId));
+    const kept = present.filter(
       (j) =>
         j.origin === 'pasted' ||
         j.origin === 'agent' ||
         (scores.get(j.jobId) as JobRelevance).score >= inputs.relevanceMinScore,
     );
-    for (const j of companyJobs) {
+    for (const j of present) {
       if (kept.includes(j)) continue;
       hidden += 1;
       const reasons = j.filter?.reasons ?? [];

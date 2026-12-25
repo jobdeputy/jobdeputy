@@ -723,6 +723,27 @@ describe('least privilege (T04)', () => {
     expect(STAGES.prod.applicationNotes).toBe(false);
   });
 
+  it('lets a job be put aside in dev, not in prod: the API and the web app (#1037)', () => {
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    const jobsApi = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('JobsApi'))
+        .map(([, f]) => f.Properties.Environment.Variables.PUT_ASIDE);
+    const webConfig = (template: Template) =>
+      JSON.stringify(
+        Object.values(template.findResources('AWS::SSM::Parameter')).find((p) =>
+          String(p.Properties.Name).endsWith('/web-sign-in'),
+        )?.Properties.Value,
+      );
+    expect(jobsApi(t)).toEqual(['on']);
+    expect(webConfig(t)).toContain('\\"putAside\\":true');
+    expect(jobsApi(prod)).toEqual([undefined]);
+    expect(JSON.stringify(prod.toJSON())).not.toMatch(/PUT_ASIDE|putAside/);
+    expect(STAGES.prod.putAside).toBe(false);
+  });
+
   it('lets the MCP server read the search settings and roles, and write only those (#498, #615)', () => {
     const onPreferences = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))

@@ -198,10 +198,15 @@ stateDiagram-v2
   hidden_low_score --> expired: 7 days
   counted --> closed: the board no longer lists it
   closed --> expired: 7 days, user never acted
+  counted --> put_aside: the person says Not for me (#1037)
+  put_aside --> counted: brought back
+  put_aside --> closed: the board no longer lists it
   expired --> [*]: DynamoDB TTL deletes it
 ```
 
-`GET /me/jobs` shows **counted** jobs by default; `?view=all` shows everything. A job the user acted on never expires.
+`GET /me/jobs` shows **counted** jobs by default; `?view=all` shows everything but the jobs put aside. A job the user acted on never expires.
+
+A job **put aside** (#1037, [flow](applications.md#putting-a-job-aside-1037)) keeps its verdict and score, but no list shows it, it takes no place at its company and it is not scored again. It outlives the 7 days while its posting is open, so a later crawl that lists the posting finds the job, mark and all, and never brings it in as new.
 
 `GET /me/companies` (#49) shows the same counted jobs **by company**: it reads the user's `COMPANY#` items, ranks the companies by their best job (the same order the worker ranks a company's jobs: AI score, role priority, newest), pages them (10 at a time, an opaque cursor), and batch-reads that page's job summaries (consistent, no descriptions). Jobs hidden or closed since are left out, and a company left with none gives its place to the next one. At most 3 jobs per company by default (the admin's `companyJobsDefault`, [runbook](../runbooks/crawl-limits.md)); the list applies the user's limit at once, the crawl from each company's next crawl. A crawl that re-ranks between two pages can move a company across the cursor (repeated or missed): the web app drops repeats and reads from the first page again when a crawl ends.
 

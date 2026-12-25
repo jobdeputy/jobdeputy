@@ -66,12 +66,16 @@ function deps(over: Partial<JobsDeps> = {}, job = held()) {
       }),
     ),
     dropMatchedApply: vi.fn(async () => true),
+    setPutAside: vi.fn(async () => ({ kind: 'not-found' as const })),
+    bringBack: vi.fn(async () => ({ kind: 'not-found' as const })),
+    listPutAside: vi.fn(async () => ({ items: [] })),
     removeCatalogRef: vi.fn(async () => ({ kind: 'ok' as const, job })),
   };
   const none = vi.fn(async () => undefined);
   const d: JobsDeps = {
     repo,
     companies: {
+      setPlace: vi.fn(async () => undefined),
       listShown: vi.fn(async () => [
         { companyKey: 'greenhouse:acme', shown: { [J1]: { p: 90 } } } as never,
       ]),
