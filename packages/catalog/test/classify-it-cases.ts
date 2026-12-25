@@ -243,6 +243,20 @@ export const LEVEL_CASES: readonly TitleCase[] = [
   { title: 'Staff SRE', field: 'it', family: 'cloud', level: 'lead' },
   // #799.
   { title: 'Staff DevOps Engineer', field: 'it', family: 'cloud', level: 'lead' },
+  // #1194.
+  {
+    title: '[Coupang Pay] Staff Back-end Engineer (Payment Portal)',
+    field: 'it',
+    family: 'software',
+    level: 'lead',
+  },
+  { title: 'Product Manager (Staff level)', field: 'it', family: 'product', level: 'lead' },
+  {
+    title: 'Product Manager (Senior Staff level)',
+    field: 'it',
+    family: 'product',
+    level: 'principal',
+  },
   {
     title: 'Staff+ Software Engineer, Observability',
     field: 'it',
@@ -1666,11 +1680,33 @@ export const NAMED_WORK_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/** #1194: a security operations centre of computers, and one of cameras and alarms. */
+export const OPERATIONS_CENTRE_CASES: readonly TitleCase[] = [
+  ...it(
+    'security',
+    'Security Operations Center Analyst',
+    'Senior Security Operations Centre Specialist',
+    'Security Operations Center Engineer',
+    'Global Cyber Security Operations Center Analyst',
+    'Cybersecurity Operations Center Operator',
+  ),
+  ...not(
+    'Guards watch cameras and alarms from it.',
+    'Global Security Operations Center Operator',
+    'Global Security Operations Center Specialist',
+    'Security Operations Center Operator',
+    'Security Operations Center Watch Lead',
+    'Manager, Physical Security Operations Center',
+    'Embedded Senior Operations Officer - Global Security Operations Centre',
+  ),
+];
+
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...LEFT_OUT_CASES,
   ...MORE_NAMES_CASES,
   ...AI_RESEARCH_CASES,
   ...NAMED_WORK_CASES,
+  ...OPERATIONS_CENTRE_CASES,
   ...FAMILY_CASES,
   ...LEVEL_CASES,
   ...VARIANT_CASES,

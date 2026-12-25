@@ -598,7 +598,15 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'it compliance' },
       { phrase: 'ict compliance' },
       { phrase: 'information assurance' },
-      { phrase: 'security operations center' },
+      // #1194: cameras, alarms and dispatch are watched from one too.
+      {
+        phrase: 'security operations center',
+        none: ['global', 'physical', 'operator', 'watch', 'officer', 'guard'],
+      },
+      {
+        phrase: 'security operations center',
+        anyOf: ['cyber', 'cybersecurity', 'information', 'siem'],
+      },
       { phrase: 'soc analyst' },
       // #398: the tools and the team of a security operations centre, beside who runs them.
       ...['siem', 'secops'].flatMap((what) =>
@@ -1294,7 +1302,7 @@ const STAFF_BEFORE = [
   ...['devops', 'client platform', 'observability', 'kubernetes', 'aws', 'hpc', 'gpu'],
   ...['application security', 'information security', 'enterprise security', 'cyber', 'iam'],
   ...['offensive security', 'corporate security', 'systems security', 'mission software'],
-  ...['ux', 'user researcher', 'front end', 'salesforce'],
+  ...['ux', 'user researcher', 'front end', 'back end', 'salesforce'],
 ];
 
 /** The roles "Staff" is a level of wherever it starts the title (#892). */
@@ -1329,6 +1337,9 @@ const IT_LEVELS: FieldPack['levels'] = [
     level: 'principal' as const,
   })),
   ...STAFF_BEFORE.map((role) => ({ phrase: `Staff+ ${role}`, level: 'lead' as const })),
+  // #1194: "Product Manager (Staff level)".
+  { phrase: 'Senior Staff level', level: 'principal' },
+  { phrase: 'Staff level', level: 'lead' },
   { phrase: 'Module Lead', level: 'lead' },
   { phrase: 'Fresher', level: 'junior' },
   // Any other IT role a title starts with "Staff" before (#892): "Staff Spacecraft Platform
