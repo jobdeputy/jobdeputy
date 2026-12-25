@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from '../src/widen.js';
+import {
+  aloneWords,
+  byKnownName,
+  inSupportLines,
+  widened,
+  withoutSkills,
+  withoutTier,
+} from '../src/widen.js';
 
 type Call = ReturnType<typeof readWish>['call'];
 
@@ -1509,5 +1516,61 @@ describe('a visa, a notice period and a line of support (#1147)', () => {
     'first line manager',
   ])('keeps "%s"', (line) => {
     expect(widened(line, ['GB'])).toBeUndefined();
+  });
+});
+
+describe('other names for what the search knows (#1149)', () => {
+  it.each([
+    ['ba jobs', 'business analyst jobs'],
+    ['ba', 'business analyst'],
+    ['ba remote', 'business analyst remote'],
+    ['senior ba in Austin', 'senior business analyst in Austin'],
+    ['azure ad engineer', 'entra id engineer'],
+    ['software engineer security cleared', 'software engineer security clearance'],
+    ['software engineer rtp', 'software engineer research triangle park'],
+    ['data analyst in RTP, NC', 'data analyst in research triangle park, NC'],
+    ['software engineer in rtp remote', 'software engineer in research triangle park remote'],
+    ['aws devops in Austin', 'devops engineer aws in Austin'],
+    ['senior devops azure', 'senior devops engineer azure'],
+    ['aws devops bangalore', 'devops engineer aws bangalore'],
+    ['remote ba', 'remote business analyst'],
+    ['ba vacancies', 'business analyst vacancies'],
+    ['ba in rtp', 'business analyst in research triangle park'],
+    ['rtp jobs', 'research triangle park jobs'],
+    ['looking for ba jobs in Austin', 'business analyst jobs in Austin'],
+    ['remote aws dev ops', 'remote devops engineer aws'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(byKnownName(line, ['US'])).toBe(job);
+  });
+
+  it.each([
+    'rtp engineer',
+    'ba degree',
+    'BA in Psychology',
+    'BA graduate',
+    'ba jobs in Bangalore',
+    'azure devops developer',
+    'devops aws engineer',
+    'aws devops internship',
+    'java developer azure devops',
+  ])('keeps "%s"', (line) => {
+    expect(byKnownName(line, ['US'])).toBeUndefined();
+  });
+
+  it('reads "trainee BA" as the job and "BA graduate" as the degree', () => {
+    const read = (typed: string) => byKnownName(widened(typed, ['US']) ?? typed, ['US'], typed);
+    expect(read('trainee ba')).toContain('business analyst');
+    expect(read('ba graduate scheme jobs in Austin')).toContain('business analyst');
+    for (const typed of ['BA graduate jobs in Austin', 'BA recent graduate', 'BA  (graduate)'])
+      expect(read(typed)).toBeUndefined();
+  });
+
+  it('keeps "RTP" as typed outside the US', () => {
+    expect(byKnownName('software engineer rtp', ['GB'])).toBeUndefined();
+  });
+
+  it('reads "BA" as a job in India only where another country is named', () => {
+    expect(byKnownName('ba jobs', ['IN'])).toBeUndefined();
+    expect(byKnownName('ba jobs in London', ['IN'])).toBe('business analyst jobs in London');
   });
 });
