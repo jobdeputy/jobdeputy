@@ -66,7 +66,7 @@ const AFTER_COUNTRY = /^ ?[-–—:,] ?(?=[^\s])/;
 const BEFORE_COUNTRY = /[\s.,–—-]$/;
 
 /** "Non-US", "Outside the UK": the country is where the job is not. */
-const EXCLUDES = /\b(?:non|not|no|outside|except|excluding|excl)\b/i;
+const EXCLUDES = /\b(?:non|not|no|ex|outside|except|excluding|excl|without|but)\b/i;
 
 /** One part of a text that names several places. */
 export interface PlacePart {
@@ -272,6 +272,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     // A town the packs do not know there, before a state or a country they do ("Malvern, PA").
     const townIn = (): PackPlace | undefined => {
       if (quals.length === 0) return undefined;
+      // "US, UK": two countries, not a town called US in the UK.
+      if (heads.get(head)?.some((reading) => reading.kind === 'country')) return undefined;
       // "Casablanca, MA" is Morocco's, not a town in Massachusetts.
       if (elsewhere.has(head)) return undefined;
       const sure = rest.every(
@@ -308,13 +310,24 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
   const isCountry = (text: string) =>
     qualifiers.get(placeKey(text))?.every((reading) => reading.kind === 'country') === true;
 
+  /** Sure enough to stand beside another place: a country, or a city its pack has. */
+  const isKnown = (text: string, place: PackPlace) => place.city !== undefined || isCountry(text);
+
   /** "UK - London", "US, MA, Lexington": the place that comes with its country, in order. */
   const inCountry = (words: string, country: string): PlacePart[] | undefined => {
+    // "US & UK", "US, UK and India": a place each.
+    const named = [...words.split(/,|&| and /).map(tidyPart), country];
+    if (named.every(isCountry)) {
+      return named.flatMap((text) => {
+        const place = read(text);
+        return place ? [{ text, place }] : [];
+      });
+    }
     const place = read(country);
-    const alone = read(words);
+    const alone = words.includes(',') ? read(words) : undefined;
     if (place && alone && alone.country !== place.country) {
-      // "US & UK", "India - US": two places. "US - Manchester" may be either's: not sure.
-      return isCountry(words) || words.includes(',')
+      // "London, UK - US": two places. "Panaji, GA, India" is not in Georgia.
+      return isKnown(words, alone)
         ? [
             { text: words, place: alone },
             { text: country, place },
@@ -336,25 +349,26 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
    * parts when it names two places.
    */
   const respelled = (text: string): PlacePart[] | undefined => {
-    if (text.length > MAX_PLACE || EXCLUDES.test(text)) return undefined;
+    if (text.length > MAX_PLACE) return undefined;
     const whole = text.trim().replace(MARKET_AFTER, '');
     const plain = read(whole);
-    if (plain) return [{ text: whole, place: plain }];
+    if (plain && !EXCLUDES.test(whole)) return [{ text: whole, place: plain }];
     // "London, United Kingdom - Deliveroo", "St. Louis, MO - Globe": the place, then a note.
     // "San Francisco, CA - New York, NY": two places.
     const dash = whole.search(/ [-–—] /);
     const before = dash > 0 ? whole.slice(0, dash) : '';
-    const place = before.includes(',') ? read(before) : undefined;
+    const place = before.includes(',') && !EXCLUDES.test(before) ? read(before) : undefined;
     if (place) {
       const after = whole.slice(dash + 3).trim();
       const next = read(after);
-      return next && (after.includes(',') || next.country !== place.country)
+      return next && isKnown(after, next) && (after.includes(',') || next.country !== place.country)
         ? [
             { text: before, place },
             { text: after, place: next },
           ]
         : [{ text: whole, place }];
     }
+    if (EXCLUDES.test(whole)) return undefined;
     // "San Mateo, CA United States", "Northeast - United States".
     const last = written.find(
       (name) => whole.endsWith(name) && BEFORE_COUNTRY.test(whole.slice(0, -name.length)),
@@ -400,8 +414,9 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
       }
       const place = read(readable);
       const again = place ? undefined : respelled(said);
-      if (again !== undefined && again.length > 1) out.push(...again);
-      else {
+      if (again !== undefined && again.length > 1) {
+        for (const one of again) out.push({ ...one, text: tidyPart(one.text) });
+      } else {
         const only = place ?? again?.[0]?.place;
         out.push(only ? { text: words, place: only } : { text: words });
       }

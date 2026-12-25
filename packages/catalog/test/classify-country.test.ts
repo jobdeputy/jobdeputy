@@ -181,6 +181,11 @@ describe('places', () => {
       ['San Francisco, CA - New York, NY', [sanFrancisco, newYork]],
       ['New York, NY - London, UK', [newYork, london]],
       ['US & UK', [{ country: 'US' }, { country: 'GB' }]],
+      ['US, UK', [{ country: 'US' }, { country: 'GB' }]],
+      ['US, UK & India', [{ country: 'US' }, { country: 'GB' }, { country: 'IN' }]],
+      ['US - Manchester', [{ country: 'US', region: 'NH', city: 'Manchester' }]],
+      ['London, UK - No sponsorship', [london]],
+      ['San Jose, CA - Engineering, US', [{ country: 'US', region: 'CA', city: 'San Jose' }]],
       ['Remote - India - US', [{ country: 'IN' }, { country: 'US' }]],
       [
         'San Francisco, CA • New York, NY • United States',
@@ -193,9 +198,17 @@ describe('places', () => {
       ...['Germany - Berlin', 'Berlin, Germany - HQ', 'Toronto, ON - HQ', 'Latin America'],
       ...['Dublin, Ireland, EMEA', 'EMEA', 'USAGE', 'Paris - Industry', 'Office - Focus'],
       ...['Remote - Non-US', 'Outside US', 'Remote (Outside the United States)'],
+      ...['Remote - Ex-US', 'Anywhere but US', 'Panaji, GA, India', 'Dehradun, UK, India'],
     ]) {
       expect(read(text), text).toEqual([]);
     }
+    // Each of two places is kept as the field wrote it, less its workplace words.
+    expect(
+      readJobPlaces([{ text: 'San Francisco, CA (Hybrid) - New York, NY (Hybrid)' }]).locations,
+    ).toEqual([
+      { text: 'San Francisco, CA', ...sanFrancisco },
+      { text: 'New York, NY', ...newYork },
+    ]);
     // A field only: a sentence is still read strictly.
     expect(readPlace('UK - London')).toBeUndefined();
   });
