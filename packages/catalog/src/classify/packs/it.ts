@@ -605,7 +605,10 @@ const IT_RULES: readonly TitleRule[] = [
       },
       {
         phrase: 'security operations center',
-        anyOf: ['cyber', 'cybersecurity', 'information', 'siem'],
+        anyOf: [
+          ...['cyber', 'cybersecurity', 'information', 'siem'],
+          ...['analyst', 'engineer', 'architect'],
+        ],
       },
       { phrase: 'soc analyst' },
       // #398: the tools and the team of a security operations centre, beside who runs them.
@@ -1321,6 +1324,9 @@ const IT_LEVELS: FieldPack['levels'] = [
   { phrase: 'Principal Member of Technical Staff', level: 'principal' },
   { phrase: 'Member of Technical Staff' },
   { phrase: 'Member Technical Staff' },
+  // #1194
+  { phrase: 'Members of Technical Staff' },
+  { phrase: 'Member of the Technical Staff' },
   // "SDE-2" and "SDE 2" are the same words; "Software Development Engineer II" is "SDE II".
   { phrase: 'SDE-1', level: 'junior', grade: true },
   { phrase: 'SDE I', level: 'junior', grade: true },
@@ -1338,8 +1344,8 @@ const IT_LEVELS: FieldPack['levels'] = [
   })),
   ...STAFF_BEFORE.map((role) => ({ phrase: `Staff+ ${role}`, level: 'lead' as const })),
   // #1194: "Product Manager (Staff level)".
-  { phrase: 'Senior Staff level', level: 'principal' },
-  { phrase: 'Staff level', level: 'lead' },
+  { phrase: 'Engineer Staff level', level: 'lead' },
+  { phrase: 'Manager Staff level', level: 'lead' },
   { phrase: 'Module Lead', level: 'lead' },
   { phrase: 'Fresher', level: 'junior' },
   // Any other IT role a title starts with "Staff" before (#892): "Staff Spacecraft Platform

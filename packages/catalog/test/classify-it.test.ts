@@ -77,7 +77,7 @@ describe('the IT field pack (#377)', () => {
       const titled = [...LEVEL_CASES, ...IT_TITLE_CASES].some((one) =>
         one.title
           .toLowerCase()
-          .replace(/[-\s]+/g, ' ')
+          .replace(/[-\s()]+/g, ' ')
           .includes(words.replace(/[-\s]+/g, ' ')),
       );
       expect(titled, phrase).toBe(true);

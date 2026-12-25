@@ -445,7 +445,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #1192: roles of any field whose title names software work.
   22: '2694d6f6f60ffef1',
   // #1194: guards' security operations centres; "Staff" before "back end".
-  23: 'b34038367fe5da07',
+  23: '1623420c4c1748ed',
 };
 
 /**

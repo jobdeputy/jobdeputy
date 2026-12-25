@@ -252,11 +252,24 @@ export const LEVEL_CASES: readonly TitleCase[] = [
   },
   { title: 'Product Manager (Staff level)', field: 'it', family: 'product', level: 'lead' },
   {
-    title: 'Product Manager (Senior Staff level)',
+    title: 'IT Support Technician (Staff level)',
     field: 'it',
-    family: 'product',
-    level: 'principal',
+    family: 'it-support',
+    level: null,
   },
+  {
+    title: 'Member of the Technical Staff, Software Engineer',
+    field: 'it',
+    family: 'software',
+    level: null,
+  },
+  {
+    title: 'Members of Technical Staff - Back-End Engineer',
+    field: 'it',
+    family: 'software',
+    level: null,
+  },
+  { title: 'Founding Engineer (Staff level)', field: 'it', family: 'software', level: 'lead' },
   {
     title: 'Staff+ Software Engineer, Observability',
     field: 'it',
@@ -1689,6 +1702,10 @@ export const OPERATIONS_CENTRE_CASES: readonly TitleCase[] = [
     'Security Operations Center Engineer',
     'Global Cyber Security Operations Center Analyst',
     'Cybersecurity Operations Center Operator',
+    'Security Operations Center Analyst, Global Technology',
+    'Global Security Operations Center Engineer',
+    'Security Operations Center Analyst - Air National Guard',
+    'Security Operations Center Watch Analyst',
   ),
   ...not(
     'Guards watch cameras and alarms from it.',
