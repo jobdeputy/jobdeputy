@@ -346,7 +346,8 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         // By another name (#1149), "L2 support" as the UK says it (#958), then without its tier (#1091); last, the job without
         // the skills no open one names.
         for (const other of [byKnownName, inSupportLines, withoutTier, withoutSkills])
-          for (const line of [asked.data.query, ...lines]) lines.push(line && other(line, home));
+          for (const line of [asked.data.query, ...lines])
+            lines.push(line && other(line, home, asked.data.query));
         for (const line of new Set(lines)) {
           if (line === undefined) continue;
           const again = await instead(line);

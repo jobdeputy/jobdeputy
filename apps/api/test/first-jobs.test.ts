@@ -551,6 +551,13 @@ describe('GET /me/open-jobs (#875)', () => {
     expect(asked.indexOf('entra id engineer')).toBeGreaterThan(asked.indexOf('azure ad engineer'));
   });
 
+  it('never looks for a business analyst for "BA graduate jobs" (#1149)', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValue({ jobs: [], total: 0, countries: ['US'] });
+    await route(typed({ query: 'BA graduate jobs in Austin' }), deps);
+    expect(JSON.stringify(search.mock.calls)).not.toContain('business analyst');
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {

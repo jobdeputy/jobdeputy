@@ -1547,7 +1547,7 @@ describe('other names for what the search knows (#1149)', () => {
     'rtp engineer',
     'ba degree',
     'BA in Psychology',
-    'BA entry level',
+    'BA graduate',
     'ba jobs in Bangalore',
     'azure devops developer',
     'devops aws engineer',
@@ -1555,6 +1555,12 @@ describe('other names for what the search knows (#1149)', () => {
     'java developer azure devops',
   ])('keeps "%s"', (line) => {
     expect(byKnownName(line, ['US'])).toBeUndefined();
+  });
+
+  it('reads "trainee BA" as the job and "BA graduate" as the degree', () => {
+    const read = (typed: string) => byKnownName(widened(typed, ['US']) ?? typed, ['US'], typed);
+    expect(read('trainee ba')).toContain('business analyst');
+    expect(read('BA graduate jobs in Austin')).toBeUndefined();
   });
 
   it('keeps "RTP" as typed outside the US', () => {

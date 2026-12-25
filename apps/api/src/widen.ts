@@ -768,17 +768,19 @@ const CLOUD_DEVOPS = new RegExp(
   `^(${SAID_BEFORE})(?:(aws|azure|gcp) dev[ -]?ops|dev[ -]?ops (aws|azure|gcp))${NO_ROLE_NEXT}(?=$|[ ,])`,
   'i',
 );
-/** Not "BA graduate", which is read as "BA entry level" by then. */
-const BA_FIRST = new RegExp(
-  `^(${SAID_BEFORE})ba(?=$|[ ,])(?! (?:entry level|graduates?|grads?)\\b)`,
-  'i',
-);
+const BA_FIRST = new RegExp(`^(${SAID_BEFORE})ba(?=$|[ ,])`, 'i');
+const BA_DEGREE = /\bba,? (?:graduates?|grads?|degrees?)\b/i;
 /** Research Triangle Park, alone, after "in" or a job. A network protocol too: "RTP engineer". */
 const RTP =
   /(?<=^|\b(?:in|near|engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? )rtp(?=$|,? nc$| (?:jobs?|remote|hybrid|on-?site|(?:full|part)[ -]time)$)/i;
 
 /** #1149: a try of its own, by the name the search knows: "Azure AD" is Entra ID's old one. */
-export function byKnownName(typed: string, home: readonly string[] = []): string | undefined {
+export function byKnownName(
+  typed: string,
+  home: readonly string[] = [],
+  /** Before it was cleaned: "BA graduate" is "BA entry level" by then. */
+  first = typed,
+): string | undefined {
   const asked = typed.replace(OPENING, '');
   let line = asked
     .replace(/\bazure (?:ad|active directory)\b/gi, 'entra id')
@@ -789,7 +791,7 @@ export function byKnownName(typed: string, home: readonly string[] = []): string
         `${level}devops engineer ${before ?? after}`,
     );
   if (home[0] === 'US') line = line.replace(RTP, 'research triangle park');
-  if (BA_FIRST.test(line)) {
+  if (BA_FIRST.test(line) && !BA_DEGREE.test(first)) {
     // "BA in psychology" is a degree, and "BA" alone is one in India.
     const rest = line
       .replace(BA_FIRST, 'jobs')
