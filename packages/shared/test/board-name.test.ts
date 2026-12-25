@@ -12,6 +12,7 @@ describe('the company a board names (#1173)', () => {
     ['greenhouse:applied', 'Applied'],
     ['greenhouse:acme-robotics', 'Acme Robotics'],
     ['lever:acme_labs', 'Acme Labs'],
+    ['lever:eu:acme-robotics', 'Acme Robotics'],
     ['workday:cadence.wd1.myworkdayjobs.com/site', 'Cadence'],
     ['ashby:acme.io', 'acme.io'],
     ['acme', 'Acme'],

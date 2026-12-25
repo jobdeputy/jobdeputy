@@ -72,6 +72,7 @@ describe('one company, however its name is written', () => {
       'applied',
       'appliedintuition',
     ]);
+    expect(jobEmployerKeys({ companyKey: 'lever:eu:sample' })).toEqual(['sample']);
     expect(jobEmployerKeys({ companyKey: 'site:sample.example' })).toEqual([]);
     expect(jobEmployerKeys({})).toEqual([]);
   });

@@ -39,7 +39,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
-import { boardCompanyName } from '@jobdeputy/shared/board-name';
+import { boardAddress, boardCompanyName } from '@jobdeputy/shared/board-name';
 import { ANY_CLEARANCE, askedSkills, isSkillName } from './asked-skills.js';
 import { searchCounter } from './search-counts.js';
 
@@ -863,6 +863,8 @@ function kept(line: SnapshotLine): Kept | undefined {
   const title = titleWords(line.title);
   const plain = plainWords(line.title);
   const company = titleWords(companyName);
+  // Its board's address finds it too, where that is no name: "horizon3ai".
+  const address = line.companyName ? [] : titleWords(boardAddress(line.boardKey));
   const plainCompany = plainWords(companyName);
   const sameCompany = plainCompany.join(' ') === company.join(' ');
   return {
@@ -886,13 +888,13 @@ function kept(line: SnapshotLine): Kept | undefined {
     skills: clearances.length > 0 ? [...skills, ...clearances, ANY_CLEARANCE] : skills,
     namedSkills: skills,
     title,
-    text: [...title, ...company],
+    text: [...title, ...company, ...address],
     ...(plain.join(' ') === title.join(' ') && sameCompany
       ? {}
       : {
           plain: {
             title: plain,
-            text: [...plain, ...company, ...(sameCompany ? [] : plainCompany)],
+            text: [...plain, ...company, ...(sameCompany ? [] : plainCompany), ...address],
           },
         }),
     spelled: SPELLINGS.map((spell, at) =>

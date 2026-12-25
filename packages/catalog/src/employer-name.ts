@@ -1,4 +1,4 @@
-import { boardCompanyName } from '@jobdeputy/shared/board-name';
+import { boardAddress, boardCompanyName } from '@jobdeputy/shared/board-name';
 import { cleanedName } from '@jobdeputy/shared/job-id';
 import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 
@@ -71,7 +71,7 @@ export function jobEmployerKeys(job: {
   const { companyName = '', companyKey = '' } = job;
   const listed = employerKey(companyName);
   if (listed) return [listed];
-  const board = companyKey.slice(companyKey.indexOf(':') + 1);
+  const board = boardAddress(companyKey);
   const ofBoard = workdayCompanyName(companyKey) ?? (/[./]/.test(board) ? '' : board);
   const shown = boardCompanyName(companyKey);
   const names = [ofBoard, shown === board ? '' : shown].map(employerKey);

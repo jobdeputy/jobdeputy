@@ -2384,15 +2384,18 @@ describe('the catalog search (#608)', () => {
       published({
         software: [
           { ...unnamed, boardKey: 'ashby:applied' },
-          { ...unnamed, jobId: '2', dupKey: 'two', boardKey: 'lever:acme-robotics' },
+          { ...unnamed, jobId: '2', dupKey: 'two', boardKey: 'lever:eu:acme-robotics' },
+          { ...unnamed, jobId: '3', dupKey: 'three', boardKey: 'ashby:horizon3ai' },
         ] as SnapshotLine[],
       }),
     );
     const names = async (query: string) =>
       (await search({ country: 'US', query })).jobs.map((job) => job.companyName).sort();
-    expect(await names('engineer')).toEqual(['Acme Robotics', 'Applied Intuition']);
+    expect(await names('engineer')).toEqual(['Acme Robotics', 'Applied Intuition', 'Horizon3.ai']);
     expect(await names('applied intuition jobs')).toEqual(['Applied Intuition']);
     expect(await names('engineer at acme robotics')).toEqual(['Acme Robotics']);
+    // Its board's address, where the name is written another way.
+    expect(await names('horizon3ai engineer')).toEqual(['Horizon3.ai']);
   });
 
   it('searches several countries, a job of two of them once (#619)', async () => {

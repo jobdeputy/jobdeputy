@@ -10,7 +10,7 @@ const BOARD_NAMES: ReadonlyMap<string, string> = new Map(
   Object.entries({
     'ashby:1x': '1X',
     'ashby:airapps': 'Air Apps',
-    'ashby:allarahealth': 'Allara',
+    'ashby:allarahealth': 'Allara Health',
     'ashby:alpacahealth': 'Alpaca Health',
     'ashby:anyone-ai': 'Anyone AI',
     'ashby:apex-technology-inc': 'Apex Technology',
@@ -44,6 +44,10 @@ const BOARD_NAMES: ReadonlyMap<string, string> = new Map(
 /** An address in plain words: "acme-robotics". Not "acme.com" or "acme/jobs". */
 const PLAIN_ADDRESS = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
+/** A board's address in its key: "acme" of "ashby:acme", and of "lever:eu:acme". */
+export const boardAddress = (boardKey: string): string =>
+  boardKey.replace(/^lever:eu:/i, 'lever:').replace(/^[^:]*:/, '');
+
 /**
  * The company a board's key names, as people write it, for a job with no `companyName`
  * ("ashby:openai" is OpenAI): its known name, a Workday board's tenant, else its address, tidied
@@ -52,7 +56,7 @@ const PLAIN_ADDRESS = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 export function boardCompanyName(boardKey: string): string {
   const known = BOARD_NAMES.get(boardKey.toLowerCase()) ?? workdayCompanyName(boardKey);
   if (known !== undefined) return known;
-  const address = boardKey.slice(boardKey.indexOf(':') + 1);
+  const address = boardAddress(boardKey);
   if (!PLAIN_ADDRESS.test(address)) return address;
   return address
     .split(/[-_]/)
