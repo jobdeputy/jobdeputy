@@ -1557,6 +1557,8 @@ describe('other names for what the search knows (#1149)', () => {
     ['vapt analyst jobs in Pune', 'penetration tester jobs in Pune'],
     ['vapt security analyst in Pune', 'penetration tester in Pune'],
     ['vapt testing', 'penetration tester'],
+    ['vapt engineer security cleared', 'penetration tester security clearance'],
+    ['vapt lead', 'penetration tester lead'],
     ['associate full-stack developer', 'junior full-stack developer'],
     ['associate c# developer', 'junior .net developer'],
     ['associate software engineer', 'junior software engineer'],
@@ -1589,6 +1591,7 @@ describe('other names for what the search knows (#1149)', () => {
     'associate principal engineer',
     'associate degree software engineer',
     'associate product manager',
+    'associate - senior software engineer',
     'sales associate',
   ])('keeps "%s"', (line) => {
     expect(byKnownName(line, ['US'])).toBeUndefined();
