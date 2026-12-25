@@ -156,16 +156,15 @@ export const namesPhrase = (text: string, term: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escaped(term)}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 
 /**
- * The text names the company: by one of its forms, with a capital where its name starts with one
- * (#1175: "my current role" does not name Current).
+ * The text names the company, by one of its forms. A name that is one plain word needs a capital
+ * somewhere (#1175): "my current role" does not name Current, while "eBay" names Ebay. Other names
+ * are no ordinary words: "the New York Times" and "monday.com" name theirs.
  */
 export const namesCompany = (text: string, company: string) =>
   companyNames(company).some((name) => {
-    const capital = /^\p{Lu}/u.test(name);
-    const phrase = `(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`;
-    return [...text.matchAll(new RegExp(phrase, 'giu'))].some(
-      ([found]) => !capital || /^\p{Lu}/u.test(found),
-    );
+    if (!/^\p{Lu}\p{L}*$/u.test(name)) return namesPhrase(text, name);
+    const word = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, 'giu');
+    return [...text.matchAll(word)].some(([found]) => /\p{Lu}/u.test(found));
   });
 
 /**

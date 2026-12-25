@@ -23,6 +23,10 @@ describe('a letter names the company (#1175)', () => {
     ['In my current role I build what Current needs.', 'Current', true],
     ['Your team at Whoop does this.', 'WHOOP', true],
     ['Your team at Acme does this.', 'Acme, Inc.', true],
+    // Only one plain word needs its capital.
+    ['I would like to join the New York Times.', 'The New York Times', true],
+    ['I want to join eBay.', 'Ebay', true],
+    ['The team at monday.com does this.', 'Monday.com', true],
     // A name that starts small may start a sentence.
     ['Monday.com does this well.', 'monday.com', true],
     ['The work at 42dot suits me.', '42dot', true],
