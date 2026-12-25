@@ -955,9 +955,9 @@ export function withoutTier(typed: string, home: readonly string[] = []): string
 
 /** Skills and trades the catalog does not list, or few titles say (#1144). Cisco is an employer too, but beside network work. */
 const MORE_SKILLS =
-  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce|redux|express(?:[ .]?js)?|(?:rest(?:ful)?|soap) apis?|micro-?services?|big ?query|redshift|synapse|informatica|talend|alteryx|glue|power ?shell|bash|shell scripting|rabbit ?mq|cassandra|jest|webpack|tailwind(?: ?css)?|bootstrap|jquery|bitbucket|github actions|argo ?cd|helm|datadog|grafana|prometheus)\b/gi;
+  /(?<!\b(?:at|for) )\b(?:(?:apache )?spark|cisco(?=.{0,40}\bnetwork)|(?<=\bnetwork .{0,40})cisco|ccna|ccnp|nlp|spring|ssis|ssrs|excel|jira|agile|fintech|health ?care|banking|insurance|e-?commerce|redux|express(?:[ .]?js)?|(?:rest(?:ful)?|soap) apis?|micro-?services?|big ?query|redshift|synapse|(?:informatica|talend)(?=.{0,40}\b(?:data|etl)\b)|(?<=\b(?:data|etl)\b.{0,40})(?:informatica|talend)|glue|power ?shell|bash|shell scripting|rabbit ?mq|cassandra|jest|webpack|tailwind(?: ?css)?|bootstrap|jquery|bitbucket|github actions|argo ?cd|helm|grafana|prometheus)\b/gi;
 const ONLY_WHO =
-  /^(?:(?:senior|junior|lead|staff|principal) )?(?:engineer|developer|programmer)s?$/i;
+  /^(?:(?:senior|junior|sr\.?|jr\.?|lead|staff|principal) ){0,2}(?:engineer|developer|programmer)s?(?: (?:jobs?|roles?|positions?))?$/i;
 /**
  * #958: the last try: a job without the skills typed beside it, where no open job names them all:
  * "aws data engineer" is a data engineer. Undefined unless a job said in full is left: a "Python
@@ -980,11 +980,11 @@ export function withoutSkills(typed: string, home: readonly string[] = []): stri
       .replace(/^(?:[ ,]|\b(?:with|and|in|using|experience)\b){1,8}/i, '')
       .trim();
     const asked = askedSkills(left);
-    // "React redux developer": the skill the catalog knows says what kind of developer.
-    if (left !== words && asked && ONLY_WHO.test(asked.rest ?? '')) return left;
     // A clearance is asked of the person: a job without it is another job.
     if (asked?.skills.some((name) => name === ANY_CLEARANCE || name in IT_CLEARANCES))
       return undefined;
+    // "React redux developer": the skill the catalog knows says what kind of developer.
+    if (left !== words && asked && ONLY_WHO.test(asked.rest ?? '')) return left;
     return asked?.rest ?? (left === words ? undefined : left);
   };
   const work = readWish(line, home).call.query;
