@@ -418,6 +418,8 @@ const IT_RULES: readonly TitleRule[] = [
       ].map((phrase) => ({ phrase, none: NOT_SOFTWARE_QUALITY })),
       { all: ['sqa'], none: NOT_SOFTWARE_QUALITY },
       { all: ['selenium'], none: NOT_SOFTWARE_QUALITY },
+      // #1184
+      ...['servicenow', 'sap'].map((tech) => ({ all: [tech, 'tester'] })),
     ),
   ),
   ...rules(
@@ -434,6 +436,12 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'identity and access' },
       { phrase: 'secure software' },
       { all: ['devsecops'] },
+      // #1184
+      { all: ['secdevops'] },
+      ...['operation', 'automation', 'research', 'assurance'].map((what) => ({
+        phrase: `security ${what} engineer`,
+        none: NOT_CYBER,
+      })),
       { all: ['pki'] },
     ),
     ...coded(
@@ -487,6 +495,11 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
       { phrase: 'threat hunter' },
+      // #1184
+      { phrase: 'threat researcher', none: ['biodefense', 'biological', 'chemical'] },
+      { phrase: 'threat research engineer', none: ['biodefense', 'biological', 'chemical'] },
+      { phrase: 'threat detection', anyOf: ['engineer', 'analyst', 'architect'], none: NOT_CYBER },
+      { phrase: 'security researcher', none: NOT_CYBER },
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
       { phrase: 'blue team' },
@@ -520,6 +533,12 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: `artificial intelligence ${role}`,
       })),
       { all: ['llm', 'engineer'] },
+      // #1184
+      { all: ['genai', 'engineer'], none: ['solution'] },
+      ...['automation', 'enablement', 'operation', 'application', 'product', 'reliability'].map(
+        (what) => ({ phrase: `artificial intelligence ${what} engineer` }),
+      ),
+      { phrase: 'applied scientist', anyOf: ['llm', 'artificial', 'nlp', 'recommender'] },
       { phrase: 'prompt engineer' },
       { all: ['mlops'] },
       { phrase: 'data scientist' },
@@ -543,6 +562,19 @@ const IT_RULES: readonly TitleRule[] = [
       DATABASE_ADMINISTRATOR,
       { phrase: 'database administrator' },
       { phrase: 'database administration' },
+      // #1184: beside a word of databases, as "DBA" is also "doing business as" and a degree.
+      ...[
+        'cloud',
+        'sql',
+        'postgresql',
+        'postgres',
+        'mysql',
+        'oracle',
+        'hana',
+        'mongodb',
+        'db2',
+      ].map((what) => ({ all: [what, 'dba'] })),
+      { phrase: 'database support engineer' },
     ),
     ...coded(
       DATA_ENGINEERING,
@@ -557,6 +589,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data migration' },
       // #515 and the labelled set: a database's reliability engineer.
       { phrase: 'database reliability engineer' },
+      // #1184
+      ...['infra', 'api', 'visualization', 'operation'].map((what) => ({
+        phrase: `data ${what} engineer`,
+      })),
       { all: ['etl'] },
       ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
         phrase: `database ${role}`,
@@ -573,6 +609,21 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'cloud engineer' },
       // #1005
       { phrase: 'cloud system engineer' },
+      // #1184
+      ...['service', 'computing', 'performance', 'application', 'deployment'].map((what) => ({
+        phrase: `cloud ${what} engineer`,
+      })),
+      ...['hpc', 'high performance computing'].flatMap((hpc) =>
+        ['engineer', 'system engineer', 'cluster engineer'].map((role) => ({
+          phrase: `${hpc} ${role}`,
+        })),
+      ),
+      { phrase: 'observability engineer' },
+      { phrase: 'platform monitoring engineer' },
+      ...['infrastructure reliability engineer', 'infrastructure operation engineer'].map(
+        (phrase) => ({ phrase, none: NOT_COMPUTERS }),
+      ),
+      { phrase: 'production engineer', anyOf: ['python', 'linux', 'kubernetes', 'devops'] },
       { phrase: 'cloud architect' },
       { phrase: 'cloud developer' },
       { phrase: 'cloud administrator' },
@@ -597,7 +648,11 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network architect', none: NOT_DATA_NETWORKS },
       { phrase: 'noc engineer' },
       // #1005: the engineer only; a health plan has a "Network Operations Manager".
-      ...['network operation engineer', 'network automation engineer'].map((phrase) => ({
+      ...[
+        'network operation engineer',
+        'network automation engineer',
+        'network reliability engineer',
+      ].map((phrase) => ({
         phrase,
         none: NOT_DATA_NETWORKS,
       })),
@@ -689,6 +744,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'server administrator' },
       { phrase: 'salesforce administrator' },
       { phrase: 'servicenow administrator' },
+      // #1184
+      { phrase: 'sys admin' },
+      { phrase: 'basis administrator' },
+      { phrase: 'desktop system engineer' },
       ...['linux', 'unix', 'windows', 'vmware', 'citrix', 'office 365', 'm365'].map((tech) => ({
         all: [tech, 'administrator'],
       })),
@@ -725,6 +784,29 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'low code developer' },
       { phrase: 'mobile developer' },
       { phrase: 'mobile app' },
+      // #1184: a bare "Mobile Engineer" may drive to the machines they mend.
+      {
+        phrase: 'mobile engineer',
+        anyOf: ['ios', 'android', 'flutter', 'react', 'kotlin', 'swift'],
+      },
+      {
+        phrase: 'forward deployed engineer',
+        none: ['partner', 'alliance'],
+        noneOf: ['program manager'],
+      },
+      { phrase: 'compiler engineer' },
+      { phrase: 'compiler developer' },
+      { phrase: 'developer experience engineer' },
+      { phrase: 'low latency developer' },
+      { phrase: 'trading system engineer' },
+      { phrase: 'trading system developer' },
+      { phrase: 'cno developer' },
+      // A developer whose language comes after a comma: "Market Access Developer - C++".
+      {
+        all: ['developer'],
+        anyOf: ['c++', 'c#', 'java', 'python', 'javascript', 'typescript', 'golang', 'kotlin'],
+        noneOf: ['business developer', 'curriculum developer'],
+      },
       { all: ['backend'] },
       { phrase: 'back end developer' },
       { phrase: 'back end engineer' },
@@ -836,6 +918,8 @@ const IT_RULES: readonly TitleRule[] = [
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),
       ),
       { phrase: 'sap consultant' },
+      // #1184: with its module between.
+      { all: ['sap', 'consultant'], none: NOT_TECHNOLOGY_LEAD },
       { phrase: 'erp consultant' },
       ...builds(
         ...['java', 'python', 'javascript', 'typescript', 'golang', 'ruby', 'rust', 'scala'],
@@ -863,6 +947,8 @@ const IT_RULES: readonly TitleRule[] = [
       phrase: 'system analyst',
       none: ['geographic', 'geographical', 'gis'],
     }),
+    // #1184
+    ...coded(SYSTEMS_ANALYST, { all: ['servicenow', 'analyst'] }),
     ...coded(BLOCKCHAIN, ...builds('blockchain'), { all: ['blockchain', 'architect'] }),
     // #379's ruling, the narrow option. Not a bare director, head or VP of engineering, a chief
     // engineer, an "Engineering Lead", or a bare staff or principal engineer: those say

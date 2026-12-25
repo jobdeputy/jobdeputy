@@ -434,6 +434,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   16: '29fb3f35f8274507',
   // #1182: managers of suppliers', sourcing and circuit board engineering are not IT.
   17: '7467c11b4841b98d',
+  // #1184: names of software jobs that were left out.
+  18: 'ee20fb058ab3295e',
 };
 
 /**
