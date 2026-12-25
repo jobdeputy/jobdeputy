@@ -776,6 +776,12 @@ const BA_DEGREE =
 const RTP =
   /(?<=^|\b(?:in|near|engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|intern|job|role)s?,? )rtp(?=$|,? nc$| (?:jobs?|remote|hybrid|on-?site|(?:full|part)[ -]time)$)/i;
 
+/** #1151: web work said twice: "full stack web developer", "front end UI engineer". */
+const FULL_STACK_WEB =
+  /\bfull[ -]?stack web (?=(?:application |app )?(?:developer|engineer|programmer)s?\b)/gi;
+const FRONT_END_UI =
+  /\b(?:front[ -]?end (?:ui|user interface)|(?:ui|user interface) front[ -]?end) (?=(?:web )?(?:developer|engineer|programmer)s?\b)/gi;
+
 /** #1149: a try of its own, by the name the search knows: "Azure AD" is Entra ID's old one. */
 export function byKnownName(
   typed: string,
@@ -787,6 +793,10 @@ export function byKnownName(
   let line = asked
     .replace(/\bazure (?:ad|active directory)\b/gi, 'entra id')
     .replace(/\bsecurity[ -]cleared\b/gi, 'security clearance')
+    .replace(FULL_STACK_WEB, 'full stack ')
+    .replace(FRONT_END_UI, 'front end ')
+    .replace(/\bwebsite (?=(?:developer|engineer|programmer|designer)s?\b)/gi, 'web ')
+    .replace(/\bdot[ -]net\b/gi, '.net')
     .replace(
       CLOUD_DEVOPS,
       (_, level: string, before?: string, after?: string) =>

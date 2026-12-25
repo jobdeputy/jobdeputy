@@ -1539,6 +1539,12 @@ describe('other names for what the search knows (#1149)', () => {
     ['rtp jobs', 'research triangle park jobs'],
     ['looking for ba jobs in Austin', 'business analyst jobs in Austin'],
     ['remote aws dev ops', 'remote devops engineer aws'],
+    // #1151
+    ['senior full-stack web developer', 'senior full stack developer'],
+    ['front end ui developer', 'front end developer'],
+    ['ui frontend engineer in Austin', 'front end engineer in Austin'],
+    ['website developer', 'web developer'],
+    ['dot net core developer', '.net core developer'],
   ])('reads "%s" as "%s"', (line, job) => {
     expect(byKnownName(line, ['US'])).toBe(job);
   });
@@ -1550,6 +1556,9 @@ describe('other names for what the search knows (#1149)', () => {
     'BA graduate',
     'ba jobs in Bangalore',
     'azure devops developer',
+    'full stack web',
+    'front end ui designer',
+    'website manager',
     'devops aws engineer',
     'aws devops internship',
     'java developer azure devops',
