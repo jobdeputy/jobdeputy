@@ -457,6 +457,21 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toMatchesPutAsideList,
   },
+  // #1037: after a reason, the change to the search settings it offers; then one made, with Undo.
+  {
+    name: 'matches-reason-offer',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesReasonOffer,
+  },
+  {
+    name: 'matches-reason-saved',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesReasonSaved,
+  },
   // #1036: with two of the person's own filters on: how many jobs each leaves out, and Change them.
   {
     name: 'matches-left-out',
@@ -2411,6 +2426,26 @@ export async function toMatchesPutAside(page: Page) {
   const why = page.getByRole('group', { name: 'Want to say why?' });
   await press(why.getByRole('button', { name: 'Pay too low' }));
   await why.getByRole('button', { name: 'Pay too low', pressed: true }).waitFor();
+}
+
+/** #1037: a job that states its pay put aside for it: a higher lowest pay is offered. */
+export async function toMatchesReasonOffer(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/job-facts');
+  await serverWork(page, page.getByText(/^Done with boards\.greenhouse\.io/));
+  await openTab(page, 'Jobs for you');
+  await press(page.getByRole('button', { name: /^Not for me: Senior Backend Engineer/ }));
+  await press(page.getByRole('button', { name: 'Pay too low' }));
+  await page.getByText(/^Set your lowest pay to 195,000 USD a year/).waitFor();
+}
+
+/** #1037: a job put aside for its company, which is then left out: its other jobs are gone. */
+export async function toMatchesReasonSaved(page: Page) {
+  await toMatches(page);
+  await press(page.getByRole('button', { name: /^Not for me: Senior Backend Engineer/ }));
+  await press(page.getByRole('button', { name: 'Not this company' }));
+  await press(page.getByRole('button', { name: 'Leave out Acme' }));
+  await page.getByText('Acme is left out of your jobs now.').waitFor();
+  await page.getByText(/^Left out by your filters: 2 from companies/).waitFor();
 }
 
 /** #1037: that job and another, in the list of the jobs put aside. */

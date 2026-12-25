@@ -26,6 +26,14 @@ export function kindFacts(saved: Settings): [FactRow, FactRow, FactRow] {
   ];
 }
 
+/** "120,000 USD a year". */
+export const payWords = ({ amount, currency, period }: Pay): string =>
+  fill(text.where.payValue, {
+    amount: new Intl.NumberFormat(copy.locale).format(amount),
+    currency,
+    period: perPeriod(period),
+  });
+
 export function whereFacts(saved: Settings): [FactRow, FactRow] {
   const places = (Array.isArray(saved.locations) ? (saved.locations as Place[]) : []).map((p) =>
     [p.city, p.region, copy.profilePage.countries[p.country] ?? p.country]
@@ -35,16 +43,7 @@ export function whereFacts(saved: Settings): [FactRow, FactRow] {
   const pay = saved.minSalary as Pay | undefined;
   return [
     [text.where.places, places],
-    [
-      text.where.pay,
-      pay
-        ? fill(text.where.payValue, {
-            amount: new Intl.NumberFormat(copy.locale).format(pay.amount),
-            currency: pay.currency,
-            period: perPeriod(pay.period),
-          })
-        : undefined,
-    ],
+    [text.where.pay, pay ? payWords(pay) : undefined],
   ];
 }
 

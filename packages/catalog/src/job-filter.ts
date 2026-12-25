@@ -22,9 +22,9 @@ import {
 import { readRegion, regionNamed, regionsOfPlace } from './classify/packs/countries.js';
 import { placeKey } from './classify/packs/country.js';
 import { readItFacts } from './classify/packs/it-facts.js';
-import { isPostedWithin, type LeaveOutReason, leaveOut, statesPay } from './leave-out.js';
+import { isPostedWithin, type LeaveOutReason, leaveOut, payMeets, statesPay } from './leave-out.js';
 
-export { isPostedWithin, statesPay } from './leave-out.js';
+export { isPostedWithin, payMeets, statesPay } from './leave-out.js';
 
 /**
  * #417: 2 adds the right to work (`no_sponsorship`), so stored verdicts are read again. #615: 3
@@ -1397,30 +1397,6 @@ function placesMatch(job: FilterJob, places: FilterPlace[]): Tri {
     if (result === 'unknown') unknown = true;
   }
   return unknown ? 'unknown' : 'no';
-}
-
-// --- Salary ---
-
-const PER_YEAR: Record<string, number> = { year: 1, month: 12, week: 52, day: 260, hour: 2080 };
-
-/**
- * #777: less than this a year is no yearly pay: "200 to 330" in thousands, or "23" an hour. What was
- * meant is not said, so it is not compared.
- */
-const LEAST_A_YEAR = 1_000;
-
-/** The job's top pay against a minimum; `undefined` when it states none we can compare. */
-export function payMeets(
-  job: Pick<FilterJob, 'salary'>,
-  min: NonNullable<FilterSearch['minSalary']>,
-): boolean | undefined {
-  if (!job.salary || job.salary.currency !== min.currency) return undefined;
-  const top = job.salary.max ?? job.salary.min;
-  const jobRate = PER_YEAR[job.salary.period];
-  const minRate = PER_YEAR[min.period];
-  if (top === undefined || jobRate === undefined || minRate === undefined) return undefined;
-  if (top * jobRate < LEAST_A_YEAR) return undefined;
-  return top * jobRate >= min.amount * minRate;
 }
 
 // --- Workplace ---

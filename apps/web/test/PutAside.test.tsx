@@ -278,7 +278,9 @@ describe('Jobs you put aside (#1037)', () => {
     const list = within(await screen.findByRole('list', { name: 'Jobs you put aside' }));
     const items = list.getAllByRole('listitem').map((item) => item.textContent);
     expect(items).toHaveLength(2);
-    expect(items.find((item) => item?.includes(SENIOR))).toMatch(/Acme.*Pay too low.*Put aside /);
+    expect(items.find((item) => item?.includes(SENIOR))).toMatch(
+      /Acme.*Put aside [^.]+\. You said: pay too low\./,
+    );
     expect(screen.queryByRole('table')).toBeNull();
     press('Back to your jobs');
     expect(await screen.findByRole('table', { name: 'Jobs for you' })).toBeTruthy();

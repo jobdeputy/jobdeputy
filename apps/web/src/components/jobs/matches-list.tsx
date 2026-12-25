@@ -70,6 +70,8 @@ type Notice =
     }
   | { kind: 'undone'; job: JobSummary }
   | { kind: 'aside'; job: JobSummary }
+  /** #1037: put aside no more, but the person's filters or the company's other jobs leave it out. */
+  | { kind: 'notListed'; job: JobSummary }
   | { kind: 'left'; job: JobSummary };
 
 /**
@@ -88,6 +90,7 @@ export function MatchesList({
   version,
   progress,
   offline = false,
+  onPutAside,
 }: {
   version: string | undefined;
   /**
@@ -97,6 +100,8 @@ export function MatchesList({
   progress?: string | undefined;
   /** The newest crawl's first read is waiting for a connection (the list waits for it). */
   offline?: boolean;
+  /** #1037: a job was put aside here: a line stands in its place. */
+  onPutAside?: () => void;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -306,8 +311,14 @@ export function MatchesList({
     void queries.invalidateQueries({ queryKey: matchesKey });
   }
   /** #1037: a job put aside is back by Undo: in its place in the table, with the focus on it. */
-  function broughtBack(job: JobSummary) {
+  function broughtBack(job: JobSummary, isLeftOut: boolean) {
     const now = noticeNow.current;
+    if (isLeftOut) {
+      if (now?.kind !== 'aside' || now.job.jobId !== job.jobId) return;
+      noticeTakesFocus.current = focusFreed(noticeLine.current?.closest('tr') ?? null);
+      setNotice({ kind: 'notListed', job });
+      return;
+    }
     queries.setQueriesData<Matches>({ queryKey: matchesKey }, (was) =>
       was && !was.jobs.some((each) => each.jobId === job.jobId)
         ? { ...was, jobs: [...was.jobs, job] }
@@ -326,7 +337,10 @@ export function MatchesList({
     return now?.kind === 'applied' && now.job.jobId === job.jobId;
   }
   /** #1037: Not for me saved: the job out of Matches, and its place says so (`AsideLine`). */
-  const putAside = (job: JobSummary) => leave(job, { kind: 'aside', job });
+  function putAside(job: JobSummary) {
+    leave(job, { kind: 'aside', job });
+    onPutAside?.();
+  }
   async function undo(job: JobSummary) {
     setNotice((was) => (was?.kind === 'applied' ? { ...was, undo: 'undoing' } : was));
     try {
@@ -755,9 +769,11 @@ function NoticeLine({
       ? canPutAside
         ? asideText.leftOrAside
         : text.left
-      : notice.kind === 'applied'
-        ? applyText.applied
-        : applyText.undone,
+      : notice.kind === 'notListed'
+        ? asideText.notListed
+        : notice.kind === 'applied'
+          ? applyText.applied
+          : applyText.undone,
     { title: notice.job.title, company: companyName(notice.job) },
   );
   return (
@@ -765,7 +781,9 @@ function NoticeLine({
       ref={box}
       className={cn(
         'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[18px] border px-4 py-3',
-        notice.kind === 'left' ? 'border-line bg-paper' : 'border-green-line bg-green-wash',
+        notice.kind === 'left' || notice.kind === 'notListed'
+          ? 'border-line bg-paper'
+          : 'border-green-line bg-green-wash',
       )}
     >
       {/* Takes the focus when it shows, so it is read out (no live region: it would be read twice). */}
