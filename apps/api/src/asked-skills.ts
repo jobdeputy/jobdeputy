@@ -66,6 +66,9 @@ const LLM = /^(?:llms?|large language models?)$/i;
 /** "Data engineer spark", "Spark developer". Not "delivery driver spark", nor "Apache Spark", one as it is. */
 const SPARK =
   /(?<!\bapache )\bspark(?= (?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer|architect|data (?:analyst|scientist)|big data)s? (?:(?:with|in|using|and) )?)spark(?=(?: (?:jobs?|roles?|positions?|openings?|vacancies|experience|skills))*\s*$)/i;
+/** "Go developer", "go backend engineer", "software engineer go" (#1165). Not "go to market engineer". */
+const GO =
+  /(?<!\b(?:ready to|on the|grab and) )\bgo(?= (?:(?:senior|lead|staff|back[ -]?end|full[ -]?stack|software|platform|cloud|web|api) ){0,2}(?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer)s? (?:(?:with|in|using) )?)go(?=(?: (?:jobs?|roles?|positions?|openings?|vacancies|experience|skills))*\s*$)/i;
 const NODE = /\bnode\b(?![ .]?js)/i;
 
 /**
@@ -90,7 +93,8 @@ export function askedSkills(typed: string): { skills: string[]; rest: string } |
   let rest = (WHOLE_LINE.find(([word]) => word.test(line))?.[1] ?? work)
     .replace(SPARK, 'apache spark')
     .replace(RAILS, 'ruby on rails')
-    .replace(/\bgo(?= (?:developer|engineer|programmer)s?\b)/i, 'golang')
+    .replace(/\bgo[ -]lang\b/i, 'golang')
+    .replace(GO, 'golang')
     .replace(/\basp\.net core\b/gi, 'asp.net')
     .replace(/\b(node|react|vue|next|angular)[ .]js\b/gi, '$1js')
     .replace(/\b(?:active|current) (?=(?:dod|ts|top secret|secret|security)\b)/i, '')
@@ -102,6 +106,9 @@ export function askedSkills(typed: string): { skills: string[]; rest: string } |
     (NODE.test(rest) && WAYS.some(({ pattern }) => pattern.test(rest)))
   )
     rest = rest.replace(NODE, 'nodejs');
+  // "Python go", last: not "ready to go".
+  if (WAYS.some(({ pattern }) => pattern.test(rest)))
+    rest = rest.replace(/(?<!\b(?:to|the|and) )\bgo$/i, 'golang');
   // "Spark python": beside another skill it is one.
   if (WAYS.some(({ name, pattern }) => name !== 'Spark' && pattern.test(rest)))
     rest = rest.replace(/(?<!\bapache )\bspark\b(?! sql\b)/i, 'apache spark');

@@ -306,6 +306,7 @@ const spelledOut = (text: string): string =>
   text
     .replace(DEV, 'developer$1')
     .replace(/\b(swe|sde|sdet|sre|mle)([1-3])\b/gi, '$1 $2')
+    .replace(/\bgo[ -]lang\b/gi, 'golang')
     .replace(/\baiml\b/gi, 'ai ml');
 const plainWords = (text: string): string[] =>
   titleWords(
