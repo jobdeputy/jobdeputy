@@ -542,6 +542,15 @@ describe('GET /me/open-jobs (#875)', () => {
     ]);
   });
 
+  it('looks for "Azure AD" as typed before "Entra ID" (#1149)', async () => {
+    const { deps, search } = person();
+    search.mockResolvedValue({ jobs: [], total: 0, countries: ['US'] });
+    await route(typed({ query: 'azure ad engineer 5 years experience' }), deps);
+    const asked = search.mock.calls.map(([one]) => one.query);
+    expect(asked.indexOf('azure ad engineer')).toBeGreaterThan(0);
+    expect(asked.indexOf('entra id engineer')).toBeGreaterThan(asked.indexOf('azure ad engineer'));
+  });
+
   it('searches the words in place of the saved roles, with the rest of what was saved', async () => {
     const { deps, search } = person({
       settings: {

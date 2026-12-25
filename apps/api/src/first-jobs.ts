@@ -41,7 +41,14 @@ import { placesRespelled, respelled } from './respell.js';
 import { type SavedFilters, type SavedWants, type SearchCall, searchWith } from './saved-search.js';
 import { withProfileSkills } from './search-counts.js';
 import { readWish, type Understood } from './typed-wish.js';
-import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from './widen.js';
+import {
+  aloneWords,
+  byKnownName,
+  inSupportLines,
+  widened,
+  withoutSkills,
+  withoutTier,
+} from './widen.js';
 
 const logger = createLogger('api-first-jobs');
 
@@ -336,9 +343,9 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
           right && widened(right, home),
           widened(asked.data.query, home),
         ];
-        // #958: "L2 support" as the UK says it, then without its tier (#1091); last, the job without
+        // By another name (#1149), "L2 support" as the UK says it (#958), then without its tier (#1091); last, the job without
         // the skills no open one names.
-        for (const other of [inSupportLines, withoutTier, withoutSkills])
+        for (const other of [byKnownName, inSupportLines, withoutTier, withoutSkills])
           for (const line of [asked.data.query, ...lines]) lines.push(line && other(line, home));
         for (const line of new Set(lines)) {
           if (line === undefined) continue;

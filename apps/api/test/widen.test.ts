@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readWish } from '../src/typed-wish.js';
-import { aloneWords, inSupportLines, widened, withoutSkills, withoutTier } from '../src/widen.js';
+import {
+  aloneWords,
+  byKnownName,
+  inSupportLines,
+  widened,
+  withoutSkills,
+  withoutTier,
+} from '../src/widen.js';
 
 type Call = ReturnType<typeof readWish>['call'];
 
@@ -1515,31 +1522,40 @@ describe('a visa, a notice period and a line of support (#1147)', () => {
 describe('other names for what the search knows (#1149)', () => {
   it.each([
     ['ba jobs', 'business analyst jobs'],
+    ['ba', 'business analyst'],
     ['ba remote', 'business analyst remote'],
     ['senior ba in Austin', 'senior business analyst in Austin'],
     ['azure ad engineer', 'entra id engineer'],
     ['software engineer security cleared', 'software engineer security clearance'],
     ['software engineer rtp', 'software engineer research triangle park'],
     ['data analyst in RTP, NC', 'data analyst in research triangle park, NC'],
-    ['aws devops in Austin', 'aws devops engineer in Austin'],
-    ['devops azure', 'devops engineer azure'],
-    ['aws devops bangalore', 'aws devops engineer bangalore'],
+    ['software engineer in rtp remote', 'software engineer in research triangle park remote'],
+    ['aws devops in Austin', 'devops engineer aws in Austin'],
+    ['senior devops azure', 'senior devops engineer azure'],
+    ['aws devops bangalore', 'devops engineer aws bangalore'],
   ])('reads "%s" as "%s"', (line, job) => {
-    expect(widened(line, ['US'])).toBe(job);
+    expect(byKnownName(line, ['US'])).toBe(job);
   });
 
-  it.each(['rtp engineer', 'ba degree', 'azure devops developer', 'devops aws engineer'])(
-    'keeps "%s"',
-    (line) => {
-      expect(widened(line, ['US'])).toBeUndefined();
-    },
-  );
+  it.each([
+    'rtp engineer',
+    'ba degree',
+    'BA in Psychology',
+    'ba jobs in Bangalore',
+    'azure devops developer',
+    'devops aws engineer',
+    'aws devops internship',
+    'java developer azure devops',
+  ])('keeps "%s"', (line) => {
+    expect(byKnownName(line, ['US'])).toBeUndefined();
+  });
 
   it('keeps "RTP" as typed outside the US', () => {
-    expect(widened('software engineer rtp', ['GB'])).toBeUndefined();
+    expect(byKnownName('software engineer rtp', ['GB'])).toBeUndefined();
   });
 
-  it('never reads "BA" as a job in India', () => {
-    expect(widened('ba jobs', ['IN']) ?? '').not.toContain('business analyst');
+  it('reads "BA" as a job in India only where another country is named', () => {
+    expect(byKnownName('ba jobs', ['IN'])).toBeUndefined();
+    expect(byKnownName('ba jobs in London', ['IN'])).toBe('business analyst jobs in London');
   });
 });
