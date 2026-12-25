@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from 'react';
-import { AppNav, SettingsButton } from '@/components/app-shell.tsx';
+import { AccountMenu, HeaderSearch } from '@/components/app-header.tsx';
+import { AppNav } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
-import { HeaderAsideSlot, MenuEndSlot } from '@/components/header-aside.tsx';
+import { HeaderAsideSlot, HeaderChatSlot, MenuEndSlot } from '@/components/header-aside.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
-import { ReportProblem } from '@/components/report-problem.tsx';
 import { copy } from '@/copy/index.ts';
 import { openSetUpHelp } from '@/lib/set-up-help.ts';
 import { cn } from '@/lib/utils.ts';
@@ -53,6 +53,8 @@ export function SignedInLayout({
   const [aside, setAside] = useState<HTMLElement | null>(null);
   // And in the menu, after its places, with MenuEnd (#857: the chat).
   const [menuEnd, setMenuEnd] = useState<HTMLElement | null>(null);
+  // #1204: and in the header, beside the account menu (the chat's button).
+  const [chatSlot, setChatSlot] = useState<HTMLElement | null>(null);
   return (
     <div
       data-mode={setUp ? mode : undefined}
@@ -69,7 +71,7 @@ export function SignedInLayout({
     >
       <header
         className={cn(
-          'flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-header-surface px-[17px] py-1.5',
+          'relative flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-header-surface px-[17px] py-1.5',
           // #408: in the set-up, the home page's floating, frosted header (the brand and Sign out).
           report
             ? // #846: one row on a phone, from 320px: smaller gaps, and at the narrowest less padding.
@@ -85,6 +87,8 @@ export function SignedInLayout({
         >
           <BrandMark onDark={night} />
         </span>
+        {/* #1204: search, in the middle of the app's header (not in the set-up). */}
+        {menu && <HeaderSearch />}
         <div
           className={cn(
             'ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-x-4 gap-y-1',
@@ -99,11 +103,17 @@ export function SignedInLayout({
               <DayNightToggle mode={mode} onToggle={toggleMode} />
             </span>
           )}
+          {/* #1204: the account menu (Profile, Settings, help and support with Report a problem
+              (#164), day or night, Sign out), then the chat's button (components/chat/chat.tsx)
+              at the header's end. */}
           <PremiumBadge email={email} compact={report} />
-          {/* #164: reachable on every page of the app (not in the set-up, #408). */}
-          {report && <ReportProblem />}
           {menu ? (
-            <SettingsButton path={menuPath} />
+            <AccountMenu
+              email={email}
+              mode={mode}
+              onToggleMode={toggleMode}
+              onSignedOut={onSignedOut}
+            />
           ) : (
             <SignOutButton
               onSignedOut={onSignedOut}
@@ -111,6 +121,7 @@ export function SignedInLayout({
               messageClassName="basis-full text-end"
             />
           )}
+          <span ref={setChatSlot} className="contents" />
         </div>
       </header>
       <div
@@ -124,7 +135,9 @@ export function SignedInLayout({
         {menu && <AppNav path={menuPath} endRef={setMenuEnd} />}
         <main className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
           <HeaderAsideSlot.Provider value={aside}>
-            <MenuEndSlot.Provider value={menuEnd}>{children}</MenuEndSlot.Provider>
+            <MenuEndSlot.Provider value={menuEnd}>
+              <HeaderChatSlot.Provider value={chatSlot}>{children}</HeaderChatSlot.Provider>
+            </MenuEndSlot.Provider>
           </HeaderAsideSlot.Provider>
         </main>
       </div>

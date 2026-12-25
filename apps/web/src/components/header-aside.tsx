@@ -21,3 +21,12 @@ export function MenuEnd({ children }: { children: ReactNode }) {
   const slot = useContext(MenuEndSlot);
   return slot ? createPortal(children, slot) : null;
 }
+
+/** #1204: where the chat's button goes in the header (set by SignedInLayout). */
+export const HeaderChatSlot = createContext<HTMLElement | null>(null);
+
+/** #1204: puts its child in the header, beside the account menu (the chat's button). */
+export function HeaderChat({ children }: { children: ReactNode }) {
+  const slot = useContext(HeaderChatSlot);
+  return slot ? createPortal(children, slot) : null;
+}

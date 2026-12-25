@@ -174,9 +174,6 @@ export function AppNav({
         {/* Empty, it is no item at all. */}
         <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1" />
       </ul>
-      <div className="max-md:hidden">
-        <PlaceLink place={SETTINGS} current={SETTINGS === current} quiet />
-      </div>
     </nav>
   );
 }

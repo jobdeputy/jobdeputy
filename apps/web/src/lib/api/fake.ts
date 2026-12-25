@@ -594,6 +594,8 @@ export function createFakeApi({
       const me = await user();
       if (!me) throw new ApiError('signed-out', { status: 401 });
       if (isDown(path)) throw new ApiError('server', { status: 503 });
+      // Local trying-out only: `?ready` in the address starts with the set-up already done.
+      if (startReady() && !profiles.has(me)) profiles.set(me, readyProfile(me));
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
@@ -2258,6 +2260,48 @@ const FAKE_WORKDAY_PAGES: Readonly<Record<string, string>> = {
  * #855: the test build's switch for a read that fails (screenshots, e2e): the start of its path, such
  * as `/me/applications`; removed, it answers again.
  */
+/**
+ * #1204: for trying the app's pages by hand in the local test build: `?ready` in the address (kept
+ * for the tab) signs in with the set-up already done, as Alex Morgan, with the chat on. Never in the browser tests,
+ * which leave the address alone.
+ */
+const READY_KEY = 'jobdeputy.fake-api.ready';
+function startReady(): boolean {
+  const storage = globalThis.sessionStorage;
+  if (!storage) return false;
+  if (new URLSearchParams(globalThis.location?.search ?? '').has('ready')) {
+    storage.setItem(READY_KEY, '1');
+    // And the deputy's chat, which the test build shows only when switched on (fake-chat.ts).
+    storage.setItem('jobdeputy.fake-chat.on', '1');
+  }
+  return storage.getItem(READY_KEY) === '1';
+}
+
+// Read as the test build loads, so `?ready` on the first page is kept through the sign-in.
+startReady();
+
+function readyProfile(me: string): Record<string, unknown> {
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    email: me,
+    homeCell: 'iad',
+    firstName: 'Alex',
+    lastName: 'Morgan',
+    location: { city: 'Seattle', country: 'US' },
+    headline: 'Staff software engineer',
+    yearsExperience: 9,
+    skills: ['TypeScript', 'React', 'Node.js', 'AWS', 'PostgreSQL', 'System design'],
+    languages: [],
+    links: { other: [] },
+    searchStatus: 'active',
+    termsVersion: '2026-12-07',
+    termsAcceptedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 const DOWN_KEY = 'jobdeputy.fake-api.down';
 
 /**
