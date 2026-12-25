@@ -470,11 +470,15 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
 const LINE_OF_SUPPORT =
   /\b(?:l|level|tier)[ -]?(?:(1|i)|2|ii)\b(?: (?:it|technical|desktop)\b)?(?= (?:support|help ?desk|service ?desk)\b)/gi;
 /** #1147: "java developer 30 days notice", said in India of when a person can start. */
-const NOTICE_PERIOD =
-  /,? ?\b(?:with |on |serving )?(?:an? )?(?:(?:\d{1,2}[ -]days?|(?:one|two|three|\d) months?|short|immediate)(?:['’]s?)? notice(?: period)?|notice period(?: (?:of )?(?:\d{1,2} days?|(?:one|two|three|\d) months?))?)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
-/** #1147: "engineer visa" asks for sponsorship. Visa is an employer too: "at Visa", "Visa engineer". */
+const NOTICE = String.raw`(?:(?:(?:\d{1,2} ?(?:-|–|to|or) ?)?\d{1,2}[ -]days?|(?:one|two|three|\d) months?|short|immediate)(?:['’]s?)? notice(?: period)?|notice period(?: (?:of )?(?:\d{1,2} days?|(?:one|two|three|\d) months?))?)`;
+const STARTS_AT_ONCE = '(?:immediate(?:ly)? (?:joiners?|joining|available)|available immediately)';
+const NOTICE_PERIOD = new RegExp(
+  `,? ?\\b(?:${STARTS_AT_ONCE}(?: or | ?/ ?))?(?:(?:with|on|currently|serving|up to|less than|max(?:imum)?|an?) ){0,3}${NOTICE}(?:(?: or | ?/ ?)${STARTS_AT_ONCE})?(?=,|$| (?:in|near|remote|hybrid|on-?site)\\b)`,
+  'gi',
+);
+/** #1147: "engineer visa" asks for sponsorship. Visa is an employer too: "at Visa", "engineer, Visa". */
 const VISA_ASKED =
-  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern|job|role)s?),? (?:(?:with|needs?|on) (?:an? )?)?(?:(?:work )?visa|skilled worker)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
+  /(?<=\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern|job|role)s?) (?:(?:with|needs?|on) (?:an? )?)?(?:(?:work )?visa|skilled worker)(?=,|$| (?:in|near|remote|hybrid|on-?site)\b)/gi;
 /** #1147: "2nd line", "2nd/3rd line", alone or before a place: the UK's help desk. */
 const LINE_ALONE =
   /^((?:1st|2nd|3rd|first|second|third)(?: ?\/ ?(?:2nd|3rd|second|third))? line)(?=$| in )/i;
@@ -546,7 +550,12 @@ export function widened(
     .trim();
   let line = typed
     .replace(NOTICE_PERIOD, '')
-    .replace(VISA_ASKED, ' visa sponsorship')
+    // "Data scientist Visa", with its capital, is the employer.
+    .replace(VISA_ASKED, (said: string) =>
+      /\bVisa$/.test(said) && /^[a-z]|\s[a-z]/.test(typed.replace(/\b(?:in|near)\b/g, ''))
+        ? said
+        : ' visa sponsorship',
+    )
     .replace(LINE_ALONE, '$1 support')
     .trim();
   /** Takes the words out, and says whether there were any. */
