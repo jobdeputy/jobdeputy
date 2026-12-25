@@ -472,10 +472,17 @@ const LINE_OF_SUPPORT =
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
-  ['Java', /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate)\b/gi],
+  // Not "JEE" alone, an exam in India.
+  [
+    'Java',
+    /\b(?:spring[ -]?boot|(?<=\bjava )spring|spring(?= (?:developer|engineer)s?\b)|hibernate|j2ee|(?:java|jakarta) ee|java (?:jee|se)|java ?(?:8|11|17|21)\b(?!\.))\b/gi,
+  ],
   ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
 ];
 
+/** #1138: "html css javascript developer". No title says HTML. */
+const WEB_PAGES =
+  /\b(?:html5?|(?:css3?|javascript|js)(?:,? (?:and )?|\/)html5?)(?:(?:,? (?:and )?|\/)(?:css3?|javascript|js|bootstrap|jquery)\b)*(?! (?:e-?mails?|editor)\b)\b/gi;
 /**
  * #925: a search that found nothing, without the words no job lists: "software engineer 5 years
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
@@ -636,6 +643,7 @@ export function widened(
   // Again after the pay: "willing to relocate, competitive salary".
   line = withoutPay(line, home).replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
+  line = line.replace(WEB_PAGES, 'front end');
   for (const [language, framework] of WRITTEN_IN) {
     line = line
       .replace(framework, language)

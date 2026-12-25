@@ -1297,7 +1297,7 @@ describe('words about the pay or about applying (#1131)', () => {
     ['software engineer contract or direct hire', 'software engineer'],
     ['software engineer contract to direct hire', 'software engineer contract'],
     ['average salary of a software engineer', 'software engineer'],
-    ['java 17 developer salary', 'java 17 developer'],
+    ['java 17 developer salary', 'Java developer'],
     ['software engineer $150k direct hire', 'software engineer $150k'],
     ['software engineer Salem OR direct hire', 'software engineer Salem OR'],
     ['apply to software engineer', 'software engineer'],
@@ -1373,4 +1373,30 @@ describe('words after a job that say nothing of the work (#1132)', () => {
   ])('keeps %j', (typed) => {
     expect(widened(typed, ['US'])).toBeUndefined();
   });
+});
+
+describe('Java and web pages by their other names (#1138)', () => {
+  it.each([
+    ['java j2ee', 'java'],
+    ['java/j2ee developer', 'java developer'],
+    ['j2ee developer', 'Java developer'],
+    ['java ee developer', 'Java developer'],
+    ['java 8', 'Java'],
+    ['java spring developer in Dallas', 'java developer in Dallas'],
+    ['core java j2ee developer', 'core java developer'],
+    ['html css', 'front end'],
+    ['html css javascript developer', 'front end developer'],
+    ['html/css developer', 'front end developer'],
+    ['javascript, html and css developer', 'front end developer'],
+    ['html developer in Austin', 'front end developer in Austin'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
+  });
+
+  it.each(['jee tutor', 'css', 'html email developer', 'javascript developer'])(
+    'keeps "%s"',
+    (line) => {
+      expect(widened(line, ['US'])).toBeUndefined();
+    },
+  );
 });
