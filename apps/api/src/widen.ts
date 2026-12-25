@@ -784,13 +784,17 @@ const FRONT_END_UI =
 
 const BUILDER = '(?:developer|engineer|programmer)s?\\b';
 /** #1163: who builds what people see, or with C#. Not "UX/UI developer", who also designs. */
-const UI_ALONE = new RegExp(`(?<!\\bux[ /])\\b(?:ui|user interface) (?=(?:web )?${BUILDER})`, 'gi');
+const UI_ALONE = new RegExp(
+  `(?<!\\b(?:ux|user experience) ?(?:[-/&,]|and)? ?)\\b(?:ui|user interface) (?=(?:web )?${BUILDER})`,
+  'gi',
+);
 const C_SHARP = new RegExp(`\\bc(?:#| sharp) (?=${BUILDER})`, 'gi');
 /** Vulnerability assessment and penetration testing, as India says it. */
-const VAPT = /\bvapt(?: (?:engineer|analyst|tester|specialist|consultant)s?)?\b/gi;
+const VAPT =
+  /\bvapt(?: (?:security|testing|lead|engineer|analyst|tester|specialist|consultant)s?){0,3}\b/gi;
 /** The entry level of a role, as every such job is stored. Not an associate director or degree. */
 const ASSOCIATE = new RegExp(
-  `^associate (?!(?:director|principal|staff|lead|senior|vice|partner|manager|degree)\\b)(?=(?:[a-z]+ ){0,3}(?:analysts?\\b|${BUILDER}))`,
+  `^associate (?!(?:director|principal|staff|lead|senior|vice|partner|manager|degree)\\b)(?=(?:[^\\s,]+ ){0,3}(?:analysts?\\b|${BUILDER}))`,
   'i',
 );
 
