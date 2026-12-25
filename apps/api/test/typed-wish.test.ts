@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeLast, readWish } from '../src/typed-wish.js';
+import { eitherPlace, placeLast, readWish } from '../src/typed-wish.js';
 
 describe('readWish (#890)', () => {
   it.each([
@@ -926,6 +926,67 @@ describe('a place first (#950)', () => {
     'qa engineer',
   ])('reads no place in "%s"', (typed) => {
     expect(readWish(typed, ['US']).understood).toBeUndefined();
+  });
+});
+
+describe('two places side by side (#1129)', () => {
+  it.each([
+    ['software engineer ny nj', 'software engineer in ny or nj'],
+    ['software engineer New York New Jersey', 'software engineer in New York or New Jersey'],
+    ['data analyst seattle bellevue remote', 'data analyst in seattle or bellevue remote'],
+    ['software engineer raleigh-durham', 'software engineer in raleigh or durham'],
+    ['software engineer near boston cambridge', 'software engineer near boston or cambridge'],
+    ['engineer austin tx dallas tx', 'engineer in austin tx or dallas tx'],
+    ['software engineer in ny nj', 'software engineer in ny or nj'],
+    ['software engineer near ny nj', 'software engineer near ny or nj'],
+    ['software engineer sf la', 'software engineer in sf or la'],
+    ['software engineer ny nj ct', 'software engineer in ny or nj or ct'],
+    [
+      'software engineer ny nj h1b visa sponsorship',
+      'software engineer in ny or nj h1b visa sponsorship',
+    ],
+    ['software engineer nj pa', 'software engineer in nj or pa'],
+    ['software engineer nyc nj', 'software engineer in nyc or nj'],
+    ['software engineer NYC New Jersey', 'software engineer in NYC or New Jersey'],
+    ['software engineer Washington DC Virginia', 'software engineer in Washington DC or Virginia'],
+    ['software engineer new york boston', 'software engineer in new york or boston'],
+    ['software engineer - Seattle Bellevue', 'software engineer in Seattle or Bellevue'],
+  ])('reads "%s"', (line, either) => {
+    expect(eitherPlace(line, ['US'])).toBe(either);
+    expect(readWish(either, ['US']).understood?.place).toMatch(/ or /);
+  });
+
+  it.each([
+    'software engineer washington dc',
+    'software engineer kansas city missouri',
+    'software engineer dallas fort worth',
+    'software engineer new york ny',
+    'boston scientific seattle',
+    'software engineer london seattle',
+    'seattle bellevue',
+    // A city in its state, though we don't know it there.
+    'software engineer Lexington MA',
+    'software engineer Springfield Ohio',
+    'software engineer Texas Austin',
+    'software engineer sf ca',
+    'software engineer ny us',
+    'software engineer Boston MA NY',
+    'software engineer Alexandria LA',
+    'software engineer Washington Seattle',
+    'software engineer Washington Oregon',
+    'software engineer New York Albany',
+    'West Virginia Maryland',
+    'software engineer ny ny',
+    'ny nj ct',
+    'software engineer ny, nj ct',
+    'software engineer ny / nj ct',
+    'software engineer ny nj ct pa ma',
+    'software engineer seattle / salem',
+    // Read already.
+    'software engineer seattle / austin',
+    'software engineer portland or boston',
+  ])('finds one place or none in "%s"', (line) => {
+    expect(eitherPlace(line, ['US'])).toBeUndefined();
   });
 });
 

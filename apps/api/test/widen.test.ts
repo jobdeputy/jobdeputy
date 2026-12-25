@@ -1268,3 +1268,9 @@ describe('"jobs IT" as "IT jobs" (#1125)', () => {
     expect(aloneWords('jobs IT support', ['IN'])).toBeUndefined();
   });
 });
+
+it('tries two places side by side as either (#1129)', () => {
+  expect(widened('software engineer seattle bellevue', ['US'])).toBe(
+    'software engineer in seattle or bellevue',
+  );
+});
