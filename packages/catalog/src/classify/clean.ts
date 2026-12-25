@@ -281,6 +281,13 @@ export const BARE_ROLES: ReadonlySet<string> = new Set(
   ),
 );
 
+/**
+ * #1186: "Staff Engineer" and nothing more. Not a staff architect or developer: a building firm's
+ * "Staff Architect" is a job's name, and "Staff Developer" is known without its team.
+ */
+const isStaffEngineer = (words: readonly string[] | undefined) =>
+  words?.length === 2 && words[0] === 'staff' && words[1] === 'engineer';
+
 interface Found {
   levels: Set<JobLevel>;
   /** Levels from a part that was nothing else ("…, Principal"): none if it is the whole title. */
@@ -729,6 +736,20 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     if (whole.length > 0) raw = [whole];
   } else {
     for (const level of found.aside) found.levels.add(level);
+  }
+  // "Staff / Sr. Staff Engineer, Backend": the level is written twice.
+  if (raw.length > 2 && raw[0]?.join() === 'staff' && isStaffEngineer(raw[1])) raw.shift();
+  // Beside a team, "Staff Engineer" is as bare as "Engineer". The level is read elsewhere. Not
+  // beside a grade or a heading ("Vice President"), and not the department "Staff Engineering".
+  const [role, beyond] = raw;
+  if (
+    role &&
+    beyond &&
+    isStaffEngineer(role) &&
+    !found.fields.has(role) &&
+    !beyond.every((word) => HEADS.has(word) || VP_GRADE.has(word))
+  ) {
+    raw = [['engineer'], ...raw.slice(1)];
   }
   // "Manager, Software Engineering" and "Engineer (Software)": the role's name comes last.
   const [first, second, ...others] = raw;
