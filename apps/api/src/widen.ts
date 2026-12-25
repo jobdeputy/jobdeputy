@@ -377,6 +377,11 @@ export function aloneWords(typed: string, home: readonly string[] = []): string 
     .replace(
       /^(?:jobs?|roles?|careers?|positions?|openings?) (?:in|at|with) (?:tech|technology)(?: compan(?:y|ies))?(?= (?:in|near) |$)/i,
       'all jobs',
+    )
+    // #1125: "jobs IT" as "IT jobs".
+    .replace(
+      /^(jobs|roles|positions|openings|vacancies),? (it|information technology|tech|technology)(?= (?:in|near) |$)/i,
+      '$2 $1',
     );
   if (/^(?:jobs?|openings?|vacancies)$/i.test(line) || isLately(line)) return '';
   // "Jobs posted in the last week in Seattle": the last "in" is the place's.

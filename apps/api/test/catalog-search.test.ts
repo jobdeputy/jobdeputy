@@ -1570,6 +1570,29 @@ describe('the catalog search (#608)', () => {
     expect(await found('iOS Swift designer')).toEqual([]);
   });
 
+  it('reads Microsoft 365 by all its names (#1125)', async () => {
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Principal IT Engineer, Microsoft 365' }),
+          line('2', { title: 'Office Administrator' }),
+          line('3', { title: 'Microsoft Dynamics 365 Engineer', companyName: 'Accenture' }),
+          line('4', { title: 'M365 Administrator' }),
+          line('5', { title: 'Office 365 Engineer', companyName: 'Accenture' }),
+          line('6', { title: 'Product Manager, Microsoft 365' }),
+        ],
+      }),
+    );
+    const found = async (query: string) =>
+      ids(await search({ country: 'US', query, skillsInText: true })).sort();
+    for (const query of ['Office 365', 'm365 jobs', 'Office365'])
+      expect(await found(query), query).toEqual(['1', '4', '5', '6']);
+    // Who does the work, not everyone on the product.
+    for (const query of ['O365 admin', 'Office 365 engineer'])
+      expect(await found(query), query).toEqual(['1', '4', '5']);
+    expect(await found('O365 jobs at Accenture')).toEqual(['5']);
+  });
+
   it('reads a certificate or a field by the name its jobs have (#1114)', async () => {
     const { search } = searcher(
       published({
