@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Landing, PublicPage } from './App.tsx';
+import { COVER_LETTER_FAQ } from './components/public/cover-letter-text.ts';
 import { guideFaqData, isGuide } from './components/public/guides.ts';
-import { atsFaqData, type PageHead, pageHead, siteData } from './components/public/page-head.ts';
-import { ATS_PATH, PUBLIC_PATHS } from './components/public/public-paths.ts';
+import { type PageHead, pageHead, siteData, toolFaqData } from './components/public/page-head.ts';
+import { ATS_PATH, COVER_LETTER_PATH, PUBLIC_PATHS } from './components/public/public-paths.ts';
 import { copy } from './copy/index.ts';
 import { PROD_CONNECT } from './lib/config.ts';
 
@@ -35,7 +36,8 @@ export function prerenderedPages(): PrerenderedPage[] {
     file: path === '/' ? 'home.html' : `${path.slice(1)}.html`,
     body: render(path === '/' ? <Landing /> : <PublicPage path={path} who="unknown" />),
     ...(path === '/' ? { jsonLd: siteData() } : {}),
-    ...(path === ATS_PATH ? { jsonLd: atsFaqData() } : {}),
+    ...(path === ATS_PATH ? { jsonLd: toolFaqData(copy.atsPage.faq) } : {}),
+    ...(path === COVER_LETTER_PATH ? { jsonLd: toolFaqData(COVER_LETTER_FAQ) } : {}),
     ...(isGuide(path) ? { jsonLd: guideFaqData(path) } : {}),
   }));
 }

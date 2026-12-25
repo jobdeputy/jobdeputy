@@ -12,6 +12,7 @@ import {
   TERMS_PATH,
 } from '@/components/public/public-paths.ts';
 import { copy, fill } from '@/copy/index.ts';
+import { withTemplates } from '@/lib/template-words.ts';
 
 /** What a search engine or a browser tab says about a page. */
 export interface PageHead {
@@ -51,7 +52,10 @@ export function pageHead(path: '/' | PublicPath): PageHead {
             : path === COVER_LETTER_PATH
               ? [copy.coverLetterPage.tabTitle, copy.coverLetterPage.metaDescription]
               : path === RESUME_TEMPLATES_PATH
-                ? [copy.resumeTemplatesPage.tabTitle, copy.resumeTemplatesPage.metaDescription]
+                ? [
+                    copy.resumeTemplatesPage.tabTitle,
+                    withTemplates(copy.resumeTemplatesPage.metaDescription),
+                  ]
                 : path === CREDITS_PATH
                   ? [copy.creditsPage.tabTitle, copy.creditsPage.intro]
                   : isGuide(path)
@@ -101,12 +105,12 @@ export function siteData(): string {
   });
 }
 
-/** The ATS checker's questions as schema.org data (JSON-LD). */
-export function atsFaqData(): string {
+/** A tool page's questions as schema.org data (JSON-LD): the ATS checker's, the cover letter's (#943). */
+export function toolFaqData(faq: readonly (readonly [string, string])[]): string {
   return JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: copy.atsPage.faq.map(([name, answer]) => ({
+    mainEntity: faq.map(([name, answer]) => ({
       '@type': 'Question',
       name,
       acceptedAnswer: { '@type': 'Answer', text: answer },

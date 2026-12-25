@@ -1,5 +1,6 @@
 import { TermIndex } from '@jobdeputy/shared/match-score';
 import { bullets, jobKeywords, MAX_ATS_TEXT } from './ats-check.ts';
+import { markName, type NameMark, readNames, withoutMarks } from './letter-names.ts';
 
 /**
  * #773: the free cover letter on `/cover-letter`. Plain code in the browser, no AI and no request,
@@ -90,11 +91,15 @@ export interface DraftFacts {
   linkedin: string | null;
   role: string | null;
   company: string | null;
+  /** The company as the post states it, whatever the person changed it to. */
+  readCompany: string | null;
   title: string | null;
   /** Skills the post asks for that the résumé names, required first. */
   matched: string[];
   /** The first required skill the résumé doesn't name. */
   missing: string | null;
+  /** Every skill the post asks for, required first. */
+  skills: string[];
   /** For the deputy's log: how many skills the post asks for, and the résumé's words. */
   asked: number;
   words: number;
@@ -105,6 +110,8 @@ export interface DraftFacts {
 export interface Draft {
   facts: DraftFacts;
   paragraphs: string[];
+  /** #943: where the paragraphs, joined by a blank line, name the company and the role. */
+  names: readonly NameMark[];
   /** The gaps still in the paragraphs, as written there (`[…]`). */
   gaps: string[];
 }
@@ -114,6 +121,8 @@ const GAP = /\[[^\]\n]{1,80}\]/g;
 export function gapsIn(paragraphs: readonly string[]): string[] {
   return paragraphs.flatMap((p) => p.match(GAP) ?? []);
 }
+/** A letter's text with its gaps taken out: what the person has written so far. */
+export const withoutGaps = (text: string) => text.replace(GAP, ' ');
 
 const EMAIL = /[^\s@|,;<>()]+@[^\s@|,;<>()]+\.[a-z]{2,}/i;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/;
@@ -225,9 +234,27 @@ function evidenceFor(skill: string, resumeLines: string[]): string | null {
   return /^[A-Z][a-z]/.test(body) ? body[0]?.toLowerCase() + body.slice(1) : body;
 }
 
+/** A tone's paragraphs from its sentences, with where they name the company and the role. */
+function putTogether(
+  layout: readonly (readonly Part[])[],
+  sentences: Record<Part, string[]>,
+): Omit<Draft, 'facts'> {
+  const marked = layout
+    .map((parts) =>
+      parts
+        .flatMap((p) => sentences[p])
+        .join(' ')
+        .trim(),
+    )
+    .filter(Boolean);
+  const paragraphs = marked.map(withoutMarks);
+  return { paragraphs, names: readNames(marked.join('\n\n')).names, gaps: gapsIn(paragraphs) };
+}
+
 /**
  * The draft letter, from a résumé's text and a post's, in a tone. `edits` (company, role) win
- * over what was read, so a person's own fix is kept when the tone changes.
+ * over what was read, so a person's own fix is kept when the tone changes: one they emptied is a
+ * blank again, not what was read.
  */
 export function draftLetter(
   resumeText: string,
@@ -237,19 +264,22 @@ export function draftLetter(
   gaps: GapCopy,
   edits: { company?: string; role?: string } = {},
 ): Draft {
-  const resume = resumeText.slice(0, MAX_ATS_TEXT);
-  const post = postText.slice(0, MAX_ATS_TEXT);
+  const resume = withoutMarks(resumeText.slice(0, MAX_ATS_TEXT));
+  const post = withoutMarks(postText.slice(0, MAX_ATS_TEXT));
   const person = resumeFacts(resume);
   const read = postFacts(post);
-  const role = edits.role?.trim() || read.role;
-  const company = edits.company?.trim() || read.company;
+  const role = edits.role === undefined ? read.role : edits.role.trim() || null;
+  const company = edits.company === undefined ? read.company : edits.company.trim() || null;
   const index = new TermIndex(resume);
   const asked = jobKeywords(post).filter((k) => k.kind !== 'title' && k.kind !== 'education');
   const ordered = [...asked.filter((k) => k.required), ...asked.filter((k) => !k.required)];
   const matched = ordered.filter((k) => index.has(k.term)).map((k) => k.term);
   const missing = ordered.find((k) => k.required && !index.has(k.term))?.term ?? null;
 
-  const slot = { role: role ?? gaps.role, company: company ?? gaps.company };
+  const slot = {
+    role: markName('role', role ?? gaps.role),
+    company: markName('company', company ?? gaps.company),
+  };
   const resumeLines = bullets(resume);
   const quoted: string[] = [];
   const proven: string[] = [];
@@ -267,8 +297,10 @@ export function draftLetter(
     ...person,
     role,
     company,
+    readCompany: read.company,
     matched,
     missing,
+    skills: ordered.map((k) => k.term),
     asked: ordered.length,
     words: resume.split(/\s+/).filter(Boolean).length,
     quoted: proven,
@@ -287,15 +319,7 @@ export function draftLetter(
       gap: [],
       closing: [fillSlots(tone.closing, slot)],
     };
-    const paragraphs = shape.layout
-      .map((parts) =>
-        parts
-          .flatMap((p) => sentences[p])
-          .join(' ')
-          .trim(),
-      )
-      .filter(Boolean);
-    return { facts: { ...facts, missing: null }, paragraphs, gaps: gapsIn(paragraphs) };
+    return { facts: { ...facts, missing: null }, ...putTogether(shape.layout, sentences) };
   }
 
   // #911: the opening says the experience fits only when the résumé shows it.
@@ -309,13 +333,5 @@ export function draftLetter(
     gap: missing ? [fillSlots(tone.gap, { skill: fillSlots(gaps.skill, { skill: missing }) })] : [],
     closing: [fillSlots(tone.closing, slot)],
   };
-  const paragraphs = shape.layout
-    .map((parts) =>
-      parts
-        .flatMap((p) => sentences[p])
-        .join(' ')
-        .trim(),
-    )
-    .filter(Boolean);
-  return { facts, paragraphs, gaps: gapsIn(paragraphs) };
+  return { facts, ...putTogether(shape.layout, sentences) };
 }
