@@ -150,6 +150,49 @@ describe('places', () => {
     expect(readPlace('Arlington, Washington')).toEqual({ country: 'US' });
   });
 
+  it('reads a list of places with only commas between them (#1198)', () => {
+    const places = (text: string) =>
+      readWorkplaceField(text).places.map((one) =>
+        [one.country, one.region, one.city].filter((word) => word !== undefined).join('/'),
+      );
+    const SF = 'US/CA/San Francisco';
+    const NYC = 'US/NY/New York';
+    const LONDON = 'GB/England/London';
+    for (const [text, expected] of [
+      ['San Francisco, New York City, Seattle', [SF, NYC, 'US/WA/Seattle']],
+      ['San Francisco, New York, Chicago', [SF, NYC, 'US/IL/Chicago']],
+      ['NY, US, CA, US, IL, US - Remote', ['US/NY', 'US/CA', 'US/IL']],
+      [
+        'Redwood City, CA, United States, San Francisco, CA, United States',
+        ['US/CA/Redwood City', SF],
+      ],
+      ['Stamford, CT and New York, NY', ['US/CT/Stamford', NYC]],
+      ['Washington, DC, New York', ['US/DC/Washington', NYC]],
+      ['California, Texas, Florida', ['US/CA', 'US/TX', 'US/FL']],
+      ['Chicago, London, New York City', ['US/IL/Chicago', LONDON, NYC]],
+      ['US, London', ['US', LONDON]],
+      ['US, UK - India', ['US', 'GB', 'IN']],
+      ['Boston, MA - Surgery, OR', ['US/MA/Boston']],
+      // One item we do not know, or a state that is not the city's, leaves it all unread.
+      ['London, Paris', []],
+      ['London, ON', []],
+      ['London, Ontario, Boston', []],
+      ['London, CA, Boston', []],
+      ['US & IN', []],
+      ['US, UK, IN', []],
+      ['Panaji, GA, India', []],
+      ['Dehradun, UK, India', []],
+    ] as const) {
+      expect(places(text), text).toEqual(expected);
+    }
+    // Each is kept with the words that named it.
+    expect(
+      readJobPlaces([{ text: 'San Francisco, New York City, Seattle' }]).locations.map(
+        (one) => one.text,
+      ),
+    ).toEqual(['San Francisco', 'New York City', 'Seattle']);
+  });
+
   it('refuses a town list for a region the pack does not have', () => {
     const us = countryPack('US') as CountryPack;
     expect(() => createPlaceReader([{ ...us, towns: { ZZ: 'Atlantis' } }])).toThrow(
