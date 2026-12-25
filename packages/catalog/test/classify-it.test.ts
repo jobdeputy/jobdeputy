@@ -106,6 +106,30 @@ describe('the IT field pack (#377)', () => {
     expect(classify({ title: 'Staff Engineering Manager' }).level).toBe('manager');
   });
 
+  it('reads "Senior/Staff" as the higher of two levels, not as "Senior Staff" (#1169)', () => {
+    for (const title of [
+      'Senior/Staff Software Engineer - Rendering API',
+      'Senior / Staff Technical Program Manager',
+      'Senior/Staff Threat Intelligence Analyst',
+      'Sr./Staff Machine Learning Engineer',
+      'Senior/Staff+ Software Engineer',
+      'Staff / Senior Machine Learning Engineer, Reinforcement Learning',
+      'Staff/Sr. Data Engineer',
+      'Senior or Staff Product Designer, Design Systems',
+    ]) {
+      expect(classify({ title }), title).toMatchObject({ field: 'it', level: 'lead' });
+    }
+    for (const title of [
+      'Senior Staff Software Engineer',
+      'Staff/Senior Staff Software Engineer, Agent Infrastructure',
+      'Staff/Sr. Staff Machine Learning Engineer',
+      'Senior Staff / Principal Machine Learning Scientist',
+      'Staff/Principal Platform Engineer',
+    ]) {
+      expect(classify({ title }).level, title).toBe('principal');
+    }
+  });
+
   it('reads the sector’s level words only for IT’s jobs', () => {
     expect(classify({ title: 'Staff Nurse' }).level).toBeUndefined();
     expect(classify({ title: 'Staff Accountant' }).level).toBeUndefined();
