@@ -340,9 +340,10 @@ export async function route(event: Event, deps: FirstJobsDeps): Promise<HttpResp
         const alone = aloneWords(asked.data.query, home);
         const byAlone = alone === undefined ? undefined : await instead(alone);
         if (byAlone) return json(200, byAlone);
-        const there = await inTheirCity(asked.data.query);
-        if (there) return json(200, there);
         const found = await answer(asked.data.query);
+        // "Jobs in media" is the work, though a town has the name: the city only when it finds more.
+        const there = await inTheirCity(asked.data.query);
+        if (there && there.total > found.total) return json(200, there);
         if (found.total > 0) return json(200, found);
         // #902: only a search that finds nothing is read as misspelled; then (#925) without the
         // words no job lists.

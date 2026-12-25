@@ -52,7 +52,9 @@ export function maybePlaces(typed: string, home: readonly string[]): MaybePlace[
     // States, not a city in one: "NY NJ".
     if (!name || said.every((word) => regionNamed(country, word))) return [];
     const line = typed.slice(0, from) + name + typed.slice(from + written.length);
-    return [{ place: withComma(written, country), country, line }];
+    // As typed too: "Fort Washington" is no Fort in Washington.
+    const places = new Set([withComma(written, country), written]);
+    return [...places].map((place) => ({ place, country, line }));
   });
 }
 

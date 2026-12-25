@@ -453,45 +453,54 @@ describe('GET /me/open-jobs (#875)', () => {
       total: places.length,
       countries: ['US'],
     });
-    // The city is asked for alone first; the answer may have remote jobs of anywhere.
+    const none = at();
+    // The city is asked for alone; the answer may have remote jobs of anywhere.
     const city = at('Foster City, California, United States', 'Foster City, CA', 'US-CA-Foster');
     for (const query of [
       'remote engineer in Foster City, CA',
       'remote engineer in Foster City CA',
     ]) {
       search.mockReset();
-      search.mockResolvedValueOnce(city).mockResolvedValueOnce(at('Remote, US'));
+      search
+        .mockResolvedValueOnce(none)
+        .mockResolvedValueOnce(city)
+        .mockResolvedValueOnce(at('Remote, US'));
       const res = await route(typed({ query }), deps);
-      expect(search.mock.calls[0]?.[0]).toMatchObject({ country: 'US', place: 'Foster City, CA' });
-      expect(search.mock.calls[0]?.[0].query).toBeUndefined();
-      expect(search.mock.calls[1]?.[0]).toMatchObject({ query: 'engineer', remote: true });
+      expect(search.mock.calls[1]?.[0]).toMatchObject({ country: 'US', place: 'Foster City, CA' });
+      expect(search.mock.calls[1]?.[0].query).toBeUndefined();
+      expect(search.mock.calls[2]?.[0]).toMatchObject({ query: 'engineer', remote: true });
       expect(body(res)).toMatchObject({
         total: 1,
         understood: { remote: true, place: 'Foster City, CA' },
       });
     }
 
-    // Another place with the word, or no jobs there: the line as it was typed.
-    for (const first of [at('Columbia, MD', 'Washington, District of Columbia'), at()]) {
+    // Jobs by the place asked for: those of the line as typed when none is.
+    const read = async (query: string, byPlace: Record<string, string[]>, asTyped: string[]) => {
       search.mockReset();
-      search.mockResolvedValueOnce(first).mockResolvedValueOnce(at('Austin, TX'));
-      const other = await route(typed({ query: 'engineer in Columbiana' }), deps);
-      expect(search.mock.calls[1]?.[0].query).toBe('engineer in Columbiana');
-      expect(search.mock.calls[1]?.[0].place).toBeUndefined();
-      expect(body(other).understood).toBeUndefined();
-    }
-
-    // Two states are no city in the second.
-    search.mockReset();
-    search.mockResolvedValue(at('New York, NY'));
-    await route(typed({ query: 'engineer in ny nj' }), deps);
-    expect(search.mock.calls.map(([asked]) => asked.place)).toEqual([undefined]);
-
+      search.mockImplementation(async ({ place }) =>
+        place === undefined ? at(...asTyped) : at(...(byPlace[String(place)] ?? [])),
+      );
+      return body(await route(typed({ query }), deps)).understood;
+    };
+    // Another place with the word, or no jobs there: the line as it was typed.
+    const columbia = { Columbiana: ['Columbiana, AL', 'Washington, District of Columbia'] };
+    expect(await read('engineer in Columbiana', columbia, ['Austin, TX'])).toBeUndefined();
+    expect(await read('engineer in Columbiana', {}, ['Austin, TX'])).toBeUndefined();
+    // A word of the work that is a town's name too: the place only when it finds more.
+    const media = { media: ['Media, PA'] };
+    expect(await read('jobs in media', media, ['Austin, TX', 'Reno, NV'])).toBeUndefined();
+    expect(await read('jobs in media', media, [])).toEqual({ place: 'media' });
+    // A town whose last word is a state's name.
+    const fort = { 'Fort Washington': ['Fort Washington, PA'] };
+    expect(await read('jobs in Fort Washington', fort, [])).toEqual({ place: 'Fort Washington' });
     // An area the search knows by its cities.
-    search.mockReset();
-    search.mockResolvedValue(at('Las Vegas, NV'));
-    const vegas = await route(typed({ query: 'engineer in Vegas' }), deps);
-    expect(body(vegas).understood).toEqual({ place: 'Vegas' });
+    expect(await read('engineer in Vegas', { Vegas: ['Las Vegas, NV'] }, [])).toEqual({
+      place: 'Vegas',
+    });
+    // Two states are no city in the second.
+    await read('engineer in ny nj', {}, ['New York, NY']);
+    expect(search.mock.calls.map(([asked]) => asked.place)).toEqual([undefined]);
   });
 
   it('looks for a city on no list in each country the person looks in (#1171)', async () => {
