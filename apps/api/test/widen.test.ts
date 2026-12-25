@@ -1335,6 +1335,8 @@ describe('words after a job that say nothing of the work (#1132)', () => {
     ['software engineer opportunities', 'software engineer jobs'],
     ['software engineer job opportunities Texas', 'software engineer jobs Texas'],
     ['software engineer opportunities nearby', 'software engineer jobs'],
+    ['software engineer opportunity in Texas', 'software engineer jobs in Texas'],
+    ['software engineer willing to relocate competitive salary', 'software engineer'],
     ['software engineer remote opportunities', 'software engineer remote jobs'],
     ['software engineer jobs opportunities', 'software engineer jobs'],
     ['software engineer competitive salary 401k', 'software engineer'],

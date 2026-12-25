@@ -147,7 +147,7 @@ function withoutPay(line: string, home: readonly string[]): string {
 }
 /** #1132: "engineer opportunities in Texas" are jobs. Not "business" or "exciting opportunities". */
 const OPPORTUNITIES =
-  /(?<=\S)(?<!\b(?:equal|business|sales|investment|growth|market|new|great|good|best|better|exciting|amazing|other|more|any|all|the|^remote|jobs?|careers?|work|employment)) (?:(?:jobs?|careers?|work|employment) )?(?:opportunities\b|opportunity$)(?! (?:manage\w*|analy\w*|assess\w*))/gi;
+  /(?<=\S)(?<!\b(?:equal|business|sales|investment|growth|market|new|great|good|best|better|exciting|amazing|other|more|any|all|the|^remote|jobs?|careers?|work|employment)) (?:(?:jobs?|careers?|work|employment) )?(?:opportunities\b|opportunity(?=,|$| (?:in|near|nearby|remote|hybrid|on-?site)\b))(?! (?:manage\w*|analy\w*|assess\w*))/gi;
 const LAST_SAID =
   "(?:nearby|in my (?:area|city|town)|latest|urgent|(?:(?:i am|i['’]m) )?(?:(?:willing|able|ready|open|happy) to (?:relocate|relocation|move)|will relocate|relocation (?:package|offered|provided))|(?:with )?(?:401 ?\\(?k\\)?|flexible (?:hours|schedule)))";
 /** #1132: where the job has been said. Not who is "not willing to relocate". */
@@ -633,7 +633,8 @@ export function widened(
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
   line = line.trim().replace(OPPORTUNITIES, ' jobs').replace(SAID_AFTER, '');
-  line = withoutPay(line, home);
+  // Again after the pay: "willing to relocate, competitive salary".
+  line = withoutPay(line, home).replace(SAID_AFTER, '');
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
