@@ -472,10 +472,53 @@ const LINE_OF_SUPPORT =
 /** Frameworks the catalog does not list, by the language they are written in. */
 const WRITTEN_IN: readonly (readonly [string, RegExp])[] = [
   ['Python', /\b(?:django|flask|fastapi)\b/gi],
-  ['Java', /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate)\b/gi],
+  // Not "JEE" alone, an exam in India, nor "Java 8 LPA".
+  [
+    'Java',
+    /\b(?:spring[ -]?boot|spring(?= (?:developer|engineer)s?\b)|hibernate|(?:j2ee|(?:java|jakarta) ee|java (?:jee|se))(?: (?:[5-9]|1\d|2[0-5])\b\+?(?!\+| ?(?:-|–|to) ?\d| ?(?:lpa|lakhs?|lacs?|l|k)\b))?|java ?(?:8|11|17|21)\b(?:\+|(?: ?[/,&] ?| (?:or|and) )(?:[5-9]|1\d|2[0-5])\b\+?)*(?!\+|\.\d|\d| ?[/,&] ?\d| (?:or|and) \d| ?(?:-|–|to) ?(?:\d|hours?)| ?(?:lpa|lakhs?|lacs?|l|k|hours?|hrs?|days?|weeks?|months?|years?|yrs?|yoe)\b))(?!\w)/gi,
+  ],
+  // Beside Java, once that is read: not a "spring 2027" internship, nor the "data" of a data engineer.
+  [
+    'Java',
+    /(?<=\bjava(?: |, ?|\/))spring\b(?: (?:mvc|framework)\b| (?:security|cloud|batch|data)\b(?! (?:engineer|architect|analyst|scientist)))?(?! ?(?:of )?(?:20\d\d|summer|fall|intern\w*|co-?op)\b)/gi,
+  ],
   ['PHP', /\b(?:laravel|symfony|wordpress|drupal|magento)\b/gi],
 ];
 
+/** What joins two skills, each in one way only: more would take exponential time. */
+const JOINS = '(?:, (?:and|&) |,? and | ?[,/&+-] ?| )';
+const WITH_HTML = String.raw`(?:css(?: ?3)?|javascript|(?<!\b(?:node|react|vue|next|angular|express) )js)`;
+/** #1138: "html css javascript developer". No title says HTML. */
+const WEB_PAGES = new RegExp(
+  String.raw`(?:(?: ?[-–:,]| with| using| and| in| knowledge of){1,4} | |^)(?:${WITH_HTML}${JOINS}){0,6}html(?: ?5)?\b(?:${JOINS}(?:css(?: ?3)?|javascript|js|bootstrap|jquery)\b(?!\.)){0,6}(?: (?:experience|skills)\b)?`,
+  'gi',
+);
+const DOES_THE_WORK =
+  /\b(?:engineer|developer|programmer|analyst|designer|manager|architect|administrator|specialist|tester|writer|intern)s?\b/i;
+/** "Senior developer", "remote intern": no kind of work is said yet. */
+const NO_KIND =
+  /^(?:(?:senior|junior|sr\.?|jr\.?|lead|principal|staff|mid|entry|level|remote|hybrid|freelance|contract|full|part|time|software) ?)*(?:engineer|developer|programmer|intern)s?$/i;
+const KIND =
+  '(?:front[ -]?end|back[ -]?end|full[ -]?stack|web|ui|php|java|python|\\.net|wordpress)';
+const KIND_BEFORE = new RegExp(`(?:^|[ /])${KIND}$`, 'i');
+const KIND_AFTER = new RegExp(`^ ${KIND} `, 'i');
+/** Front end work, unless a job is said before it: "web developer html css". Emails are other work. */
+function withoutHtml(line: string): string {
+  if (/\be-?mails?\b/i.test(line)) return line;
+  return line
+    .replace(WEB_PAGES, (said: string, at: number) => {
+      const before = line.slice(0, at);
+      const after = line.slice(at + said.length);
+      if (KIND_BEFORE.test(before) || KIND_AFTER.test(after)) return '';
+      if (/^ (?:engineer|developer|programmer|designer|coder)s?\b/i.test(after)) {
+        const isNextJob = /^(?:,| and\b)/i.test(said) && DOES_THE_WORK.test(before);
+        return isNextJob ? ' and front end' : ' front end';
+      }
+      const isJobSaid = DOES_THE_WORK.test(before) && !NO_KIND.test(before);
+      return isJobSaid && !/ or$/.test(before) ? '' : ' front end';
+    })
+    .trim();
+}
 /**
  * #925: a search that found nothing, without the words no job lists: "software engineer 5 years
  * experience" is "software engineer", "django developer" a Python one. Undefined when it has none,
@@ -645,6 +688,7 @@ export function widened(
         '$1',
       );
   }
+  line = withoutHtml(line);
   line = line
     .split(/\s/)
     .filter((word) => word !== '' && word !== ',')

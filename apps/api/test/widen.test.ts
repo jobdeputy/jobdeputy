@@ -1297,7 +1297,7 @@ describe('words about the pay or about applying (#1131)', () => {
     ['software engineer contract or direct hire', 'software engineer'],
     ['software engineer contract to direct hire', 'software engineer contract'],
     ['average salary of a software engineer', 'software engineer'],
-    ['java 17 developer salary', 'java 17 developer'],
+    ['java 17 developer salary', 'Java developer'],
     ['software engineer $150k direct hire', 'software engineer $150k'],
     ['software engineer Salem OR direct hire', 'software engineer Salem OR'],
     ['apply to software engineer', 'software engineer'],
@@ -1372,5 +1372,71 @@ describe('words after a job that say nothing of the work (#1132)', () => {
     'housing opportunity specialist',
   ])('keeps %j', (typed) => {
     expect(widened(typed, ['US'])).toBeUndefined();
+  });
+});
+
+describe('Java and web pages by their other names (#1138)', () => {
+  it.each([
+    ['java j2ee', 'java'],
+    ['java/j2ee developer', 'java developer'],
+    ['j2ee developer', 'Java developer'],
+    ['java ee developer', 'Java developer'],
+    ['java 8', 'Java'],
+    ['java spring developer in Dallas', 'java developer in Dallas'],
+    ['core java j2ee developer', 'core java developer'],
+    ['html css', 'front end'],
+    ['html css javascript developer', 'front end developer'],
+    ['html/css developer', 'front end developer'],
+    ['javascript, html and css developer', 'front end developer'],
+    ['html developer in Austin', 'front end developer in Austin'],
+    ['html & css developer', 'front end developer'],
+    ['html / css developer', 'front end developer'],
+    ['web developer html css', 'web developer'],
+    ['frontend html css developer', 'frontend developer'],
+    ['java developer html css', 'java developer'],
+    ['java 8+ developer', 'Java developer'],
+    ['php developer html css', 'php developer'],
+    ['java 8 developer html css', 'Java developer'],
+    ['web developer with html and css', 'web developer'],
+    ['react html css developer', 'react front end developer'],
+    ['html 5 css 3 developer', 'front end developer'],
+    ['html-css developer', 'front end developer'],
+    ['senior html developer', 'senior front end developer'],
+    ['austin html developer', 'front end developer in austin'],
+    ['senior developer html css', 'senior developer front end'],
+    ['full stack html css developer', 'full stack developer'],
+    ['html css web developer', 'web developer'],
+    ['web developer html css intern', 'web developer intern'],
+    ['web designer and html developer', 'web designer and front end developer'],
+    ['part time html developer', 'part time front end developer'],
+    ['react developer or html developer', 'react developer or front end developer'],
+    ['web developer with html css in Austin', 'web developer in Austin'],
+    ['web developer - html css', 'web developer'],
+    ['html developer intern', 'front end developer intern'],
+    ['java se 8+ developer', 'Java developer'],
+    ['java 8 or 9 developer', 'Java developer'],
+    ['frontend or backend engineer html css', 'frontend or backend engineer'],
+    ['java spring data engineer', 'java data engineer'],
+    ['java j2ee spring hibernate developer', 'java developer'],
+    ['java 8/11 developer', 'Java developer'],
+    ['java se 17 developer', 'Java developer'],
+    ['java spring security developer', 'java developer'],
+  ])('reads "%s" as "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
+  });
+
+  it.each([
+    'jee tutor',
+    'css',
+    'html email developer',
+    'html css email developer',
+    'javascript developer',
+    'core java 8 lpa',
+    'core java 8+ lpa',
+    'java 8-hour shift',
+    'java 8-12 lpa',
+    'java spring 2027 internship',
+  ])('keeps "%s"', (line) => {
+    expect(widened(line, ['US'])).toBeUndefined();
   });
 });
