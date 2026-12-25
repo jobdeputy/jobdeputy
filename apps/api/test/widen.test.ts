@@ -1274,3 +1274,58 @@ it('tries two places side by side as either (#1129)', () => {
     'software engineer in seattle or bellevue',
   );
 });
+
+describe('words about the pay or about applying (#1131)', () => {
+  it.each([
+    ['software engineer salary', 'software engineer'],
+    ['average salary software engineer', 'software engineer'],
+    ['average salary for a data analyst', 'data analyst'],
+    ['software engineer salary in Seattle', 'software engineer in Seattle'],
+    ['software engineer salary New York', 'software engineer New York'],
+    ['software engineer Seattle salary range', 'software engineer Seattle'],
+    ['software engineer with good pay', 'software engineer'],
+    ['data analyst pay range remote', 'data analyst remote'],
+    ['software engineer apply online', 'software engineer'],
+    ['apply for software engineer', 'software engineer'],
+    ['software engineer job description', 'software engineer'],
+    ['software engineer direct hire', 'software engineer'],
+    ['software engineer salary range New York', 'software engineer New York'],
+    ['software engineer salary and benefits', 'software engineer'],
+    ['apply now software engineer', 'software engineer'],
+    ['apply online data analyst', 'data analyst'],
+    ['average salary range for software engineer', 'software engineer'],
+    ['software engineer contract or direct hire', 'software engineer'],
+    ['software engineer contract to direct hire', 'software engineer contract'],
+    ['average salary of a software engineer', 'software engineer'],
+    ['java 17 developer salary', 'java 17 developer'],
+    ['software engineer $150k direct hire', 'software engineer $150k'],
+    ['software engineer Salem OR direct hire', 'software engineer Salem OR'],
+    ['apply to software engineer', 'software engineer'],
+    ['pay range for software engineer', 'software engineer'],
+    ['average salary software engineer Seattle', 'software engineer Seattle'],
+    ['direct hire software engineer', 'software engineer'],
+    ['software engineer direct hire full time', 'software engineer full time'],
+    // The word that says what the number is stays.
+    ['software engineer 5 years experience salary 150000', 'software engineer salary 150000'],
+    ['software engineer 5 years experience 150000 salary', 'software engineer 150000 salary'],
+  ])('leaves them out of "%s"', (line, job) => {
+    expect(widened(line, ['US'])).toBe(job);
+  });
+
+  it.each([
+    'salary analyst',
+    'salary survey analyst',
+    'salary consultant',
+    'compensation analyst salary benchmarking',
+    'software engineer no direct hire',
+    'average salary',
+    'average salary in Seattle',
+    'compensation analyst',
+    'pay equity analyst',
+    'apply digital engineer',
+    'salary',
+    'apply',
+  ])('keeps "%s"', (line) => {
+    expect(widened(line, ['US'])).toBeUndefined();
+  });
+});

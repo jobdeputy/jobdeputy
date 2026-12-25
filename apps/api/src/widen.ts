@@ -100,6 +100,49 @@ const WHO_ASKS = new RegExp(
   String.raw`,? ?\b(?:(?:not an?|as|for)(?: an?)? )?(?:${RIGHT_TO_WORK})\b(?:(?: or | and | ?/ ?)(?:an? )?(?:${RIGHT_TO_WORK})\b)*(?: only\b)?`,
   'gi',
 );
+/**
+ * #1131: said of the pay or of applying, at the end of a line or of its work: "engineer salary in
+ * Seattle", "average salary for a data analyst". Not the work of a "salary analyst".
+ */
+const PAY_SAID =
+  '(?:(?:average|high|higher|good|great|best|top|competitive) )?salar(?:y|ies)(?: ranges?)?(?: and benefits)?|(?:high|higher|good|great|better|competitive) pay|pay (?:ranges?|scales?|rates?)';
+const APPLYING_SAID = 'apply(?: (?:now|online|here|today))?|job descriptions?';
+const NO_WORK_AFTER =
+  '(?=,|$| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\\b)';
+const APPLYING = [
+  // Either: "contract or direct hire". Not who wants none: "no direct hire".
+  new RegExp(`,? contract(?: or | ?/ ?)direct[ -]hires?${NO_WORK_AFTER}`, 'gi'),
+  // "Contract to direct hire", but "Salem, OR" is a place.
+  new RegExp(
+    `(?<!\\b[Nn](?:o|ot|on)),? (?:(?:or|and|to) )?[Dd]irect[ -][Hh]ires?${NO_WORK_AFTER}`,
+    'g',
+  ),
+  new RegExp(`,? (?:${APPLYING_SAID})${NO_WORK_AFTER}`, 'gi'),
+];
+const PAY = [
+  new RegExp(`,? (?:with (?:an? )?)?(?:${PAY_SAID})${NO_WORK_AFTER}`, 'gi'),
+  // "Software engineer salary New York".
+  new RegExp(
+    `(?<=\\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern)s?) (?:${PAY_SAID})(?= (?!(?:ranges?|and|surveys?|planning|benchmark\\w*|admin\\w*|analysis)\\b))`,
+    'gi',
+  ),
+];
+/** Said first: "average salary for a data analyst", "apply now software engineer". */
+const PAY_FIRST = new RegExp(
+  `^(?:${PAY_SAID}|${APPLYING_SAID}|direct hire)(?: (?:for|to|as|of))?(?: an?)? (?=\\S+ \\S)`,
+  'i',
+);
+/** "Salary 150000", "150k salary": the word says what the number is, so it stays. */
+const HAS_AMOUNT = /[$£€₹]|\d,\d{3}|\b(?!20\d\d\b)\d{4,}|\d ?(?:k|l|lpa|lakhs?|crores?)\b/i;
+/** #1131: the line without words about the pay or about applying. */
+function withoutPay(line: string, home: readonly string[]): string {
+  const after = line.replace(PAY_FIRST, '');
+  // Only a job we know: a "salary survey analyst" and "Apply Digital" are the words themselves.
+  if (after !== line) return isFullJob(readWish(after, home).call.query ?? '') ? after : line;
+  if (new RegExp(`^(?:${PAY_SAID}|${APPLYING_SAID})\\b`, 'i').test(line)) return line;
+  const words = HAS_AMOUNT.test(line) ? APPLYING : [...APPLYING, ...PAY];
+  return words.reduce((left, one) => left.replace(one, ''), line).trim();
+}
 /** What a person says of themselves or the employer, which no job lists. */
 const UNLISTED = [
   // "5+ years of experience", "0-2 yrs exp", "3 yoe".
@@ -577,6 +620,7 @@ export function widened(
     return after === '' || (!query && !titles) ? ' jobs' : ' ';
   });
   for (const words of UNLISTED) line = line.replace(words, ' ').replace(/ {2,}/g, ' ');
+  line = withoutPay(line, home);
   for (const [words, left] of IT_OF_INDUSTRY) line = line.replace(words, left);
   for (const [language, framework] of WRITTEN_IN) {
     line = line
