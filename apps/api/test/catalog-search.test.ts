@@ -2334,6 +2334,30 @@ describe('the catalog search (#608)', () => {
     expect([ids(answer), answer.total, answer.counts?.matching.total]).toEqual([['2'], 1, 1]);
   });
 
+  it('puts the jobs of an employer typed by its whole name first (#1167)', async () => {
+    const old = { postedAt: '2026-12-01T00:00:00.000Z' };
+    const now = { postedAt: '2026-12-20T00:00:00.000Z' };
+    const { search } = searcher(
+      published({
+        software: [
+          line('1', { title: 'Backend Engineer', companyName: 'Palantir', ...old }),
+          line('2', { title: 'Engineer, Palantir Foundry', companyName: 'Acme', ...now }),
+          line('3', { title: 'Backend Engineer', companyName: 'Databricks', ...old }),
+          line('4', { title: 'Databricks Engineer', companyName: 'Acme', ...now }),
+          line('5', { title: 'Backend Engineer', companyName: 'Core Weave', ...old }),
+          line('6', { title: 'CoreWeave Engineer', companyName: 'Acme', ...now }),
+        ],
+      }),
+    );
+    const found = async (query: string) => ids(await search({ country: 'US', query }));
+    for (const query of ['palantir', 'Palantir jobs', 'jobs at palantir'])
+      expect(await found(query), query).toEqual(['1', '2']);
+    expect(await found('coreweave jobs')).toEqual(['5', '6']);
+    // Part of a line, or part of the name, is no employer's name; a skill may be meant itself.
+    expect((await found('palantir engineer'))[0]).toBe('2');
+    expect((await found('databricks'))[0]).toBe('4');
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([

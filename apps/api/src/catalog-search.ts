@@ -1327,7 +1327,15 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     };
     // Joined, as "Core Weave" is CoreWeave; up to the end of a word of the name.
     const atName = withoutFillers(nameWords(employer)).join('');
+    // #1167: "palantir jobs" too, by the whole name. Not a skill's: "Databricks" may mean either.
+    const alone = withoutFillers(nameWords(query)).join('');
+    const isEmployer =
+      !search.queries?.length &&
+      alone !== '' &&
+      !askedSkills(query) &&
+      found.some(({ job }) => nameWords(job.companyName).join('') === alone);
     const elsewhere = ({ job }: Kept): number => {
+      if (isEmployer) return nameWords(job.companyName).join('') === alone ? 0 : 1;
       if (atName === '') return 0;
       const name = nameWords(job.companyName);
       return name.some((_, at) => name.slice(0, at + 1).join('') === atName) ? 0 : 1;
