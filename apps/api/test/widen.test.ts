@@ -1552,6 +1552,8 @@ describe('other names for what the search knows (#1149)', () => {
     ['ui developer', 'front end developer'],
     ['senior user interface engineer in Austin', 'senior front end engineer in Austin'],
     ['c# developer', '.net developer'],
+    // #1165
+    ['go lang developer', 'golang developer'],
     ['senior C sharp developer', 'senior .net developer'],
     ['vapt', 'penetration tester'],
     ['vapt analyst jobs in Pune', 'penetration tester jobs in Pune'],

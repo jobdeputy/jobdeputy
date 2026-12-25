@@ -814,6 +814,7 @@ export function byKnownName(
     .replace(FRONT_END_UI, 'front end ')
     .replace(UI_ALONE, 'front end ')
     .replace(C_SHARP, '.net ')
+    .replace(/\bgo[ -]lang\b/gi, 'golang')
     .replace(VAPT, 'penetration tester')
     .replace(ASSOCIATE, 'junior ')
     .replace(/\b(?:(asp)[ .])?dot[ -]net\b/gi, '$1.net')
