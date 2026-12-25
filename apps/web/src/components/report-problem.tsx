@@ -87,6 +87,36 @@ export function ReportProblem({
   );
 }
 
+/**
+ * #1204: the same form, opened from elsewhere (the header's account menu): a new form each time
+ * it opens, never while one is sending, as the button's.
+ */
+export function ReportProblemSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [opened, setOpened] = useState(0);
+  const sending = useRef(false);
+  const [was, setWas] = useState(open);
+  if (open !== was) {
+    setWas(open);
+    if (open && !sending.current) setOpened((n) => n + 1);
+  }
+  return opened > 0 ? (
+    <ReportSheet
+      key={opened}
+      open={open}
+      onOpenChange={onOpenChange}
+      onSending={(now) => {
+        sending.current = now;
+      }}
+    />
+  ) : null;
+}
+
 function ReportSheet({
   open,
   onOpenChange,

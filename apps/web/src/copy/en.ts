@@ -7218,6 +7218,38 @@ export const en = {
     ],
   },
   /** Signing out (in Settings; in the header where there is no menu). */
+  /** #1204: the signed-in app's header (app-header.tsx): search, the chat, the account menu. */
+  appHeader: {
+    search: {
+      label: 'Search jobs',
+      placeholder: 'Search jobs, a company or a link',
+      hint: 'Press / to search',
+      open: 'Search jobs',
+      close: 'Close search',
+      go: 'Search',
+    },
+    chat: 'Ask your deputy',
+    account: {
+      /** The button's name: `{name}`, `{plan}`. */
+      label: '{name}, {plan}, account menu',
+      free: 'Free access',
+      premium: 'Premium',
+      ai: {
+        own: 'Using your {provider} key ending {last4}',
+        free: 'Using JobDeputy’s free AI runs',
+        none: 'No AI chosen yet',
+      },
+      profile: 'Profile',
+      settings: 'Settings',
+      /** The prototype's row for the AI the deputy uses; the line under it says which. */
+      aiRow: 'AI & credits',
+      help: 'Help & support',
+      report: 'Send feedback',
+      toNight: 'Night mode',
+      toDay: 'Day mode',
+      signOut: 'Sign out',
+    },
+  },
   signedIn: {
     signOut: 'Sign out',
     signingOut: 'Signing out…',

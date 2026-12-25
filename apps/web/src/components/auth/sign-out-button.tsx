@@ -26,11 +26,7 @@ export function SignOutButton({
   compact?: boolean;
   messageClassName?: string;
 }) {
-  const auth = useAuth();
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  const waiting = useDelayedPending(pending);
-  const extension = useExtensionLink();
+  const { pending, failed, waiting, signOut } = useSignOut(onSignedOut);
   const text = copy.signedIn;
   const label = (words: string) =>
     compact ? <span className="sr-only sm:not-sr-only">{words}</span> : words;
@@ -44,25 +40,7 @@ export function SignOutButton({
         )}
         pending={pending}
         pendingLabel={label(text.signingOut)}
-        onClick={async () => {
-          if (pending) return;
-          setPending(true);
-          setFailed(null);
-          let signedOut = false;
-          try {
-            // #120: the extension signs out too (heard before the page leaves for /logout).
-            await extension.tell('site-signed-out');
-            await auth.signOut();
-            forgetSignedIn();
-            signedOut = true;
-          } catch (error) {
-            // Still signed in (the session is still stored): say so, rather than pretend.
-            setFailed(copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown']);
-          } finally {
-            setPending(false);
-          }
-          if (signedOut) onSignedOut();
-        }}
+        onClick={signOut}
       >
         {compact && <SignOutIcon className="size-[18px] sm:hidden" />}
         {label(text.signOut)}
@@ -82,4 +60,36 @@ export function SignOutButton({
       </p>
     </>
   );
+}
+
+/**
+ * #1204: signing out, shared by the button and the header's account menu: the extension is told,
+ * then the session ends; `onSignedOut` runs only once it worked, else `failed` says why.
+ */
+export function useSignOut(onSignedOut: () => void) {
+  const auth = useAuth();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const waiting = useDelayedPending(pending);
+  const extension = useExtensionLink();
+  async function signOut() {
+    if (pending) return;
+    setPending(true);
+    setFailed(null);
+    let signedOut = false;
+    try {
+      // #120: the extension signs out too (heard before the page leaves for /logout).
+      await extension.tell('site-signed-out');
+      await auth.signOut();
+      forgetSignedIn();
+      signedOut = true;
+    } catch (error) {
+      // Still signed in (the session is still stored): say so, rather than pretend.
+      setFailed(copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown']);
+    } finally {
+      setPending(false);
+    }
+    if (signedOut) onSignedOut();
+  }
+  return { pending, failed, waiting, signOut };
 }

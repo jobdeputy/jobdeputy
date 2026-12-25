@@ -12,12 +12,11 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { MENU_WORD_CLASS, menuItemClass } from '@/components/app-shell.tsx';
 import { spokenAnswer } from '@/components/chat/answer.tsx';
 import { ChatPanel } from '@/components/chat/chat-panel.tsx';
 import { cardWords, problemWords } from '@/components/chat/words.ts';
-import { MenuEnd } from '@/components/header-aside.tsx';
-import { ChatIcon } from '@/components/icons.tsx';
+import { Panda } from '@/components/deputy/panda.tsx';
+import { HeaderChat } from '@/components/header-aside.tsx';
 import { useSaying } from '@/components/setup/parts.tsx';
 import { Sheet, SheetContent } from '@/components/ui/sheet.tsx';
 import { copy, plural } from '@/copy/index.ts';
@@ -30,7 +29,6 @@ import { useChatEndpoint } from '@/lib/chat/service.ts';
 import type { ChatEndpoint } from '@/lib/chat/stream.ts';
 import { useChat } from '@/lib/chat/use-chat.ts';
 import { followLink } from '@/lib/router.ts';
-import { cn } from '@/lib/utils.ts';
 
 /**
  * #857 (0036): the in-app chat, on every page of the signed-in app where the site has one: its
@@ -133,22 +131,27 @@ function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }
 
   return (
     <>
-      <MenuEnd>
+      {/* #1204: in the header, the deputy's face and "Ask your deputy" (on a phone, the face). */}
+      <HeaderChat>
         <button
           ref={button}
           type="button"
           data-chat-entry=""
           aria-expanded={open}
+          aria-label={copy.appHeader.chat}
           onClick={() => (open ? close() : setOpen(true))}
-          className={cn(
-            menuItemClass(),
-            'w-full cursor-pointer bg-transparent aria-expanded:border-line aria-expanded:bg-surface aria-expanded:text-ink',
-          )}
+          className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface p-1 text-sm font-[650] text-ink outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-expanded:border-2 aria-expanded:border-green aria-expanded:bg-green-wash max-[379px]:min-h-10 sm:pe-4"
         >
-          <ChatIcon />
-          <span className={MENU_WORD_CLASS}>{text.open}</span>
+          <span
+            aria-hidden="true"
+            className="relative size-9 shrink-0 overflow-hidden rounded-full bg-paper ring-1 ring-line-soft max-[379px]:size-8"
+          >
+            <Panda className="absolute -top-0.5 left-1/2 size-14 -translate-x-1/2" />
+            <span className="absolute end-0.5 bottom-0.5 size-2.5 rounded-full border-2 border-paper bg-green" />
+          </span>
+          <span className="hidden sm:inline">{copy.appHeader.chat}</span>
         </button>
-      </MenuEnd>
+      </HeaderChat>
       {beside ? (
         open && (
           <Beside heading={heading} onClose={close}>

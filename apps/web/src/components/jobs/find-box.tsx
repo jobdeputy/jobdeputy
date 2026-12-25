@@ -37,6 +37,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { type Crawl, isCrawling, latestCrawlQuery, startCrawl } from '@/lib/api/crawls.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import { OPEN_JOBS_MAX_CHARS, type RoleAsked, useOpenJobs } from '@/lib/api/open-jobs.ts';
+import { onFindJobsAsked, takeAskedWords } from '@/lib/header-search.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.searchPage;
@@ -101,6 +102,18 @@ export function FindBox({
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const found = useMemo(() => recognise(box.draft, box.as), [box.draft, box.as]);
+  // #1204: words from the header's search: put in the box and sent, as if typed here.
+  const sendAsked = useRef(false);
+  useEffect(() => {
+    const take = (words: string) => {
+      setBox({ draft: words, as: null, edits: {} });
+      setError(null);
+      sendAsked.current = true;
+    };
+    const first = takeAskedWords();
+    if (first) take(first);
+    return onFindJobsAsked(take);
+  }, []);
   const pending = sending || brought.pending;
   const job = found.kind === 'job' ? jobOf(found, box.edits) : null;
   const askText = found.kind === 'job' && found.parts.text === '';
@@ -247,6 +260,15 @@ export function FindBox({
       input.current?.focus();
     }
   }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per ask, when its words are read.
+  useEffect(() => {
+    // Not before the words are in the box (this runs on its first showing too).
+    if (!sendAsked.current || found.kind === 'empty') return;
+    sendAsked.current = false;
+    if (found.kind === 'page' || found.kind === 'role') submit();
+    else input.current?.focus();
+  }, [found]);
 
   /** Enter sends a link or a role, as in a one-line field; Shift+Enter, or in a text, a new line. */
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
