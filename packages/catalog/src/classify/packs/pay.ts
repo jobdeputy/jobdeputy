@@ -51,10 +51,12 @@ const BETWEEN = /^\s{0,3}(?:-|–|—|to|and)\s{0,3}$/i;
 const PAY_WORDS =
   /\b(?:salary|salaries|pay|pays|paid|compensation|remuneration|wage|wages|rate|ctc|lpa|stipend|earn|earnings|package|base|range|offer|offers|offering|make|makes|starting|starts|hourly)\b/gi;
 /** The words that name pay and nothing else, unlike "range" or "offer". */
-const SALARY_WORDS = /\b(?:salary|salaries|compensation|remuneration|wages?|pay|base|ctc)\b/i;
-const SALARY_AFTER = /^\s{0,2}\)?\s{0,2}(?:(?:base\s)?(?:salary|pay|ctc)\b|base\b(?! of\b))/i;
+const SALARY_WORDS =
+  /\b(?:salary|salaries|compensation|remuneration|wages?|ctc|(?:base|annual|total) pay|pay (?:range|rate|band|scale|is|of))\b|\bpay:/i;
+const SALARY_AFTER =
+  /^\s{0,2}\)?\s{0,2}(?:(?:base\s)?(?:salary|pay|ctc)\b|base\s{0,2}(?:$|[-+,.;)\n]|plus\b))/i;
 /** What adds another thing to a figure: "+ $20,000 variable". */
-const ADDED = /(?:\+|\bplus)\s{0,3}$/i;
+const ADDED = /(?:\s\+|\bplus|\band)\s{0,3}(?:up to\s{1,3})?$/i;
 const NOT_PAY_WORDS =
   'bonus|bonuses|sign-on|signing|revenue|revenues|arr|funding|funded|raised|raise|series|valuation|valued|investment|investors?|budget|allowances?|reimburse\\w{0,6}|relocation|equity|stock|rsus?|401\\(?k|match|matching|assets|aum|turnover|gmv|loan|grant|prize|award|referral|tuition|insurance|deals?|quota|spend|customers?|users?|differentials?|premiums?|wellness|internet|commissions?|per diem|mileage|perks?|commut\\w{0,3}|transit|childcare|benefits? worth|stipend for|seed';
 const NOT_PAY = new RegExp(`\\b(?:${NOT_PAY_WORDS})\\b`, 'gi');
@@ -294,7 +296,12 @@ export function readPay(
     const end = (high ?? low).end;
     // "$180,0000 base + $20,000 variable": an extra to the figure left out.
     const extra = ADDED.test(body.slice(Math.max(0, low.start - 12), low.start));
-    if (from > 0 && extra && low.start - from < BEFORE) {
+    if (
+      from > 0 &&
+      extra &&
+      low.start - from < BEFORE &&
+      !PAY_AFTER.test(body.slice(end, end + AFTER))
+    ) {
       from = end;
       continue;
     }
