@@ -780,9 +780,8 @@ const NAMES_DOER = new RegExp(
   `\\b(?:${DOER}(?! (?:experience|relations|tools?|tooling|productivity)\\b)|(?:swe|sde|sdet|sre|mle)[1-3]?s?)\\b`,
   'i',
 );
-const ENDS_IN_DOER = new RegExp(`\\b${DOER}$`, 'i');
-/** Whether who does the work is asked for: not "developer relations", nor who leads them. */
-const asksWhoDoes = (line: string): boolean =>
+/** Whether words name who does the work: not "developer relations", nor who leads them. */
+const namesWhoDoes = (line: string): boolean =>
   NAMES_DOER.test(spelledOut(line)) &&
   !/\b(?:managers?|mgr|management|supervisor|directors?|head|chief|vp|vice president)\b/i.test(
     line,
@@ -793,7 +792,7 @@ const asksWhoDoes = (line: string): boolean =>
  */
 const leadsOthers = ({ title, level, family }: FoundJob): boolean =>
   (level === 'manager' || level === 'director' || family === 'product' || family === 'tpm') &&
-  !ENDS_IN_DOER.test(title.split(/,|\(|\/| [-–—]/)[0]?.trim() ?? '');
+  !namesWhoDoes(title.split(/[,(/|:;]| [-–—]/)[0] ?? '');
 
 /** The two words the first of `SPELLINGS` writes together. */
 const RESPELLED_PAIR =
@@ -1328,7 +1327,7 @@ export function catalogSearcher(deps: CatalogSearchDeps) {
     const isForDoer =
       ![...levels, ...levelIfKnown].some((level) => level === 'manager' || level === 'director') &&
       (search.queries?.length ? search.queries : [query]).every((line) =>
-        asksWhoDoes(line.split(/ at /i)[0] ?? ''),
+        namesWhoDoes(line.split(/ at /i)[0] ?? ''),
       );
     const inOrder = found
       .map((entry) => ({
