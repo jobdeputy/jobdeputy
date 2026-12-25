@@ -487,10 +487,13 @@ describe('GET /me/open-jobs (#875)', () => {
     const columbia = { Columbiana: ['Columbiana, AL', 'Washington, District of Columbia'] };
     expect(await read('engineer in Columbiana', columbia, ['Austin, TX'])).toBeUndefined();
     expect(await read('engineer in Columbiana', {}, ['Austin, TX'])).toBeUndefined();
-    // A word of the work that is a town's name too: the place only when it finds more.
-    const media = { media: ['Media, PA'] };
-    expect(await read('jobs in media', media, ['Austin, TX', 'Reno, NV'])).toBeUndefined();
+    // A word of the work that is a town's name too: the place only when nothing else is found.
+    const media = { media: ['Media, PA', 'Media, PA'] };
+    expect(await read('jobs in media', media, ['Austin, TX'])).toBeUndefined();
+    expect(await read('remote jobs in media', media, ['Remote, US'])).toEqual({ remote: true });
     expect(await read('jobs in media', media, [])).toEqual({ place: 'media' });
+    // Or the jobs found are the town's, by its name in a title.
+    expect(await read('jobs in media', media, ['Media, PA'])).toEqual({ place: 'media' });
     // A town whose last word is a state's name.
     const fort = { 'Fort Washington': ['Fort Washington, PA'] };
     expect(await read('jobs in Fort Washington', fort, [])).toEqual({ place: 'Fort Washington' });
