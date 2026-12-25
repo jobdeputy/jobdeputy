@@ -20,6 +20,7 @@ describe('askedSkills (#909)', () => {
     ['software engineer with go experience', ['Go'], 'software engineer'],
     ['backend engineer go jobs', ['Go'], 'backend engineer jobs'],
     ['go lang developer', ['Go'], 'developer'],
+    ['the go developer', ['Go'], 'the developer'],
     ['python and go software engineer', ['Go', 'Python'], 'software engineer'],
     ['backend engineer python go', ['Go', 'Python'], 'backend engineer'],
     // #1059

@@ -68,7 +68,7 @@ const SPARK =
   /(?<!\bapache )\bspark(?= (?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer|architect|data (?:analyst|scientist)|big data)s? (?:(?:with|in|using|and) )?)spark(?=(?: (?:jobs?|roles?|positions?|openings?|vacancies|experience|skills))*\s*$)/i;
 /** "Go developer", "go backend engineer", "software engineer go" (#1165). Not "go to market engineer". */
 const GO =
-  /(?<!\b(?:to|the|grab and) )\bgo(?= (?:(?:senior|lead|staff|back[ -]?end|full[ -]?stack|software|platform|cloud|web|api) ){0,2}(?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer)s? (?:(?:with|in|using) )?)go(?=(?: (?:jobs?|roles?|positions?|openings?|vacancies|experience|skills))*\s*$)/i;
+  /(?<!\b(?:ready to|on the|grab and) )\bgo(?= (?:(?:senior|lead|staff|back[ -]?end|full[ -]?stack|software|platform|cloud|web|api) ){0,2}(?:developer|engineer|programmer)s?\b)|(?<=\b(?:developer|engineer|programmer)s? (?:(?:with|in|using) )?)go(?=(?: (?:jobs?|roles?|positions?|openings?|vacancies|experience|skills))*\s*$)/i;
 const NODE = /\bnode\b(?![ .]?js)/i;
 
 /**
