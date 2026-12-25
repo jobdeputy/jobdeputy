@@ -736,6 +736,18 @@ describe('cover letters (#51 PR D)', () => {
     expect(runs.request).not.toHaveBeenCalled();
   });
 
+  it('names the company by its checked name when the board gives none (#1175)', async () => {
+    const { companyName: _name, ...unnamed } = summary(job(1));
+    const { deps, runs } = setup({
+      newId: () => LETTER,
+      jobs: { getSummaries: vi.fn(async () => [{ ...unnamed, companyKey: 'ashby:openai' }]) },
+    });
+    expect((await route(ask({ jobId: job(1) }), deps)).statusCode).toBe(202);
+    const asked = runs.request.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ kind: 'cover_letter', companyName: 'OpenAI' });
+    expect(asked?.title).toMatch(/ at OpenAI$/);
+  });
+
   it('queues a letter for one job, from the company’s newest tailored résumé of the default', async () => {
     const { deps, runs } = setup({ newId: () => LETTER });
     const made = (baseETag: string) => ({ calls: 3, attempts: 1, baseETag });

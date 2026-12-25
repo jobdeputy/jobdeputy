@@ -23,6 +23,7 @@ import {
   type StructuredResume,
   TAILORING_STALE_MS,
 } from '@jobdeputy/shared';
+import { knownCompanyName } from '@jobdeputy/shared/board-name';
 import { AGENT_PLATFORMS, type AgentScope, isAgentPlatform } from '@jobdeputy/shared/grants';
 import { checkLetter, plainLetter } from '@jobdeputy/shared/letter-checks';
 import { refuseWritesWhileDeleting } from './account-guard.js';
@@ -128,7 +129,7 @@ export async function saveLetterDraft(
       requestId,
     });
   }
-  const companyName = summary.companyName?.trim() || undefined;
+  const companyName = summary.companyName?.trim() || knownCompanyName(summary.companyKey);
   if (!companyName) {
     return problem(422, 'No company name', {
       detail: COVER_LETTER_ERRORS.no_company,

@@ -26,6 +26,7 @@ import {
   tailoringId,
   validationProblem,
 } from '@jobdeputy/shared';
+import { knownCompanyName } from '@jobdeputy/shared/board-name';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { costPausedProblem } from './cost-mode.js';
 import { defaultResume, draftUsable, runLimitProblem, sourceFor } from './generation.js';
@@ -103,8 +104,9 @@ async function request(
       requestId,
     });
   }
-  // The letter names the company: never by its key (a crawl that found no name).
-  const companyName = job.companyName?.trim() || undefined;
+  // The letter names the company: never by its key. A board that gives none has a checked
+  // name or none (#1175).
+  const companyName = job.companyName?.trim() || knownCompanyName(job.companyKey);
   if (!companyName) {
     return problem(422, 'No company name', {
       detail: COVER_LETTER_ERRORS.no_company,

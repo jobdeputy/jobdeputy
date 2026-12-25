@@ -484,6 +484,17 @@ describe('tailoringPacket for one job’s cover letter (#273)', () => {
         detail: COVER_LETTER_ERRORS.no_company,
       });
     }
+    // #1175: a board that gives none may have a checked name.
+    const known = await tailoringPacket(
+      'u1',
+      'ashby:openai',
+      withJob({ companyKey: 'ashby:openai', companyName: undefined }),
+      'req-1',
+      undefined,
+      undefined,
+      job(1).jobId,
+    );
+    expect(body(known).code).not.toBe('no_company');
     // Without a jobId (a résumé), a company without a name is still tailored for.
     const resumePacket = await tailoringPacket(
       'u1',

@@ -22,6 +22,7 @@ import {
   structuredResume,
   tailoringKeys,
 } from '@jobdeputy/shared';
+import { knownCompanyName } from '@jobdeputy/shared/board-name';
 import {
   DOCX,
   fail,
@@ -101,7 +102,8 @@ export async function writeLetter(run: Run, deps: TailoringWorkerDeps): Promise<
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
   if (!job) return fail(run, deps, 'no_jobs');
   // The letter names the company: never by its key (the API refuses a job without a name).
-  const companyName = doc.companyName?.trim() || job.companyName?.trim() || undefined;
+  const companyName =
+    doc.companyName?.trim() || job.companyName?.trim() || knownCompanyName(job.companyKey);
   if (!companyName) return fail(run, deps, 'no_company');
   // Within the letter's own limits before any call, so a kept letter always reads.
   const company = cutAtWord(companyName, LETTER_NAME_CHARS);

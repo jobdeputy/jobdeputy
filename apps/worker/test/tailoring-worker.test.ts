@@ -1554,6 +1554,17 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     }
   });
 
+  it('writes by the board’s checked name when neither has a name (#1175)', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [unnamedJob({ companyKey: 'ashby:openai' })]) } },
+      nameless(letterDoc({ resumeDocumentId: TAILORED })),
+    );
+    ctx.runs.get.mockResolvedValue(tailoredVersion());
+    await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps);
+    expect(ctx.deps.model).toHaveBeenCalled();
+    expect(finished(ctx.runs).outcome.error).not.toBe('no_company');
+  });
+
   it('cuts a long company name to fit the header, before any call', async () => {
     const longName = `Example ${'Very Long '.repeat(30)}Company`;
     const prompts: string[] = [];
