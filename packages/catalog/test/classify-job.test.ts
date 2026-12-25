@@ -438,6 +438,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   18: '974ad2b1bb837768',
   // #1186: "Staff Engineer, Backend" is read as "Engineer, Backend".
   19: 'a3c47fea4ff1812c',
+  // #1188: more names of software jobs that were left out.
+  20: '943f6b9dfaa68cfe',
 };
 
 /**
