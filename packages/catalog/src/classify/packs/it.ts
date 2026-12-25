@@ -191,15 +191,6 @@ const NOT_AI_RESEARCHER = [
   ...['multimodal', 'multi modal'].flatMap((how) => [`${how} transport`, `${how} freight`]),
 ];
 
-/** #1192: beside an engineer of any field: who runs a team, and what is built of matter. */
-const NOT_SOFTWARE_WORK = [
-  ...NOT_COMPUTERS,
-  ...RUNS_A_TEAM,
-  ...['optical', 'transceiver', 'silicon', 'semiconductor', 'chip', 'wafer', 'memory', 'rf'],
-  ...['satellite', 'spacecraft', 'space', 'aircraft', 'vehicle', 'battery', 'medical', 'device'],
-  ...['supply', 'factory', 'packaging', 'material', 'materials', 'thermal', 'validation'],
-];
-
 /** Goods that are not software: a product manager for these is another field's. */
 const NOT_SOFTWARE_GOODS = [
   ...['pharma', 'pharmaceutical', 'medical', 'device', 'chemical', 'building', 'consumer'],
@@ -325,6 +316,29 @@ const NOT_TECHNOLOGY_LEAD = [
   ...['success', 'support', 'manager', 'director', 'head', 'chief'],
   ...['writer', 'writing', 'documentation', 'training', 'trainer', 'curriculum', 'instructor'],
   ...['education', 'enablement', 'content'],
+];
+
+/** #1192: beside an engineer of any field: who runs or sells, and what is built of matter. */
+const NOT_SOFTWARE_WORK = [
+  ...NOT_SOFTWARE_TEAM,
+  ...NOT_COMPANY_SYSTEMS,
+  ...NOT_TECHNOLOGY_LEAD,
+  ...['optical', 'transceiver', 'silicon', 'chip', 'memory', 'rf', 'gpu', 'asic', 'fpga', 'soc'],
+  ...[
+    'dram',
+    'hbm',
+    'nand',
+    'pcb',
+    'npi',
+    'server',
+    'rack',
+    'cooling',
+    'hydraulic',
+    'hydraulics',
+    'motion',
+  ],
+  ...['battery', 'medical', 'device', 'supply', 'factory', 'packaging', 'material', 'materials'],
+  ...['thermal', 'validation', 'field', 'customer', 'automotive', 'defense', 'radar'],
 ];
 
 /** #398: beside a SIEM or SecOps role. A "SIEM Content Engineer" writes its detection rules. */
@@ -528,7 +542,6 @@ const IT_RULES: readonly TitleRule[] = [
       { all: ['devsecops'] },
       // #1184
       { all: ['secdevops'] },
-      // #1192
       { phrase: 'endpoint security developer' },
       // #1188: "mobile" is a guard's word, not beside a phone's system.
       {
@@ -705,13 +718,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'database support engineer' },
       // #1186
       { phrase: 'dba engineer' },
-      // #1192
-      { phrase: 'data integration engineer', none: RUNS_A_TEAM },
-      {
-        phrase: 'autonomy engineer',
-        anyPhrase: ['deep learning', 'machine learning', 'computer vision'],
-        none: RUNS_A_TEAM,
-      },
     ),
     ...coded(
       DATA_ENGINEERING,
@@ -746,13 +752,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'cloud engineer' },
       // #1005
       { phrase: 'cloud system engineer' },
-      // #1192
-      { phrase: 'cloud infra engineer' },
-      {
-        phrase: 'system engineer',
-        anyPhrase: ['linux', 'kubernetes', 'devops', 'network automation'],
-        none: NOT_SOFTWARE_WORK,
-      },
       // #1184
       ...['service', 'computing', 'performance', 'application', 'deployment'].map((what) => ({
         phrase: `cloud ${what} engineer`,
@@ -944,24 +943,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'compiler engineer' },
       { phrase: 'compiler developer' },
       { phrase: 'developer experience engineer' },
-      // #1192: the role is any field's; the words beside it say it is software's.
-      {
-        phrase: 'product engineer',
-        anyPhrase: [
-          ...['software', 'backend', 'frontend', 'full stack', 'api', 'kubernetes', 'mobile'],
-          ...['artificial intelligence', 'data science', 'web development', 'saas'],
-          'cloud automation',
-        ],
-        none: NOT_SOFTWARE_WORK,
-      },
-      { phrase: 'app engineer', none: NOT_SOFTWARE_WORK },
-      { phrase: 'platform developer', none: NOT_SOFTWARE_WORK },
-      { phrase: 'developer tooling engineer', none: RUNS_A_TEAM },
-      ...['integration engineer', 'integration architect'].map((phrase) => ({
-        phrase,
-        anyPhrase: ['workday', 'oracle', 'netsuite', 'salesforce', 'sap', 'mulesoft'],
-        none: [...NOT_TECHNOLOGY_LEAD, ...NOT_SOFTWARE_WORK],
-      })),
       { phrase: 'low latency developer' },
       { phrase: 'trading system engineer' },
       { phrase: 'trading system developer' },
@@ -1169,6 +1150,60 @@ const IT_RULES: readonly TitleRule[] = [
       phrase: words,
       none: ['shop', 'store', 'superstore', 'retail', 'yourself', 'italian', 'commercial'],
     })),
+  ),
+  // #1192: the role is any field's, and the words beside it say it is software's. After every
+  // other rule, so a title that one of them reads keeps its family and its codes.
+  ...rules(
+    'software',
+    ...coded(
+      SOFTWARE,
+      {
+        phrase: 'product engineer',
+        anyPhrase: [
+          ...['software', 'backend', 'frontend', 'full stack', 'api', 'kubernetes', 'mobile'],
+          ...['artificial intelligence', 'data science', 'web development', 'saas'],
+          'cloud automation',
+        ],
+        none: NOT_SOFTWARE_WORK,
+      },
+      { phrase: 'app engineer', none: [...NOT_SOFTWARE_WORK, 'automation'] },
+      { phrase: 'platform developer', none: NOT_SOFTWARE_WORK, noneOf: ['business developer'] },
+      { phrase: 'developer tooling engineer', none: NOT_SOFTWARE_WORK },
+      ...['integration engineer', 'integration architect'].map((phrase) => ({
+        phrase,
+        anyPhrase: ['workday', 'oracle', 'netsuite', 'salesforce', 'sap', 'mulesoft'],
+        none: [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_SOFTWARE_WORK],
+        ...(phrase === 'integration architect' ? SOLUTIONS_ARCHITECT : {}),
+      })),
+    ),
+  ),
+  ...rules(
+    'data',
+    ...coded(DATA_ENGINEERING, { phrase: 'data integration engineer', none: NOT_SOFTWARE_WORK }),
+    ...coded(DATA_SCIENCE, {
+      phrase: 'autonomy engineer',
+      anyPhrase: ['deep learning', 'machine learning', 'computer vision'],
+      none: NOT_THE_ENGINEER,
+    }),
+  ),
+  ...rules(
+    'cloud',
+    ...coded(
+      SYSTEMS_ENGINEER,
+      { phrase: 'cloud infra engineer', none: NOT_SOFTWARE_WORK },
+      {
+        phrase: 'system engineer',
+        anyPhrase: ['linux', 'kubernetes', 'devops', 'network automation'],
+        none: [...NOT_SOFTWARE_WORK, 'security'],
+      },
+    ),
+  ),
+  ...rules(
+    'security',
+    ...coded(SECURITY_ENGINEER, {
+      phrase: 'endpoint security developer',
+      none: NOT_TECHNOLOGY_LEAD,
+    }),
   ),
 ];
 

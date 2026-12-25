@@ -443,7 +443,7 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   // #1190: research engineers and scientists whose title names AI work.
   21: '477d4a06f8a0cc6c',
   // #1192: roles of any field whose title names software work.
-  22: '6519add05d2b6f04',
+  22: 'b46cf4bb6127d07f',
 };
 
 /**

@@ -1639,6 +1639,18 @@ export const NAMED_WORK_CASES: readonly TitleCase[] = [
     'Vehicle Integration Engineer',
     'Workday Integrations Engineer, Pre-Sales',
     'Director of Product Engineering, AI',
+    'Product Engineer, API (Drug Substance)',
+    'Product Engineer - AI GPU/ASIC',
+    'NPI Product Engineer, AI Servers',
+    'Product Engineer, Mobile Hydraulics',
+    'Product Engineer, SaaS - Presales',
+    'Field App Engineer',
+    'App Engineer, Motion Control',
+    'Avionics Systems Engineer, Linux',
+    'Automotive Systems Engineer, Linux',
+    'Security Systems Engineer - Linux',
+    'Systems Engineer, Kubernetes (Presales)',
+    'ServiceNow Platform Developer, Presales',
   ),
 ];
 
