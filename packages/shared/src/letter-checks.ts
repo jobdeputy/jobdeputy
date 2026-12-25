@@ -156,6 +156,19 @@ export const namesPhrase = (text: string, term: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escaped(term)}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 
 /**
+ * The text names the company: by one of its forms, with a capital where its name starts with one
+ * (#1175: "my current role" does not name Current).
+ */
+export const namesCompany = (text: string, company: string) =>
+  companyNames(company).some((name) => {
+    const capital = /^\p{Lu}/u.test(name);
+    const phrase = `(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`;
+    return [...text.matchAll(new RegExp(phrase, 'giu'))].some(
+      ([found]) => !capital || /^\p{Lu}/u.test(found),
+    );
+  });
+
+/**
  * The job's keywords a letter may not name without evidence: not its title or soft skills, and
  * not one inside the company's name or the job's title ("MongoDB" at MongoDB, "Python" in
  * "Python Developer"), which the letter must be able to write.
@@ -412,7 +425,7 @@ export function checkLetter(context: LetterContext, paragraphs: readonly string[
 
   for (const issue of claimIssues(context, text)) add(issue.kind, issue.message);
 
-  if (!companyNames(company).some((name) => namesPhrase(text, name)))
+  if (!namesCompany(text, company))
     add('company-missing', `name the company, ${companyName(company)}, at least once`);
   return issues;
 }
