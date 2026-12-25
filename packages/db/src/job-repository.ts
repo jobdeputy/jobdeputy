@@ -926,12 +926,16 @@ export class JobRepository {
           new UpdateCommand({
             TableName: this.table,
             Key: { userId, jobId },
-            UpdateExpression: `SET ${[...sets, ...(expires ? [`${path('ttl')} = if_not_exists(#ttl, :ttl)`] : [])].join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
+            UpdateExpression: `SET ${[...sets, ...(expires ? ['#ttl = if_not_exists(#ttl, :ttl)'] : [])].join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
             ConditionExpression: expires
               ? // #1037: nor one the person put aside: it stays while its posting is open.
-                `attribute_exists(userId) AND ${path('status')} = :new AND attribute_not_exists(putAside)`
+                'attribute_exists(userId) AND #status = :new AND attribute_not_exists(putAside)'
               : 'attribute_exists(userId)',
-            ExpressionAttributeNames: names,
+            // Only the names this try uses: DynamoDB refuses one given and not used.
+            ExpressionAttributeNames: {
+              ...names,
+              ...(expires ? { '#ttl': 'ttl', '#status': 'status' } : {}),
+            },
             ExpressionAttributeValues: {
               ...values,
               ...(expires ? { ':ttl': expiresAt, ':new': 'new' } : {}),
@@ -1678,7 +1682,7 @@ export class JobRepository {
           values[key] = was;
         }
       };
-      asRead('putAside.at', ':wasAside', job.putAside?.at);
+      asRead('putAside.#at', ':wasAside', job.putAside?.at);
       asRead('closedAt', ':wasClosed', job.closedAt);
       asRead('#filter.#state', ':wasState', job.filter?.state);
       asRead('limitState', ':wasLimit', job.limitState);
@@ -1696,6 +1700,8 @@ export class JobRepository {
                 ExpressionAttributeNames: {
                   ...names,
                   '#status': 'status',
+                  // Reserved in DynamoDB, as `status` is.
+                  '#at': 'at',
                   '#filter': 'filter',
                   '#state': 'state',
                 },

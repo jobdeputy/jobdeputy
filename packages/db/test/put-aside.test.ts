@@ -9,6 +9,7 @@ import {
   type JobPosting,
   JobRepository,
 } from '../src/index.js';
+import { checkExpressions } from './dynamo-rules.js';
 import { fakeTable } from './fake-ddb.js';
 import { fakeJobs } from './fake-jobs.js';
 
@@ -338,5 +339,32 @@ describe('CompanyLimitRepository.setPlace (#1037)', () => {
     await expect(repo.setPlace(USER, 'k', 'a', undefined)).rejects.toBeInstanceOf(
       ConcurrentUpdateError,
     );
+  });
+});
+
+describe('the fake jobs table refuses what DynamoDB refuses', () => {
+  const names = { '#at': 'at' };
+  const values = { ':at': 'x' };
+  it.each([
+    [
+      'a reserved word',
+      { ConditionExpression: 'putAside.at = :at', ExpressionAttributeValues: values },
+    ],
+    ['a name not given', { ConditionExpression: 'attribute_exists(putAside.#at)' }],
+    ['a value not given', { ConditionExpression: 'updatedAt = :at' }],
+    ['a name not used', { UpdateExpression: 'REMOVE putAside', ExpressionAttributeNames: names }],
+    [
+      'a value not used',
+      { UpdateExpression: 'REMOVE putAside', ExpressionAttributeValues: values },
+    ],
+  ])('%s', (_what, input) => {
+    expect(() => checkExpressions(input)).toThrow(/reserved keyword: at|Not defined|Not used/);
+  });
+  it('and nothing else', () => {
+    checkExpressions({
+      ConditionExpression: 'attribute_not_exists(putAside) OR putAside.#at = :at',
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+    });
   });
 });

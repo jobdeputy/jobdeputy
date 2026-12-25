@@ -7,6 +7,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { checkExpressions } from './dynamo-rules.js';
 
 type Item = Record<string, unknown>;
 interface Expressions {
@@ -17,7 +18,8 @@ interface Expressions {
 /**
  * An in-memory jobs table that carries out the expressions the repositories send (the part of
  * DynamoDB's language they use), so a test can follow one job through several writers and see what
- * is stored, not which words were sent. Puts of other tables (the audit) are kept in `others`.
+ * is stored, not which words were sent. An expression DynamoDB would refuse is refused here too
+ * (`checkExpressions`). Puts of other tables (the audit) are kept in `others`.
  */
 export function fakeJobs(table = 'Jobs') {
   const items = new Map<string, Item>();
@@ -151,6 +153,11 @@ export function fakeJobs(table = 'Jobs') {
 
   const client = {
     send: async (cmd: unknown) => {
+      const { input: sent } = cmd as { input: Record<string, unknown> };
+      checkExpressions(sent);
+      for (const write of (sent.TransactItems as Record<string, object>[] | undefined) ?? []) {
+        for (const each of Object.values(write)) checkExpressions(each);
+      }
       if (cmd instanceof GetCommand) {
         return { Item: structuredClone(items.get(key(cmd.input.Key as Item))) };
       }
