@@ -110,21 +110,26 @@ const APPLYING_SAID = 'apply(?: (?:now|online|here|today))?|job descriptions?';
 const NO_WORK_AFTER =
   '(?=,|$| (?:in|near|remote|hybrid|on-?site|full|part|contract|entry|junior|mid|senior)\\b)';
 const APPLYING = [
-  // "Contract or direct hire", but "Salem, OR" is a place.
-  new RegExp(`,? (?:(?:or|and|to|no|not) )?[Dd]irect[ -][Hh]ires?${NO_WORK_AFTER}`, 'g'),
+  // Either: "contract or direct hire". Not who wants none: "no direct hire".
+  new RegExp(`,? contract(?: or | ?/ ?)direct[ -]hires?${NO_WORK_AFTER}`, 'gi'),
+  // "Contract to direct hire", but "Salem, OR" is a place.
+  new RegExp(
+    `(?<!\\b[Nn](?:o|ot|on)),? (?:(?:or|and|to) )?[Dd]irect[ -][Hh]ires?${NO_WORK_AFTER}`,
+    'g',
+  ),
   new RegExp(`,? (?:${APPLYING_SAID})${NO_WORK_AFTER}`, 'gi'),
 ];
 const PAY = [
   new RegExp(`,? (?:with (?:an? )?)?(?:${PAY_SAID})${NO_WORK_AFTER}`, 'gi'),
   // "Software engineer salary New York".
   new RegExp(
-    `(?<=\\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern)s?) (?:${PAY_SAID})(?= (?!ranges?\\b|and\\b))`,
+    `(?<=\\b(?:engineer|developer|programmer|analyst|designer|manager|scientist|architect|administrator|technician|specialist|tester|consultant|intern)s?) (?:${PAY_SAID})(?= (?!(?:ranges?|and|surveys?|planning|benchmark\\w*|admin\\w*|analysis)\\b))`,
     'gi',
   ),
 ];
 /** Said first: "average salary for a data analyst", "apply now software engineer". */
 const PAY_FIRST = new RegExp(
-  `^(?:${PAY_SAID}|${APPLYING_SAID}|direct hire)(?: (?:for|to|as))?(?: an?)? (?=\\S+ \\S)`,
+  `^(?:${PAY_SAID}|${APPLYING_SAID}|direct hire)(?: (?:for|to|as|of))?(?: an?)? (?=\\S+ \\S)`,
   'i',
 );
 /** "Salary 150000", "150k salary": the word says what the number is, so it stays. */
