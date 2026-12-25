@@ -57,12 +57,16 @@ async function chooseNight(page: Page) {
   await page.evaluate(() => localStorage.setItem('jd-landing-mode', 'night'));
 }
 
-/** #1205: the cursor on the header's Free tools, where the header has it (from laptops up). */
+/**
+ * #1205: the header's Free tools menu, where the header has it (from laptops up). By keyboard: opened by
+ * the cursor, it would close again once the cursor is moved away for the shot.
+ */
 async function openFreeTools(page: Page) {
   await page.getByRole('heading', { level: 1 }).waitFor();
   const button = page.getByRole('button', { name: 'Free tools' });
   if (!(await button.isVisible())) return;
-  await button.hover();
+  await button.focus();
+  await page.keyboard.press('Enter');
   await page.getByRole('menu', { name: 'Free tools' }).waitFor();
 }
 
