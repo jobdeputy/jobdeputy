@@ -937,6 +937,11 @@ describe('two places side by side (#1129)', () => {
     ['software engineer raleigh-durham', 'software engineer in raleigh or durham'],
     ['software engineer near boston cambridge', 'software engineer near boston or cambridge'],
     ['engineer austin tx dallas tx', 'engineer in austin tx or dallas tx'],
+    ['software engineer in ny nj', 'software engineer in ny or nj'],
+    ['software engineer near ny nj', 'software engineer near ny or nj'],
+    ['software engineer sf la', 'software engineer in sf or la'],
+    ['software engineer new york boston', 'software engineer in new york or boston'],
+    ['software engineer - Seattle Bellevue', 'software engineer in Seattle or Bellevue'],
   ])('reads "%s"', (line, either) => {
     expect(eitherPlace(line, ['US'])).toBe(either);
     expect(readWish(either, ['US']).understood?.place).toMatch(/ or /);
@@ -950,6 +955,13 @@ describe('two places side by side (#1129)', () => {
     'boston scientific seattle',
     'software engineer london seattle',
     'seattle bellevue',
+    // A city in its state, though we don't know it there.
+    'software engineer Lexington MA',
+    'software engineer Springfield Ohio',
+    'software engineer Texas Austin',
+    'software engineer sf ca',
+    'software engineer ny us',
+    'software engineer Boston MA NY',
   ])('finds one place or none in "%s"', (line) => {
     expect(eitherPlace(line, ['US'])).toBeUndefined();
   });

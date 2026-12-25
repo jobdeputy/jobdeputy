@@ -911,12 +911,16 @@ const AFTER_PLACES =
  */
 export function eitherPlace(typed: string, home: readonly string[]): string | undefined {
   const [after] = AFTER_PLACES.exec(typed) ?? [''];
-  const line = typed
-    .slice(0, typed.length - after.length)
-    .replace(/ ([a-z]{2}) ([a-z]{2})$/i, (said, one: string, other: string) =>
-      LEAD_CODE.test(one) && LEAD_CODE.test(other) ? ` in ${one} or ${other}` : said,
-    );
-  if (line.length + after.length !== typed.length) return `${line}${after}`;
+  const line = typed.slice(0, typed.length - after.length);
+  const [, job = '', near = 'in', one, other] =
+    /^(.*?)(?: (in|near|around))? ([a-z]{2}) ([a-z]{2})$/i.exec(line) ?? [];
+  if (one && other && [one, other].every((code) => LEAD_CODE.test(code) && !/^us$/i.test(code))) {
+    // "SF CA" is one place, and so is what ends in "Boston MA".
+    const isOne =
+      /^(?:sf|la) ca$/i.test(`${one} ${other}`) ||
+      endingPlace(job, home)?.place.region !== undefined;
+    return isOne ? undefined : `${job} ${near} ${one} or ${other}${after}`;
+  }
   const words = line.replace(/([a-z])-(?=[a-z]+$)/i, '$1 ').split(' ');
   for (let n = Math.min(PLACE_WORDS, words.length - 2); n > 0; n--) {
     const right = words.slice(-n).join(' ');
@@ -925,10 +929,13 @@ export function eitherPlace(typed: string, home: readonly string[]): string | un
     const first = last?.rest === 'x' ? endingPlace(left, home) : undefined;
     if (!first?.rest || !first.place.region || !last?.place.region) continue;
     if (first.place.country !== last.place.country) continue;
-    // "Kansas City Missouri" is one.
     const [, near = 'in', one = ''] =
-      /^,? ?(?:(in|near|around) )?(.*)$/i.exec(left.slice(first.rest.length)) ?? [];
+      /^(?:(in|near|around) )?(.*)$/i.exec(spaced(left.slice(first.rest.length))) ?? [];
+    // "Kansas City Missouri" is one.
     if (endingPlace(`x in ${one} ${right}`, home)?.rest === 'x') return undefined;
+    // So is a city we don't know in the state after it: "Lexington MA". New York is a city too.
+    const isMixed = Boolean(first.place.whole) !== Boolean(last.place.whole);
+    if (isMixed && ![one, right].some((name) => /^new york$/i.test(name))) return undefined;
     return `${first.rest} ${near} ${one} or ${right}${after}`;
   }
   return undefined;
