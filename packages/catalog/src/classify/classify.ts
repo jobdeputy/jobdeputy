@@ -55,7 +55,7 @@ const staffFirst = (title: string): string =>
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
  * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
  */
-export const CLASSIFIER_VERSION = 15;
+export const CLASSIFIER_VERSION = 16;
 
 /** How the occupation was found: the step that decided. */
 export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
@@ -136,6 +136,7 @@ interface Pack {
     phrase?: string[];
     all: string[];
     none: string[];
+    anyOf: string[];
     noneOf: string[][];
     onet?: string;
     isco?: string;
@@ -218,7 +219,7 @@ export function createClassifier(
       if (cleaned.parts.length > 1) throw wrong(`the alias "${title}" is not one part`);
     }
     for (const rule of pack.rules) {
-      for (const word of [...(rule.all ?? []), ...(rule.none ?? [])]) {
+      for (const word of [...(rule.all ?? []), ...(rule.none ?? []), ...(rule.anyOf ?? [])]) {
         // Beside words that stay, so a word that stands alone is not taken for the role.
         // Before one or after one: "Tech Lead" keeps a word "Lead Engineer" loses.
         const kept = [`widget ${word} widget`, `widget ${word}`].some((title) =>
@@ -248,6 +249,7 @@ export function createClassifier(
         ...(rule.phrase !== undefined ? { phrase: words(rule.phrase) } : {}),
         all: (rule.all ?? []).flatMap(words),
         none: (rule.none ?? []).flatMap(words),
+        anyOf: (rule.anyOf ?? []).flatMap(words),
         noneOf: (rule.noneOf ?? []).map(words),
         ...(rule.onet !== undefined ? { onet: rule.onet } : {}),
         ...(rule.isco !== undefined ? { isco: rule.isco } : {}),
@@ -325,6 +327,7 @@ export function createClassifier(
         // A word the rule excludes counts wherever the title has it ("Recruiter - Backend").
         if (rule.none.some((word) => says(title, word))) continue;
         if (rule.noneOf.some((phrase) => has(title, phrase))) continue;
+        if (rule.anyOf.length > 0 && !rule.anyOf.some((word) => says(title, word))) continue;
         // The rule's own codes. A rule that names none takes the table's for this title, when
         // they are the pack's: its codes are never mixed with a looser match's.
         const own = rule.onet !== undefined || rule.isco !== undefined;

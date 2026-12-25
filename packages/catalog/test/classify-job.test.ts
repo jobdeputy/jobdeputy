@@ -430,6 +430,8 @@ const FINGERPRINTS: Readonly<Record<number, string>> = {
   14: '1286068e5ff3ee1a',
   // #1178: a bank's vice president is a grade; "Staff" after the role is read.
   15: '1286068e5ff3ee1a',
+  // #1180: a build engineer is IT only with a word of software.
+  16: '931e4f6a733dc622',
 };
 
 /**

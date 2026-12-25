@@ -22,7 +22,7 @@ Read only the title. The country and the source are not evidence. Do not guess t
 |---|---|
 | `software` | Software, web, mobile, embedded and firmware engineers and developers; their engineering managers, heads and directors; CTO and VP Engineering; ERP, CRM and Salesforce developers; quant developers; a bare "Developer" or "Programmer" |
 | `data` | Data engineers, analysts and scientists; analytics engineers; BI developers and analysts; machine-learning and AI engineers and researchers; database administrators and engineers; data governance and data quality; product analysts |
-| `cloud` | DevOps, site reliability, platform, infrastructure, cloud, systems (IT), network (IT) and data-centre engineers and architects; release and build engineers |
+| `cloud` | DevOps, site reliability, platform, infrastructure, cloud, systems (IT), network (IT) and data-centre engineers and architects; release engineers, and build engineers of software (a title that says no more is `unclassified`: most build the product, #1180) |
 | `security` | Information and cyber security: engineers, analysts, architects, GRC, identity and access, privacy engineers, application security, IT risk and IT audit, the CISO |
 | `qa` | Software QA and test: test engineers and analysts, SDETs, test automation |
 | `it-support` | IT support, service desk, desktop support, IT technicians, systems administrators, IT operations, IT managers and the CIO; application support; business-systems and SaaS administrators (Salesforce, Workday, NetSuite admins); technical support engineers for a software product; implementation and customer-success engineers |

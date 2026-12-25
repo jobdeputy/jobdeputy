@@ -290,10 +290,22 @@ const NOT_SOFTWARE_ENGINEERING = [
   ...['weld', 'welding', 'cable', 'substation', 'material', 'materials'],
 ];
 
+/**
+ * #1180: what a build engineer's title says when the build is software's. Without one it is mostly
+ * who builds the product: "Build Engineer (Starship)", "Build Engineer, Castings".
+ */
+const SOFTWARE_BUILDS = [
+  ...['software', 'sw', 'release', 'ci', 'cd', 'devops', 'pipeline', 'cloud', 'platform'],
+  ...['infrastructure', 'linux', 'android', 'ios', 'mobile', 'game', 'compiler', 'jenkins'],
+];
+
 /** #1004: a building's fire safety. "Fire" alone is a product's name too ("Fire TV"). */
 const FIRE_SAFETY = ['protection', 'safety', 'alarm', 'suppression', 'sprinkler'].map(
   (what) => `fire ${what}`,
 );
+
+/** #1180: nor who runs a factory's build engineers; software's are taken by their own rule first. */
+const NOT_ENGINEERING_TEAMS = [...FIRE_SAFETY, 'build engineer'];
 
 /** #1004: a nurse's "NOC" is the night shift. #1008: a chip's "NoC" is its network. */
 const NOT_A_NOC = [
@@ -557,7 +569,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'platform engineer', none: NOT_COMPUTERS },
       { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
       { phrase: 'release engineer', none: ['design'] },
-      { phrase: 'build engineer', none: ['tool'] },
+      { phrase: 'build engineer', none: ['tool'], anyOf: SOFTWARE_BUILDS },
       // A cloud solutions architect is cloud's; these come before the software rule for a
       // solutions architect (#379's scope ruling), and refuse nearly the same words (#566).
       ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
@@ -845,7 +857,7 @@ const IT_RULES: readonly TitleRule[] = [
     ...coded(
       IT_MANAGER,
       ...['engineering manager', 'engineering team lead', 'engineering team leader'].map(
-        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING, noneOf: FIRE_SAFETY }),
+        (phrase) => ({ phrase, none: NOT_SOFTWARE_ENGINEERING, noneOf: NOT_ENGINEERING_TEAMS }),
       ),
     ),
   ),

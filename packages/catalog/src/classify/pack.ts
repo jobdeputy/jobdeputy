@@ -10,8 +10,8 @@ export type PackField = Exclude<JobField, 'unclassified'>;
 
 /**
  * One of the pack's own title rules (step 2). A rule matches a title that has `phrase` as
- * words next to each other, or every word of `all`, and no word of `none` and no phrase of
- * `noneOf`. Written as an employer would write them ("machine learning", "DevOps"): the
+ * words next to each other, or every word of `all`, one word of `anyOf` where it has them, and no
+ * word of `none` and no phrase of `noneOf`. Written as an employer would write them ("machine learning", "DevOps"): the
  * classifier reads them as it reads titles.
  */
 export interface TitleRule {
@@ -19,6 +19,8 @@ export interface TitleRule {
   phrase?: string;
   all?: readonly string[];
   none?: readonly string[];
+  /** #1180: words of which the title has at least one, in any of its parts. */
+  anyOf?: readonly string[];
   /** Phrases that refuse the title, where one word alone would not ("fire protection"). */
   noneOf?: readonly string[];
   /** The occupation the rule stands for, when it has one. */
