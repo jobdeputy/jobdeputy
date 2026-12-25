@@ -1656,6 +1656,13 @@ export const NAMED_WORK_CASES: readonly TitleCase[] = [
     'Security Systems Engineer - Linux',
     'Systems Engineer, Kubernetes (Presales)',
     'ServiceNow Platform Developer, Presales',
+    'Systems Engineer, SoC Validation - Linux',
+    'Optical Systems Engineer, Linux',
+    'Rack Integration Engineer, Oracle',
+    'Field Integration Engineer - Oracle',
+    'Vehicle Integration Architect - SAP',
+    'GPU Server Integration Engineer, Oracle',
+    'Avionics Data Integration Engineer',
   ),
 ];
 

@@ -318,27 +318,19 @@ const NOT_TECHNOLOGY_LEAD = [
   ...['education', 'enablement', 'content'],
 ];
 
-/** #1192: beside an engineer of any field: who runs or sells, and what is built of matter. */
+/** #1192: what is built of matter, beside an engineer of any field. */
+const HARDWARE_WORK = [
+  ...['optical', 'transceiver', 'silicon', 'chip', 'memory', 'rf', 'asic', 'fpga', 'soc', 'dram'],
+  ...['hbm', 'nand', 'pcb', 'npi', 'rack', 'cooling', 'hydraulic', 'hydraulics', 'motion'],
+  ...['semiconductor', 'wafer', 'battery', 'medical', 'device', 'factory', 'packaging'],
+  ...['material', 'materials', 'thermal', 'validation', 'field', 'defense', 'radar'],
+];
 const NOT_SOFTWARE_WORK = [
   ...NOT_SOFTWARE_TEAM,
   ...NOT_COMPANY_SYSTEMS,
   ...NOT_TECHNOLOGY_LEAD,
-  ...['optical', 'transceiver', 'silicon', 'chip', 'memory', 'rf', 'gpu', 'asic', 'fpga', 'soc'],
-  ...[
-    'dram',
-    'hbm',
-    'nand',
-    'pcb',
-    'npi',
-    'server',
-    'rack',
-    'cooling',
-    'hydraulic',
-    'hydraulics',
-    'motion',
-  ],
-  ...['battery', 'medical', 'device', 'supply', 'factory', 'packaging', 'material', 'materials'],
-  ...['thermal', 'validation', 'field', 'customer', 'automotive', 'defense', 'radar'],
+  ...HARDWARE_WORK,
+  ...['gpu', 'server', 'supply', 'customer'],
 ];
 
 /** #1192: the same beside a role that works with computers by its name, whatever they serve. */
@@ -1180,15 +1172,18 @@ const IT_RULES: readonly TitleRule[] = [
         anyPhrase: ['workday', 'oracle', 'netsuite', 'salesforce', 'sap', 'mulesoft'],
         none:
           phrase === 'integration architect'
-            ? [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_COMPUTER_WORK]
-            : [...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS],
+            ? [...NOT_TECHNOLOGY_ARCHITECT, ...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS]
+            : [...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS, ...HARDWARE_WORK, 'server', 'gpu'],
         ...(phrase === 'integration architect' ? SOLUTIONS_ARCHITECT : {}),
       })),
     ),
   ),
   ...rules(
     'data',
-    ...coded(DATA_ENGINEERING, { phrase: 'data integration engineer', none: NOT_COMPUTER_WORK }),
+    ...coded(DATA_ENGINEERING, {
+      phrase: 'data integration engineer',
+      none: [...NOT_COMPUTER_WORK, 'avionics', 'flight', 'vehicle', 'scada', 'plc'],
+    }),
     ...coded(DATA_SCIENCE, {
       phrase: 'autonomy engineer',
       anyPhrase: ['deep learning', 'machine learning', 'computer vision'],
@@ -1203,10 +1198,7 @@ const IT_RULES: readonly TitleRule[] = [
       {
         phrase: 'system engineer',
         anyPhrase: ['linux', 'kubernetes', 'devops', 'network automation'],
-        none: [
-          ...[...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS],
-          ...['security', 'field', 'medical', 'device', 'battery', 'radar', 'defense', 'rf'],
-        ],
+        none: [...[...NOT_COMPUTER_WORK, ...NOT_COMPANY_SYSTEMS, ...HARDWARE_WORK], 'security'],
       },
     ),
   ),
