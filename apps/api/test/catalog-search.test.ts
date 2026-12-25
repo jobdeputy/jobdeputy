@@ -2378,6 +2378,49 @@ describe('the catalog search (#608)', () => {
     expect((await found('data science jobs')).at(-1)).toBe('14');
   });
 
+  it('names the company of a board that gives no name, and finds it by that name (#1173)', async () => {
+    const { companyName: _, ...unnamed } = line('1', { title: 'Backend Engineer' });
+    const { search } = searcher(
+      published({
+        software: [
+          { ...unnamed, boardKey: 'ashby:applied' },
+          { ...unnamed, jobId: '2', dupKey: 'two', boardKey: 'lever:eu:acme-robotics' },
+          { ...unnamed, jobId: '3', dupKey: 'three', boardKey: 'ashby:horizon3ai' },
+          { ...unnamed, jobId: '4', dupKey: 'four', boardKey: 'ashby:current-advisors' },
+          { ...unnamed, jobId: '6', dupKey: 'six', boardKey: 'ashby:mistral.ai' },
+          { ...unnamed, jobId: '7', dupKey: 'seven', boardKey: 'ashby:hims-and-hers' },
+          {
+            ...unnamed,
+            jobId: '5',
+            dupKey: 'five',
+            boardKey: 'workday:sample.wd5.myworkdayjobs.com/external',
+          },
+        ] as SnapshotLine[],
+      }),
+    );
+    const names = async (query: string) =>
+      (await search({ country: 'US', query })).jobs.map((job) => job.companyName).sort();
+    expect(await names('engineer')).toEqual([
+      'Acme Robotics',
+      'Applied Intuition',
+      'Current',
+      'Hims & Hers',
+      'Horizon3.ai',
+      'Mistral AI',
+      'Sample',
+    ]);
+    expect(await names('applied intuition jobs')).toEqual(['Applied Intuition']);
+    expect(await names('engineer at acme robotics')).toEqual(['Acme Robotics']);
+    // Its board's address, where the name is written another way.
+    expect(await names('horizon3ai engineer')).toEqual(['Horizon3.ai']);
+    expect(await names('mistral.ai')).toEqual(['Mistral AI']);
+    expect(await names('jobs at hims and hers')).toEqual(['Hims & Hers']);
+    expect(await names('jobs at hims & hers')).toEqual(['Hims & Hers']);
+    // Not the words of a longer address: a Workday site's, or what the name leaves out.
+    expect(await names('external engineer')).toEqual([]);
+    expect(await names('advisors engineer')).toEqual([]);
+  });
+
   it('searches several countries, a job of two of them once (#619)', async () => {
     const both = line('1', { countries: ['US', 'GB'] });
     const files = new Map([

@@ -39,6 +39,7 @@ import {
   type SponsorFilter,
   type TextSponsorship,
 } from '@jobdeputy/shared';
+import { boardAddress, boardCompanyName } from '@jobdeputy/shared/board-name';
 import { ANY_CLEARANCE, askedSkills, isSkillName } from './asked-skills.js';
 import { searchCounter } from './search-counts.js';
 
@@ -851,7 +852,7 @@ const LINK = /^https?:\/\//i;
 function kept(line: SnapshotLine): Kept | undefined {
   // Only what a person can open: a link that is no web address is never given to an assistant.
   if (typeof line.title !== 'string' || !LINK.test(line.jobUrl ?? '')) return undefined;
-  const companyName = line.companyName ?? line.boardKey.slice(line.boardKey.indexOf(':') + 1);
+  const companyName = line.companyName ?? boardCompanyName(line.boardKey);
   const locations = line.locations.map((place) => place.text);
   const sponsorship = jobSponsorship(line.facets?.sponsorship as TextSponsorship, line.sponsor);
   const posted = Date.parse(line.postedAt ?? '');
@@ -862,6 +863,11 @@ function kept(line: SnapshotLine): Kept | undefined {
   const title = titleWords(line.title);
   const plain = plainWords(line.title);
   const company = titleWords(companyName);
+  // Its board's address finds it too, when it is one word: "horizon3ai", "mistral.ai". Not a site's: "external".
+  const said = line.companyName ? '' : boardAddress(line.boardKey);
+  const address = /^[a-z0-9]+(?:\.[a-z]+)?$/i.test(said) ? titleWords(said) : [];
+  // "Hims and Hers" is Hims & Hers.
+  if (companyName.includes('&')) address.push('and');
   const plainCompany = plainWords(companyName);
   const sameCompany = plainCompany.join(' ') === company.join(' ');
   return {
@@ -885,13 +891,13 @@ function kept(line: SnapshotLine): Kept | undefined {
     skills: clearances.length > 0 ? [...skills, ...clearances, ANY_CLEARANCE] : skills,
     namedSkills: skills,
     title,
-    text: [...title, ...company],
+    text: [...title, ...company, ...address],
     ...(plain.join(' ') === title.join(' ') && sameCompany
       ? {}
       : {
           plain: {
             title: plain,
-            text: [...plain, ...company, ...(sameCompany ? [] : plainCompany)],
+            text: [...plain, ...company, ...(sameCompany ? [] : plainCompany), ...address],
           },
         }),
     spelled: SPELLINGS.map((spell, at) =>
@@ -907,7 +913,7 @@ function kept(line: SnapshotLine): Kept | undefined {
       remoteCountries: line.remoteCountries,
       sponsorshipText: line.facets?.sponsorship as TextSponsorship,
       employerSponsor: line.sponsor,
-      // As the listing gives it: the one shown may be the board's key.
+      // As the listing gives it: the one shown may be the board's.
       companyName: line.companyName,
       companyKey: line.boardKey,
     },

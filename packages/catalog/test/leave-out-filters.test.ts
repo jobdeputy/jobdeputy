@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type PoolJob, poolJob, rankPool } from '../src/daily-picks.js';
-import { employerKey, jobEmployerKey } from '../src/employer-name.js';
+import { employerKey, jobEmployerKeys } from '../src/employer-name.js';
 import {
   type FilterJob,
   type FilterProfile,
@@ -59,14 +59,22 @@ describe('one company, however its name is written', () => {
   });
 
   it('reads the board where the listing names none', () => {
-    expect(jobEmployerKey({ companyKey: 'greenhouse:sample-labs' })).toBe('samplelabs');
-    expect(jobEmployerKey({ companyKey: 'workday:sample.wd5.myworkdayjobs.com/Jobs' })).toBe(
+    expect(jobEmployerKeys({ companyKey: 'greenhouse:sample-labs' })).toEqual(['samplelabs']);
+    expect(jobEmployerKeys({ companyKey: 'workday:sample.wd5.myworkdayjobs.com/Jobs' })).toEqual([
       'sample',
-    );
+    ]);
     // The listing's own name comes first: the board may be a parent's, or a namesake's.
-    expect(jobEmployerKey({ companyName: 'Other Co', companyKey: 'lever:sample' })).toBe('other');
-    expect(jobEmployerKey({ companyKey: 'site:sample.example' })).toBeUndefined();
-    expect(jobEmployerKey({})).toBeUndefined();
+    expect(jobEmployerKeys({ companyName: 'Other Co', companyKey: 'lever:sample' })).toEqual([
+      'other',
+    ]);
+    // #1173: as its address and as it is shown.
+    expect(jobEmployerKeys({ companyKey: 'ashby:applied' })).toEqual([
+      'applied',
+      'appliedintuition',
+    ]);
+    expect(jobEmployerKeys({ companyKey: 'lever:eu:sample' })).toEqual(['sample']);
+    expect(jobEmployerKeys({ companyKey: 'site:sample.example' })).toEqual([]);
+    expect(jobEmployerKeys({})).toEqual([]);
   });
 });
 
