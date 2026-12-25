@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils.ts';
  * shadcn/ui's DropdownMenu (a Radix menu), in the round 7 look: a small paper panel under its
  * button (#121: the résumé's Download and ⋯ menus). Radix moves the focus into it, lets the arrow
  * keys walk its items, closes on Escape or a click outside, and hands the focus back to its button.
- * Its panel sits above a sheet or dialog (z-50, later in the page).
+ * Its panel sits above a sheet or dialog (z-50, later in the page). It is put at the end of the
+ * page, outside a `data-mode` wrapper: pass that wrapper as `container` for it to turn dark at night.
  */
 const DropdownMenu = MenuPrimitive.Root;
 const DropdownMenuTrigger = MenuPrimitive.Trigger;
@@ -15,10 +16,11 @@ function DropdownMenuContent({
   className,
   sideOffset = 6,
   align = 'start',
+  container,
   ...props
-}: React.ComponentProps<typeof MenuPrimitive.Content>) {
+}: React.ComponentProps<typeof MenuPrimitive.Content> & { container?: HTMLElement | null }) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
