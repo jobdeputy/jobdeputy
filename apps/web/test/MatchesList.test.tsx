@@ -567,7 +567,8 @@ describe('Matches’ table (#52 PR C)', () => {
     expect(companyName({ companyKey: 'greenhouse:acme', companyName: 'Acme Inc.' })).toBe(
       'Acme Inc.',
     );
-    expect(companyName({ companyKey: 'greenhouse:acme' })).toBe('acme');
+    expect(companyName({ companyKey: 'greenhouse:acme' })).toBe('Acme');
+    expect(companyName({ companyKey: 'ashby:openai' })).toBe('OpenAI');
   });
 
   it('names a Workday company with no name by its tenant, a name it has winning (#576)', () => {
@@ -584,7 +585,7 @@ describe('Matches’ table (#52 PR C)', () => {
         companyName: 'Cadence Design Systems',
       }),
     ).toBe('Cadence Design Systems');
-    expect(companyName({ companyKey: 'lever:eu:acme' })).toBe('acme');
+    expect(companyName({ companyKey: 'lever:eu:acme' })).toBe('Acme');
   });
 
   it('says when it shows only the best of more matches than it can', async () => {

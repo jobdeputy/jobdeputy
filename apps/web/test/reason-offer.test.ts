@@ -43,7 +43,7 @@ describe('Not this company', () => {
   it('names one with no name by its board, as the filter does', () => {
     expect(
       offer({ companyName: undefined, companyKey: 'greenhouse:acme-robotics' } as never),
-    ).toMatchObject({ company: 'acme-robotics' });
+    ).toMatchObject({ company: 'Acme Robotics' });
     expect(
       offer({
         companyName: undefined,

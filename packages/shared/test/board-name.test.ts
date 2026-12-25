@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardCompanyName } from '../src/board-name.js';
+import { boardCompany, boardCompanyName } from '../src/board-name.js';
 
 describe('the company a board names (#1173)', () => {
   it.each([
@@ -18,5 +18,12 @@ describe('the company a board names (#1173)', () => {
     ['acme', 'Acme'],
   ])('writes %s as %s', (key, name) => {
     expect(boardCompanyName(key)).toBe(name);
+  });
+
+  it('gives no company for an address that is not plain words', () => {
+    expect(boardCompany('oracle:acme.example.com/cx_1')).toBeUndefined();
+    expect(boardCompany('site:careers.example.com')).toBeUndefined();
+    expect(boardCompany('ashby:checkout.com')).toBe('Checkout.com');
+    expect(boardCompany('lever:acme-robotics')).toBe('Acme Robotics');
   });
 });

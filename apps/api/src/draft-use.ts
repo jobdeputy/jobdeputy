@@ -17,6 +17,7 @@ import {
   tailoringId,
   validationProblem,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { AGENT_PLATFORMS, isAgentPlatform } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { coverLetterView } from './cover-letters.js';
@@ -137,7 +138,7 @@ async function useDraft(
     });
   }
   const assistant = draftedByName(agent.platform);
-  const company = doc.companyName ?? doc.companyKey;
+  const company = doc.companyName ?? boardCompanyName(doc.companyKey);
   const title = summaries.find((j) => j.jobId === doc.jobIds[0])?.title.trim();
   const summary = letter
     ? `Used ${assistant}’s draft cover letter for ${title ? `${title} at ` : ''}${company}`

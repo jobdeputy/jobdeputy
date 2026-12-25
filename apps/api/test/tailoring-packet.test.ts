@@ -189,7 +189,7 @@ describe('tailoringPacket (#273)', () => {
     expect(d.skillAnswers?.get).toHaveBeenCalledTimes(1);
   });
 
-  it('names a Workday company with no name by its tenant, else by its key (#576)', async () => {
+  it('names a Workday company with no name by its tenant, else by its board (#576, #1173)', async () => {
     const packetFor = async (companyKey: string) => {
       const nameless = [1, 2].map((n) => job(n, { companyKey, companyName: undefined }));
       const d = deps({
@@ -209,7 +209,8 @@ describe('tailoringPacket (#273)', () => {
     const cadence = 'workday:cadence.wd1.myworkdayjobs.com/university_talent_ncg';
     expect((await packetFor(cadence)).company).toBe('Cadence');
     expect((await packetFor(cadence)).companyKey).toBe(cadence);
-    expect((await packetFor('lever:globex')).company).toBe('lever:globex');
+    expect((await packetFor('lever:globex')).company).toBe('Globex');
+    expect((await packetFor('ashby:openai')).company).toBe('OpenAI');
   });
 
   it('says the keyword cap the checks use, the digits in names they allow, and the tool that saves', () => {

@@ -6,8 +6,8 @@ import type {
   SkillAnswersRepository,
 } from '@jobdeputy/db';
 import { type HttpResponse, JOB_STAGES, json, problem, TAILORING_ERRORS } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
-import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { consentUrl } from './authorize.js';
 import { structuredOf } from './documents.js';
 import { defaultResume } from './generation.js';
@@ -132,7 +132,7 @@ export async function interviewPacket(
     job: {
       jobId: job.jobId,
       title,
-      company: job.companyName ?? workdayCompanyName(job.companyKey) ?? job.companyKey,
+      company: job.companyName ?? boardCompanyName(job.companyKey),
       locations,
       description,
       descriptionTruncated,

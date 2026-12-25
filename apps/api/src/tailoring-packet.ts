@@ -24,9 +24,9 @@ import {
   TAILORING_ERRORS,
   TermIndex,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
 import { LETTER_WORDS, PUFFERY } from '@jobdeputy/shared/letter-checks';
-import { workdayCompanyName } from '@jobdeputy/shared/workday-board';
 import { consentUrl } from './authorize.js';
 import { structuredOf } from './documents.js';
 import { defaultResume } from './generation.js';
@@ -199,8 +199,7 @@ export async function tailoringPacket(
     : [];
   const held = profile?.skills ?? [];
   const missingSkills = missingSkillsOf(structured, held, answered?.entries ?? []);
-  const company =
-    chosen.find((j) => j.companyName)?.companyName ?? workdayCompanyName(companyKey) ?? companyKey;
+  const company = chosen.find((j) => j.companyName)?.companyName ?? boardCompanyName(companyKey);
   const missing: AgentScope[] = withSkills ? [] : [SKILLS_SCOPE];
   // As application_packet: where the person allows what was left out.
   const consent = missing.length

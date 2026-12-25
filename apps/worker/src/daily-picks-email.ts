@@ -4,6 +4,7 @@ import {
   PICKS_EMAIL_UNSUBSCRIBE_PATH,
   type PicksEmailSwitch,
 } from '@jobdeputy/shared';
+import { boardCompany } from '@jobdeputy/shared/board-name';
 import { picksEmailCopy as copy } from './daily-picks-email-copy.js';
 import type { FollowUpToday } from './daily-picks-follow-ups.js';
 
@@ -145,7 +146,7 @@ export function picksEmail(input: {
   const name = input.name ? oneLine(input.name) : undefined;
   const jobs = picks.map(({ posting }) => ({
     title: oneLine(posting.title),
-    company: posting.companyName ? oneLine(posting.companyName) : undefined,
+    company: oneLine(posting.companyName ?? boardCompany(posting.companyKey) ?? '') || undefined,
     where: posting.locations.map((place) => oneLine(place.text)).find(Boolean),
     url: `${siteUrl}/matches/${encodeURIComponent(posting.jobId)}`,
   }));

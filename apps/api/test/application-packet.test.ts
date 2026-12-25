@@ -435,7 +435,8 @@ describe('applicationPacket (#273)', () => {
     expect(JSON.parse(own.body).job.company).toBe('Cadence Design');
     const other = deps({ jobs: { get: vi.fn(async () => nameless()) } });
     const keyed = await applicationPacket('u1', JOB, other.d, 'req-1', agent, ALL);
-    expect(JSON.parse(keyed.body).job.company).toBe('greenhouse:acme');
+    // #1173: else by its board.
+    expect(JSON.parse(keyed.body).job.company).toBe('Acme');
   });
 
   it('gives other MCP apps half the day’s packets', async () => {

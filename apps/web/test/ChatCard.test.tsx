@@ -335,7 +335,7 @@ describe('a card', () => {
     };
     await openChat({ setUp, chat });
     await ask('Undo that');
-    const card = await within(panel()).findByRole('group', { name: /Engineer at globex/ });
+    const card = await within(panel()).findByRole('group', { name: /Engineer at Globex/ });
     expect(card.textContent).toContain('Not applied');
     expect(card.textContent).toContain('This also clears the day you applied');
     expect(within(panel()).queryByText(/gave no answer/)).toBeNull();

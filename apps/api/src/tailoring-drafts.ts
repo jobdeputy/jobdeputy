@@ -21,6 +21,7 @@ import {
   TAILORING_STALE_MS,
   type TailoredParts,
 } from '@jobdeputy/shared';
+import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import { AGENT_PLATFORMS, type AgentScope, isAgentPlatform } from '@jobdeputy/shared/grants';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { UserAudit } from './audited.js';
@@ -211,7 +212,7 @@ export async function saveResumeDraft(
 
   const documentId = deps.newId();
   const companyName = chosen.find((j) => j.companyName)?.companyName;
-  const name = companyName ?? companyKey;
+  const name = companyName ?? boardCompanyName(companyKey);
   const assistant = agentName(agent.platform);
   try {
     const doc = await deps.runs.request(

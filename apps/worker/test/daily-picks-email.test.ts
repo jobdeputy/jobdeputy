@@ -13,12 +13,17 @@ const KEY = 'k'.repeat(64);
 const DAY = '2026-12-19';
 const NOW = new Date('2026-12-20T08:36:00.000Z');
 
-const pick = (jobId: string, title: string, companyName?: string): PickToSave =>
+const pick = (
+  jobId: string,
+  title: string,
+  companyName?: string,
+  companyKey = `greenhouse:${jobId}`,
+): PickToSave =>
   ({
     posting: {
       jobId,
       title,
-      companyKey: `greenhouse:${jobId}`,
+      companyKey,
       locations: [{ text: 'Austin, TX' }],
       ...(companyName ? { companyName } : {}),
     },
@@ -27,7 +32,7 @@ const pick = (jobId: string, title: string, companyName?: string): PickToSave =>
 const PICKS = [
   pick('j1', 'Backend Engineer', 'Rocket Skates'),
   pick('j2', 'Platform Engineer', 'Acme'),
-  pick('j3', 'Data Engineer'),
+  pick('j3', 'Data Engineer', undefined, 'lever:acme-robotics'),
 ];
 
 function deps(
@@ -66,7 +71,18 @@ describe('the daily picks email (#546)', () => {
       expect(message.html).toContain(`href="https://jobdeputy.example/matches/${id}"`);
     }
     expect(message.text).toContain('Backend Engineer at Rocket Skates (Austin, TX)');
+    // #1173: a board that names no company is named by its address.
+    expect(message.text).toContain('Data Engineer at Acme Robotics (Austin, TX)');
     expect(message.text).toMatch(/^Hi Pat,/);
+  });
+
+  it('leaves the company out where only a site’s address is known (#1173)', async () => {
+    const { d, sent } = deps();
+    const site = pick('j4', 'Data Engineer', undefined, 'oracle:acme.example.com/cx_1');
+    await emailPicks(USER, [site], DAY, d);
+    const [message] = sent as [PicksEmailMessage];
+    expect(message.text).toContain('Data Engineer (Austin, TX)');
+    expect(message.text + message.html).not.toContain('acme.example.com');
   });
 
   it('every email has a working unsubscribe link and RFC 8058 one-click headers', async () => {

@@ -191,6 +191,24 @@ describe('POST /me/tailorings', () => {
     expect(body(res).tailoring).toMatchObject({ documentId: DOC, status: 'queued' });
   });
 
+  it('titles a version by its board when its jobs name no company (#1173)', async () => {
+    const { deps, runs } = setup({
+      jobs: {
+        getSummaries: async (_, ids) =>
+          ids.map((id) => {
+            const { companyName: _name, ...unnamed } = summary(id);
+            return { ...unnamed, companyKey: 'ashby:openai' };
+          }),
+      },
+    });
+    const res = await route(post({ companyKey: 'ashby:openai' }), deps);
+    expect(res.statusCode).toBe(202);
+    const asked = runs.request.mock.calls[0]?.[0];
+    expect(asked).toMatchObject({ title: 'Résumé for OpenAI', companyKey: 'ashby:openai' });
+    // Stored as the listing gives it: none.
+    expect(asked).not.toHaveProperty('companyName');
+  });
+
   it(`takes at most ${TAILORING_JOBS} jobs, leaving out closed and hidden ones`, async () => {
     const shown = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((n) => [job(n), { p: 100 - n }]));
     const { deps, runs } = setup({
