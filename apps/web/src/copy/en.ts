@@ -7230,8 +7230,8 @@ export const en = {
     },
     chat: 'Ask your deputy',
     account: {
-      /** The button's name: `{name}`, `{plan}`. */
-      label: '{name}, {plan}, account menu',
+      /** Read after the button's name and plan (its name is its words, as shown). */
+      menu: 'account menu',
       free: 'Free access',
       premium: 'Premium',
       ai: {

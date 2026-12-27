@@ -5,6 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import { navigate } from '../src/lib/router.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 beforeEach(() => {
@@ -59,10 +60,11 @@ const ADDRESSES: [
   ['/profile', PROFILE, 'You', 'Profile', 'Profile'],
   ['/profile#search', PROFILE, 'You', 'Profile', 'Profile'],
   ['/resumes', 'The résumés your deputy tailors from.', 'You', 'Résumés', 'Résumés'],
-  ['/settings', 'Settings', 'Settings', null, 'Settings'],
-  ['/settings/connect', 'Your AI assistants.', 'Settings', null, 'AI assistants'],
-  ['/settings/ai', 'Your own AI key', 'Settings', null, 'Your own AI key'],
-  ['/admin', 'Private beta invites', 'Settings', null, 'Admin'],
+  // #1204: Settings and its pages open from the header's account menu: no place is marked.
+  ['/settings', 'Settings', null, null, 'Settings'],
+  ['/settings/connect', 'Your AI assistants.', null, null, 'AI assistants'],
+  ['/settings/ai', 'Your own AI key', null, null, 'Your own AI key'],
+  ['/admin', 'Private beta invites', null, null, 'Admin'],
   // The consent page has no place in the menu.
   ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
   // The landing's, an old address (#49), and one that is no page: where the app opens (#855).
@@ -100,7 +102,7 @@ describe('every signed-in address (#853)', () => {
     // The page behind an open sheet is hidden from the accessibility tree.
     const nav = screen.getByRole('navigation', { name: 'Primary', hidden: true });
     const current = nav.querySelectorAll('[aria-current="page"]');
-    expect([...current].map((link) => link.textContent)).toEqual(['Settings']);
+    expect([...current].map((link) => link.textContent)).toEqual([]);
   });
 
   it('are all listed above', () => {
@@ -110,7 +112,7 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is four places, Today first, then Settings, the same for everyone', async () => {
+  it('is four places, Today first, the same for everyone (#1204: Settings in the account menu)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
@@ -118,20 +120,18 @@ describe('the menu (#853)', () => {
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
       ['You', '/profile'],
-      ['Settings', '/settings'],
     ]);
     // Each place opens on its first page.
     for (const place of PLACES) expect(place.pages[0]?.path).toBe(place.path);
   });
 
-  it('has Settings in the header too, for a phone, and no Sign out', async () => {
+  it('has Settings in the header’s account menu, and no Sign out beside it (#1204)', async () => {
     await openAt('/settings/ai');
     const header = within(screen.getByRole('banner'));
-    const settings = header.getByRole('link', { name: 'Settings' });
-    expect(settings.getAttribute('aria-current')).toBe('page');
+    expect(header.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(header.queryByRole('button', { name: 'Sign out' })).toBeNull();
-    expect(header.getByRole('button', { name: 'Report a problem' })).toBeTruthy();
-    fireEvent.click(settings);
+    expect(header.queryByRole('button', { name: 'Report a problem' })).toBeNull();
+    await chooseFromAccountMenu('Settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(window.location.pathname).toBe('/settings');
   });

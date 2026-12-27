@@ -253,6 +253,17 @@ test('a very long word stays inside the panel', async ({ page }) => {
 test('on a wide screen it stands beside the page, which stays in use', async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) < 1280, 'over the page there');
   await start(page, toChatKey);
+  // #1204: from 768px its button is Ask your deputy, last in the header, after the account menu.
+  const header = page.getByRole('banner');
+  const ask = header.getByRole('button', { name: 'Ask your deputy' });
+  await expect(ask).toBeVisible();
+  const account = await header.getByRole('button', { name: /account menu$/ }).boundingBox();
+  const askBox = await ask.boundingBox();
+  if (!account || !askBox) throw new Error('No box.');
+  expect(askBox.x).toBeGreaterThan(account.x + account.width - 1);
+  await expect(
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Chat' }),
+  ).toBeHidden();
   await openChat(page);
   const beside = await chatPanel(page).boundingBox();
   const main = await page.getByRole('main').boundingBox();

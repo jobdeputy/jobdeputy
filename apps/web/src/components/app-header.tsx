@@ -155,6 +155,17 @@ function aiLine(model: AiModel | undefined): string {
 }
 
 /**
+ * The menu's first line: the AI in use. Read only once the menu is open (its content is drawn
+ * then), so no page asks for it on loading.
+ */
+function AiStatus() {
+  const { data: model } = useAiModel(0);
+  return (
+    <p className="m-0 bg-paper p-[13px] text-xs/snug text-muted-foreground">{aiLine(model)}</p>
+  );
+}
+
+/**
  * #1204: the prototype's account button (their initials, name and plan) and its menu: the AI the
  * deputy uses, Profile, Settings, Help and support, Report a problem, day or night, and Sign out.
  */
@@ -171,7 +182,6 @@ export function AccountMenu({
 }) {
   const { data: profile } = useProfile();
   const tier = useTier(email);
-  const { data: model } = useAiModel(0);
   const { failed, signOut } = useSignOut(onSignedOut);
   const [reporting, setReporting] = useState(false);
   const first = typeof profile?.firstName === 'string' ? profile.firstName : '';
@@ -182,20 +192,20 @@ export function AccountMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={fill(text.account.label, { name, plan })}
-          className="group inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface p-1 text-start text-ink outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[379px]:min-h-10 md:pe-3"
-        >
+        <DropdownMenuTrigger className="group inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface p-1 text-start text-ink outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[379px]:min-h-10 md:pe-3">
           <span
             aria-hidden="true"
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-green-soft text-sm font-[720] text-green-ink max-[379px]:size-8"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-green-soft text-sm font-[720] text-ink max-[379px]:size-8"
           >
             {initialsOf(first, last, email)}
           </span>
-          <span className="hidden min-w-0 gap-0.5 leading-none md:grid">
+          {/* Named by its words, as shown (on a phone, read out only): name, plan, "account menu". */}
+          <span className="sr-only min-w-0 gap-0.5 leading-none md:not-sr-only md:grid">
             <strong className="max-w-40 truncate text-sm font-[720]">{name}</strong>
+            <span className="sr-only">, </span>
             <span className="text-xs text-muted-foreground">{plan}</span>
           </span>
+          <span className="sr-only">, {text.account.menu}</span>
           <svg
             aria-hidden="true"
             viewBox="0 0 12 12"
@@ -210,9 +220,7 @@ export function AccountMenu({
           align="end"
           className="w-[min(280px,calc(100vw-26px))] gap-0 overflow-hidden p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
         >
-          <p className="m-0 bg-paper p-[13px] text-xs/snug text-muted-foreground">
-            {aiLine(model)}
-          </p>
+          <AiStatus />
           <DropdownMenuItem onSelect={go('/profile')}>{text.account.profile}</DropdownMenuItem>
           <DropdownMenuItem onSelect={go(SETTINGS.path)}>{text.account.settings}</DropdownMenuItem>
           <DropdownMenuItem onSelect={go(AI_MODEL_PATH)}>{text.account.aiRow}</DropdownMenuItem>
@@ -239,12 +247,11 @@ export function AccountMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <p
-        role="alert"
-        className={cn('m-0 text-sm font-[650] text-danger-ink', !failed && 'sr-only')}
-      >
-        {failed}
-      </p>
+      {failed && (
+        <p role="alert" className="m-0 basis-full text-end text-sm font-[650] text-danger-ink">
+          {failed}
+        </p>
+      )}
       <ReportProblemSheet open={reporting} onOpenChange={setReporting} />
     </>
   );

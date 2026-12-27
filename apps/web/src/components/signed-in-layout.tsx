@@ -106,7 +106,8 @@ export function SignedInLayout({
           {/* #1204: the account menu (Profile, Settings, help and support with Report a problem
               (#164), day or night, Sign out), then the chat's button (components/chat/chat.tsx)
               at the header's end. */}
-          <PremiumBadge email={email} compact={report} />
+          {/* #1204: in the app the account button says the plan; the set-up keeps the badge. */}
+          {!menu && <PremiumBadge email={email} compact={report} />}
           {menu ? (
             <AccountMenu
               email={email}

@@ -172,7 +172,8 @@ export function AppNav({
           </li>
         ))}
         {/* Empty, it is no item at all. */}
-        <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1" />
+        {/* #1204: from md up the chat's button is in the header, so this item is then empty. */}
+        <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
       </ul>
     </nav>
   );
