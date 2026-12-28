@@ -14,7 +14,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { type AiModel, useAiModel } from '@/lib/api/ai.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import { useTier } from '@/lib/auth/use-tier.ts';
-import { navigate } from '@/lib/router.ts';
+import { useMenuNavigation } from '@/lib/menu-focus.ts';
 
 const text = copy.appHeader;
 
@@ -67,7 +67,7 @@ export function AccountMenu({
   const last = typeof profile?.lastName === 'string' ? profile.lastName : '';
   const name = `${first} ${last}`.trim() || email;
   const plan = tier === 'premium' ? text.account.premium : text.account.free;
-  const go = (path: string) => () => navigate(path);
+  const { go, onCloseAutoFocus } = useMenuNavigation();
   return (
     <>
       <DropdownMenu>
@@ -100,6 +100,7 @@ export function AccountMenu({
             rows split by thin lines, Sign out last in red. */}
         <DropdownMenuContent
           align="end"
+          onCloseAutoFocus={onCloseAutoFocus}
           className="w-[min(280px,calc(100vw-26px))] gap-0 overflow-hidden p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
         >
           <AiStatus />

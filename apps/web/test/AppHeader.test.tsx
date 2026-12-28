@@ -102,9 +102,10 @@ describe('the app header (#1204)', () => {
     const banner = screen.getByRole('banner');
     expect(banner.className).toContain('sticky');
     expect(banner.className).not.toContain('backdrop-blur');
-    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(300);
+    const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(300);
     fireEvent.scroll(window);
     await waitFor(() => expect(banner.className).toContain('backdrop-blur'));
+    scrollY.mockRestore();
   });
 
   it('has the prototype’s account menu, in its order, with the AI in use first', async () => {
@@ -198,6 +199,15 @@ describe('the app header (#1204)', () => {
       ['Privacy policy (opens in a new tab)', '/privacy', '_blank'],
       ['Terms of Service (opens in a new tab)', '/terms', '_blank'],
     ]);
+  });
+
+  it('gives the focus to the page opened from the account menu, not back to its button', async () => {
+    await openToday();
+    await chooseFromAccountMenu('Profile');
+    const title = await screen.findByRole('heading', { level: 1, name: /knows about you/ });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(title);
   });
 
   it('opens Report a problem from Send feedback', async () => {

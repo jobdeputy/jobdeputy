@@ -88,7 +88,7 @@ for (const premium of [false, true]) {
     const parts = [header.getByText('Deputy', { exact: true }), search, bell, account];
     // #1204: the plan is said in the account button, Premium there for a Premium account.
     if (premium) await expect(account).toContainText('Premium');
-    const brand = await header.locator('img').boundingBox();
+    const brand = await header.locator('img').first().boundingBox();
     if (!brand) throw new Error('The header has no logo.');
     // The lock-up is whole: the logo at its full size (Firefox says a hair less).
     expect(brand.width).toBeCloseTo(56, 2);

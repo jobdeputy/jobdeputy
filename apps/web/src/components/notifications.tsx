@@ -12,7 +12,7 @@ import { copy, fill, plural } from '@/copy/index.ts';
 import { isCrawling, isStalled, useLatestCrawl } from '@/lib/api/crawls.ts';
 import { useAllApplications } from '@/lib/api/jobs.ts';
 import { useWaitingTailorings } from '@/lib/api/tailorings.ts';
-import { navigate } from '@/lib/router.ts';
+import { useMenuNavigation } from '@/lib/menu-focus.ts';
 
 const text = copy.appHeader.notifications;
 
@@ -22,6 +22,7 @@ const text = copy.appHeader.notifications;
  * goes once what it asks for is done.
  */
 export function Notifications() {
+  const { go, onCloseAutoFocus } = useMenuNavigation();
   const crawls = useLatestCrawl();
   const crawl = crawls.data ?? null;
   useRenderAtDeadline(crawl);
@@ -67,11 +68,12 @@ export function Notifications() {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        onCloseAutoFocus={onCloseAutoFocus}
         className="w-[min(320px,calc(100vw-26px))] gap-0 overflow-hidden p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
       >
         <p className="m-0 bg-paper p-[13px] text-sm font-[720]">{text.label}</p>
         {rows.map((row) => (
-          <DropdownMenuItem key={row.path} onSelect={() => navigate(row.path)}>
+          <DropdownMenuItem key={row.path} onSelect={go(row.path)}>
             {row.words}
           </DropdownMenuItem>
         ))}
