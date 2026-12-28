@@ -448,27 +448,13 @@ describe('the footer (#304)', () => {
     expect(footer.queryByRole('link', { name: /^Help/ })).toBeNull();
   });
 
-  it('is one quiet line on the signed-in pages, its pages in new tabs, without the social logos (#846)', async () => {
+  it('is on no signed-in app page: its links are in the account menu and Settings (#1211)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(createFakeAuth({ delay: 0, signedInAs: 'ada@example.com' }), {}, api);
     await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-    // One footer, and in it only these four links.
-    const footer = within(screen.getByRole('contentinfo'));
-    expect(footer.getAllByRole('link')).toHaveLength(4);
-    for (const [name, href] of [
-      ['Help', '/help'],
-      ['Privacy policy', '/privacy'],
-      ['Terms', '/terms'],
-    ]) {
-      const link = footer.getByRole('link', { name: `${name} (opens in a new tab)` });
-      expect(link.getAttribute('href')).toBe(href);
-      expect(link.getAttribute('target')).toBe('_blank');
-      expect(link.getAttribute('rel')).toBe('noopener');
-    }
-    expect(footer.getByRole('link', { name: 'Contact support' }).getAttribute('href')).toBe(
-      'mailto:support@jobdeputy.com',
-    );
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Help and privacy' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Social media' })).toBeNull();
   });
 

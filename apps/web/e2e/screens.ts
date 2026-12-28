@@ -1105,6 +1105,17 @@ export const SCREENS: Screen[] = [
         .waitFor();
     },
   },
+  // #1204: the header's account menu open (the round 7 prototype's).
+  {
+    name: 'account-menu',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toJobs(page);
+      await openAccountMenu(page);
+    },
+  },
   // #853: Settings: the assistants, the AI key, the account.
   { name: 'settings', path: '/', open: 'Get started free', still: true, steps: toSettings },
   // #848: Your own AI key, closed as it opens for most people.

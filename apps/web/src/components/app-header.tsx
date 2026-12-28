@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AI_MODEL_PATH, SETTINGS } from '@/components/app-shell.tsx';
 import { useSignOut } from '@/components/auth/sign-out-button.tsx';
 import type { Mode } from '@/components/landing/day-night.tsx';
-import { HELP_PATH } from '@/components/public/public-paths.ts';
+import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { ReportProblemSheet } from '@/components/report-problem.tsx';
 import {
   DropdownMenu,
@@ -127,6 +127,27 @@ export function AccountMenu({
           <DropdownMenuItem onSelect={() => void signOut()} className="text-danger-ink">
             {text.account.signOut}
           </DropdownMenuItem>
+          {/* #1211: what the app's footer held, quiet under Sign out; each in a new tab. Items, so
+              the arrow keys reach them. */}
+          <div className="flex items-center justify-center gap-1 border-t border-line-soft px-2 py-1.5 text-xs text-muted-foreground">
+            {[
+              { path: PRIVACY_PATH, name: copy.footer.privacy },
+              { path: TERMS_PATH, name: copy.footer.terms },
+            ].map(({ path, name }, at) => (
+              <span key={path} className="flex items-center gap-1">
+                {at > 0 && <span aria-hidden="true">·</span>}
+                <DropdownMenuItem
+                  asChild
+                  className="min-h-9 px-2 py-1 text-xs font-normal text-muted-foreground data-highlighted:bg-paper data-highlighted:text-ink"
+                >
+                  <a href={path} target="_blank" rel="noopener" className="no-underline">
+                    {name}
+                    <span className="sr-only"> {copy.footer.newTabHint}</span>
+                  </a>
+                </DropdownMenuItem>
+              </span>
+            ))}
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
       {failed && (

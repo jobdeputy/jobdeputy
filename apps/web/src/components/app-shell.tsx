@@ -25,7 +25,6 @@ import {
 } from '@/components/jobs/tabs.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
 import { dueApplications } from '@/components/today/today-items.ts';
-import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { useAllApplications } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
@@ -140,7 +139,7 @@ function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
 /**
  * The signed-in app's menu (#33, the round 7 prototype's app shell; #853: a few places): from md
  * up, the side menu beside the page, Settings at its foot; under md, a bar fixed at the bottom of
- * the screen with the places (Settings is in the header there, `SettingsButton`). The current
+ * the screen with the places (Settings is in the account menu there). The current
  * place is marked (aria-current, and the prototype's 3px green edge, which survives forced
  * colours). `path` is the address shown.
  */
@@ -165,9 +164,9 @@ export function AppNav({
       aria-label={copy.nav.label}
       className={cn(
         'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:border-t max-md:border-line-soft max-md:bg-background max-md:px-[8px] max-md:pt-[4px] max-md:pb-[max(4px,env(safe-area-inset-bottom))]',
-        // As tall as the window under the header, less the footer's line, so Settings sits at its
-        // foot without making a short page scroll.
-        'md:isolate md:sticky md:top-(--header-offset,var(--header-height)) md:flex md:max-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:overflow-y-auto md:min-h-[calc(100dvh-var(--header-height)-2.25rem)] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px] md:[@media(max-height:819px)]:gap-3 md:[@media(max-height:819px)]:py-3',
+        // As tall as the window under the header, so its foot is at the window's; in a shorter window
+        // it scrolls by itself.
+        'md:isolate md:sticky md:top-(--header-offset,var(--header-height)) md:flex md:max-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:overflow-y-auto md:min-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px] md:[@media(max-height:819px)]:gap-3 md:[@media(max-height:819px)]:py-3',
       )}
     >
       <MenuFields />
@@ -191,7 +190,7 @@ export function AppNav({
           </Fragment>
         ))}
         {/* Empty, it is no item at all. */}
-        {/* #1204: from md up the chat's button is in the header, so this item is then empty. */}
+        {/* #1204: from md up the chat's button is Ask deputy, so this item is then empty. */}
         <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
       </ul>
       <SideFoot settings={current === SETTINGS} />
@@ -251,26 +250,6 @@ function PlaceLink({
           <span className="sr-only"> {copy.sideMenu.due}</span>
         </span>
       )}
-    </a>
-  );
-}
-
-/** #853: Settings in the header, under md, where the menu is the bar at the bottom. */
-export function SettingsButton({ path }: { path: string }) {
-  const current = placeAt(path) === SETTINGS;
-  return (
-    <a
-      href={SETTINGS.path}
-      aria-label={SETTINGS.label}
-      aria-current={current ? 'page' : undefined}
-      onClick={(event) => openPlace(event, SETTINGS.path)}
-      className={cn(
-        buttonVariants({ variant: 'outline' }),
-        'size-11 p-0 max-[379px]:size-10 md:hidden',
-        current && 'border-2 border-green',
-      )}
-    >
-      {SETTINGS.icon}
     </a>
   );
 }

@@ -180,7 +180,6 @@ export class CatalogMonitoring extends Construct {
       // emails each day's failure (it emails only when a queue goes from empty to not).
       retentionPeriod: Duration.hours(20),
       encryption: QueueEncryption.SQS_MANAGED,
-      enforceSSL: true,
     });
     this.report = new AppFunction(this, 'Report', {
       entry: 'apps/worker/src/catalog-report.ts',

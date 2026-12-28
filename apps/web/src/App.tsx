@@ -304,7 +304,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       onSignedOut={signedOut}
       menuPath={pages ? path : undefined}
       report={!settingUp && !opening}
-      footer={!opening}
+      // #1211: the slim footer in the set-up and on the consent page only; the app's pages have
+      // none (their links are in the account menu and Settings).
+      footer={!opening && (settingUp || consent)}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"

@@ -8,13 +8,13 @@ import { HeaderAsideSlot, MenuDeputySlot, MenuEndSlot } from '@/components/heade
 import { HeaderSearch } from '@/components/header-search.tsx';
 import { HOME_PAGE } from '@/components/jobs/tabs.ts';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
-import { useScrolled } from '@/components/landing/site-header.tsx';
 import { Notifications } from '@/components/notifications.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 import { openSetUpHelp } from '@/lib/set-up-help.ts';
+import { useScrolled } from '@/lib/use-scrolled.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -33,8 +33,9 @@ export function SignedInLayout({
   children,
 }: {
   /**
-   * #408: false while the profile is still being read on the way in: no footer yet, so the app's
-   * never flashes before the set-up (whose footer's Help does something else).
+   * #1211: only in the set-up and on the consent page; the app's pages have none. #408: false too
+   * while the profile is still being read on the way in, so no footer flashes before the set-up
+   * (whose footer's Help does something else).
    */
   footer?: boolean;
   /**
@@ -147,7 +148,8 @@ export function SignedInLayout({
             )}
             {/* #1204: the account menu (Profile, Settings, help and support with Report a problem
               (#164), day or night, Sign out) after the bell. */}
-            <PremiumBadge email={email} compact={report} />
+            {/* In the app the account button says the plan; the set-up keeps the badge. */}
+            {!menu && <PremiumBadge email={email} compact={report} />}
             {menu ? (
               <>
                 <Notifications />
@@ -217,7 +219,8 @@ function useHeaderOffset(header: RefObject<HTMLElement | null>, wanted: boolean)
 }
 
 /**
- * #846: the footer of every signed-in page, the set-up's included (#408): one quiet line of links.
+ * #846: the slim footer, one quiet line of links: in the set-up (#408) and on the consent page
+ * only (#1211: the app's pages have none; their links are in the account menu and Settings).
  * The pages open in new tabs, so a set-up step or a half-filled form is never lost. The public
  * pages have the full footer (SiteFooter). #1135: its side padding is small, so the line fits a
  * 320px phone whole: a line that wraps ends with a dot.

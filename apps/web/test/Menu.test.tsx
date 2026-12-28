@@ -118,7 +118,7 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is four places, Today first, then Settings and Help at its foot, the same for everyone (#1204)', async () => {
+  it('is four places, Today first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
@@ -171,6 +171,8 @@ describe('the menu (#853)', () => {
       { timeout: 12_000 },
     );
     expect(card.getAttribute('href')).toBe('/matches');
+    // He holds up what he found.
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/deputy/report.svg');
   }, 20_000);
 });
 

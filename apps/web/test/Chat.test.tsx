@@ -39,7 +39,7 @@ describe('where the chat is', () => {
 
   it('opens from the menu over the page, and gives the focus back', async () => {
     await openChat();
-    // #1204: on a phone, Chat in the menu's bar (from 768px, Ask your deputy in the header).
+    // #1204: on a phone, Chat in the menu's bar (from 768px, Ask deputy in the side menu).
     // The chat over the page hides the page from the accessibility tree, the menu too.
     const button = within(
       screen.getByRole('navigation', { name: 'Primary', hidden: true }),

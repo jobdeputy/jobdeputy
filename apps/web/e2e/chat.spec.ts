@@ -260,8 +260,10 @@ test('on a wide screen it stands beside the page, which stays in use', async ({ 
   const main = await page.getByRole('main').boundingBox();
   if (!beside || !main) throw new Error('No box.');
   expect(main.x + main.width).toBeLessThanOrEqual(beside.x + 1);
-  await press(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'You' }));
-  await expect(page).toHaveURL(/\/profile$/);
+  await press(
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Résumés' }),
+  );
+  await expect(page).toHaveURL(/\/resumes$/);
   await expect(chatPanel(page)).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

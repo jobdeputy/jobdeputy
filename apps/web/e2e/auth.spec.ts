@@ -265,10 +265,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
     'Engineering manager',
   );
   // The Résumés page (#33): the set-up's résumé, the default; Delete asks first.
-  await page
-    .getByRole('navigation', { name: 'You', exact: true })
-    .getByRole('link', { name: 'Résumés' })
-    .click();
+  await openPlace(page, 'Résumés');
   await expect(
     page.getByRole('heading', { level: 1, name: 'The résumés your deputy tailors from.' }),
   ).toBeFocused();

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu.tsx';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
+import { useScrolled } from '@/lib/use-scrolled.ts';
 import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-button.tsx';
 
@@ -289,18 +290,6 @@ function useHeroNight(): boolean {
     return () => observer.disconnect();
   }, []);
   return night;
-}
-
-/** Whether the page has scrolled away from the top. */
-export function useScrolled(): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const update = () => setScrolled(scrollY > 8);
-    update();
-    addEventListener('scroll', update, { passive: true });
-    return () => removeEventListener('scroll', update);
-  }, []);
-  return scrolled;
 }
 
 /** Which of the header's sections is in the middle of the screen, if any. */

@@ -1482,8 +1482,7 @@ export const en = {
     today: 'Today',
     jobs: 'Jobs',
     applications: 'Applications',
-    you: 'You',
-    /** Apart from the places: at the side menu's foot, and in a phone's header. */
+    /** Apart from the places: at the side menu's foot, and in the account menu. */
     settings: 'Settings',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',
@@ -1520,6 +1519,15 @@ export const en = {
       signedInAs: 'Signed in as {email}',
       /** Opens Delete account, at the end of the Profile page. */
       delete: 'Delete your account',
+    },
+    /** #1211: the links the app's footer held, at the end of Settings. */
+    helpAndLegal: {
+      title: 'Help and legal',
+      line: 'Answers, a way to write to us, and the policies you agreed to.',
+      help: 'Help',
+      contact: 'Contact us',
+      privacy: 'Privacy policy',
+      terms: 'Terms of Service',
     },
   },
   /**

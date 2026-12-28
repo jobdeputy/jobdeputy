@@ -73,8 +73,8 @@ for (const premium of [false, true]) {
     const header = page.getByRole('banner');
     const width = page.viewportSize()?.width ?? 0;
     // #1204: the prototype's header: the brand, search (a box from 768px, else its button), the
-    // account menu, and from 768px Ask your deputy at its end. Settings, Report a problem and Sign
-    // out are in the account menu, not beside it.
+    // bell and the account menu. Settings, Report a problem and Sign out are in the menus, not
+    // beside them, and so is the chat.
     const narrow = width < 768;
     const search = narrow
       ? header.getByRole('button', { name: 'Search jobs' })
@@ -84,8 +84,10 @@ for (const premium of [false, true]) {
       await expect(header.getByRole('button', { name: gone })).toHaveCount(0);
     }
     await expect(header.getByRole('link', { name: 'Settings' })).toHaveCount(0);
-    const parts = [header.getByText('Deputy', { exact: true }), search, account];
-    if (premium) await header.getByText('Premium').waitFor();
+    const bell = header.getByRole('button', { name: /^Notifications/ });
+    const parts = [header.getByText('Deputy', { exact: true }), search, bell, account];
+    // #1204: the plan is said in the account button, Premium there for a Premium account.
+    if (premium) await expect(account).toContainText('Premium');
     const brand = await header.locator('img').boundingBox();
     if (!brand) throw new Error('The header has no logo.');
     // The lock-up is whole: the logo at its full size (Firefox says a hair less).
@@ -96,7 +98,7 @@ for (const premium of [false, true]) {
       await expect(part).toBeVisible();
       const box = await part.boundingBox();
       if (!box) throw new Error('A part of the header has no box.');
-      // On the logo's row (the tagline is the lower of the brand's two lines), after the part before.
+      // On the logo's row (the name stands a little lower than its middle), after the part before.
       expect(Math.abs(box.y + box.height / 2 - middle)).toBeLessThan(brand.height / 2);
       expect(box.x).toBeGreaterThanOrEqual(end);
       end = box.x + box.width;
@@ -140,10 +142,10 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       if (large) await doubleText(page);
       await goTo(page, '/matches', 'The best jobs at each company.');
       const links = bar.getByRole('link');
-      await expect(links).toHaveText(['Today', 'Jobs', 'Applications', 'You']);
+      await expect(links).toHaveText(['Today', 'Jobs', 'Applications', 'Résumés']);
       // #855: every place's word is on the screen, whole; only with the text at 200% are there icons
       // alone, the words still their names.
-      for (const name of ['Today', 'Jobs', 'Applications', 'You']) {
+      for (const name of ['Today', 'Jobs', 'Applications', 'Résumés']) {
         await expect(bar.getByRole('link', { name, exact: true })).toBeVisible();
         const word = await boxOf(bar.getByText(name, { exact: true }));
         if (large) expect(word.width).toBeLessThanOrEqual(1 + PIXEL);
@@ -180,9 +182,11 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
         await expectNoHorizontalScroll(page);
       }
 
-      // A long page's end: its last control and the footer are above the bar, and take a click.
-      await goTo(page, '/profile', 'What your deputy knows about you.');
-      const last = page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' });
+      // A long page's end: its last control is above the bar, and takes a click. #1211: no footer
+      // in the app; Settings ends with Help and legal's last link.
+      await goTo(page, '/settings', 'Settings');
+      await expect(page.getByRole('contentinfo')).toHaveCount(0);
+      const last = page.getByRole('link', { name: /^Terms of Service/ });
       await expect(async () => {
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         expect((await boxOf(last)).bottom).toBeLessThanOrEqual((await boxOf(bar)).y + PIXEL);
@@ -190,6 +194,7 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       await last.click({ trial: true });
       // Focused from the page's top, a control stops above the bar too, not under it.
       // #856: in its section, closed until it is opened.
+      await goTo(page, '/profile', 'What your deputy knows about you.');
       await openProfileSection(page, 'delete-account');
       await page.evaluate(() => window.scrollTo(0, 0));
       const remove = page.getByRole('button', { name: 'Delete account' });
@@ -227,33 +232,26 @@ async function expectFooterOnOneLine(page: Page) {
   }).toPass({ timeout: 10_000 });
 }
 
-for (const { place, steps } of [
-  { place: 'the set-up', steps: undefined },
-  { place: 'a signed-in page', steps: toJobs },
-]) {
-  test(`the footer's links stay on one line on a 320px phone, in ${place} (#1135)`, async ({
-    page,
-  }) => {
-    // The walk to a signed-in page is the set-up's six screens.
-    test.setTimeout(120_000);
-    await showScreen(page, {
-      name: 'footer-line',
-      path: '/',
-      open: 'Get started free',
-      still: true,
-      ...(steps ? { steps } : {}),
-    });
-    await expect(
-      page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' }),
-    ).toBeVisible();
-    // At the device's own width, then the narrowest phone we test.
-    await expectFooterOnOneLine(page);
-    await page.setViewportSize({ width: 320, height: 640 });
-    await expectFooterOnOneLine(page);
+// #1211: the slim footer is the set-up's (and the consent page's); the app's pages have none.
+test("the footer's links stay on one line on a 320px phone, in the set-up (#1135)", async ({
+  page,
+}) => {
+  await showScreen(page, {
+    name: 'footer-line',
+    path: '/',
+    open: 'Get started free',
+    still: true,
   });
-}
+  await expect(
+    page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' }),
+  ).toBeVisible();
+  // At the device's own width, then the narrowest phone we test.
+  await expectFooterOnOneLine(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectFooterOnOneLine(page);
+});
 
-test('the menu is beside the page from 768px, and Settings opens from the account menu (#853, #1204)', async ({
+test('the menu is beside the page from 768px, as tall as the window, and Settings opens from the account menu (#853, #1204, #1211)', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -265,12 +263,27 @@ test('the menu is beside the page from 768px, and Settings opens from the accoun
     steps: toJobs,
   });
   await page.setViewportSize({ width: 1280, height: 720 });
+  // #1211: no footer in the app, and the menu fills the window under the header, its foot at
+  // the window's (it kept 2.25rem for the footer: a short page scrolled by that much).
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Today' })
+    .click();
+  await page.getByRole('heading', { level: 1, name: /^Good / }).waitFor();
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const [bar, header] = await Promise.all([boxOf(menu(page)), boxOf(page.getByRole('banner'))]);
+  expect(bar.bottom).toBeGreaterThanOrEqual(720 - PIXEL);
+  expect(bar.y).toBeGreaterThanOrEqual(header.bottom - PIXEL);
   await openSettings(page);
-  // #1204: Settings is no longer at the menu's foot, nor the chat among its places.
-  await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);
+  // #1204: Settings is at the menu's foot too, marked while it is open.
+  await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(menu(page).getByRole('button', { name: 'Chat' })).toBeHidden();
   const [places, main] = await Promise.all([
-    boxOf(menu(page).getByRole('link', { name: 'You' })),
+    boxOf(menu(page).getByRole('link', { name: 'Résumés' })),
     boxOf(page.getByRole('main')),
   ]);
   expect(places.right).toBeLessThanOrEqual(main.x + PIXEL);
@@ -286,4 +299,39 @@ test('the menu is beside the page from 768px, and Settings opens from the accoun
   await expect(remove).toBeFocused();
   await expect(page.getByText('Read from your résumé: check it').first()).toBeAttached();
   await expect(remove.getByRole('button', { name: 'Delete account' })).toBeInViewport({ ratio: 1 });
+});
+
+// #1204: the header scrolled away, and the menu's foot was under the window's in a short one.
+test('the header and the side menu stay while the page scrolls, and Report a problem opens from the menu (#1204)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await showScreen(page, {
+    name: 'header-stays',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobs,
+  });
+  const header = page.getByRole('banner');
+  for (const { width, height } of [
+    { width: 390, height: 640 },
+    { width: 1280, height: 600 },
+  ]) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height });
+      await goTo(page, '/profile', 'What your deputy knows about you.');
+      await page.evaluate(() => window.scrollTo(0, 300));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+      expect(Math.abs((await boxOf(header)).y)).toBeLessThanOrEqual(PIXEL);
+    });
+  }
+  // The menu starts under the header and ends at the window's foot, its own last row in reach.
+  const [side, top] = await Promise.all([boxOf(menu(page)), boxOf(header)]);
+  expect(Math.abs(side.y - top.bottom)).toBeLessThanOrEqual(PIXEL);
+  expect(side.bottom).toBeLessThanOrEqual(600 + PIXEL);
+  await expect(menu(page).locator('img')).toBeVisible();
+  await menu(page).getByRole('button', { name: 'Report a problem' }).click();
+  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+  await expectNoAccessibilityViolations(page);
 });
