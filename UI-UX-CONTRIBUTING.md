@@ -1,6 +1,6 @@
 # UI and UX: rules for contributors
 
-Read this before any work labelled `ui/ux`: a new screen, a change to one, or a feature that comes with new screens. It gathers the rules from [CLAUDE.md](../CLAUDE.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [0012](decisions/0012-web-ui-styling-and-testing.md) and [testing.md](testing.md) in one place. If two disagree, the decision record wins.
+Read this before any work labelled `ui/ux`: a new screen, a change to one, or a feature that comes with new screens. It gathers the rules from [CLAUDE.md](CLAUDE.md), [CONTRIBUTING.md](CONTRIBUTING.md), [0012](docs/decisions/0012-web-ui-styling-and-testing.md) and [testing.md](docs/testing.md) in one place. If two disagree, the decision record wins.
 
 ## 1. The brand is fixed: use only what is already in the repo
 

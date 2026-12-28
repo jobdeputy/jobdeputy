@@ -18,7 +18,7 @@ JobDeputy discovers jobs from any URL a user gives, keeps the relevant ones, and
 | Tables, attributes, and S3 paths | [docs/data-model.md](docs/data-model.md) |
 | What to test where, and rules against flaky tests | [docs/testing.md](docs/testing.md) |
 | UI colours, fonts, and motion tokens | `apps/web/src/styles/tokens.css` |
-| Rules for UI and UX work (`ui/ux` label) | [docs/ui-ux-contributing.md](docs/ui-ux-contributing.md) |
+| Rules for UI and UX work (`ui/ux` label) | [UI-UX-CONTRIBUTING.md](UI-UX-CONTRIBUTING.md) |
 | Earlier task write-ups (T01–T14), design rounds, and the HTML prototypes | the read-only [archive repository](https://github.com/jobdeputy/jobdeputy-archive) |
 | What to do when an alarm fires; deleting an account; changing crawl limits; switching the catalog | [docs/runbooks/](docs/runbooks/alarms.md) |
 | How the app is protected (threat model, controls, accepted risks, what is open) | [docs/security.md](docs/security.md) |
