@@ -128,6 +128,24 @@ test.describe('landing page', () => {
     await expectNoAccessibilityViolations(page);
   });
 
+  // #1221: a mode chosen earlier is kept, so a phone needs a way to change it too.
+  test('day and night can be switched at every width, on the public pages too', async ({
+    page,
+  }) => {
+    for (const path of ['/', '/privacy']) {
+      await page.goto(path);
+      await page.locator('#boot-loader').waitFor({ state: 'detached' });
+      // One switch is on show: the header's, or on a phone the footer's.
+      const phone = (page.viewportSize()?.width ?? 0) < 640;
+      const place = page.locator(phone ? 'footer' : 'header').last();
+      await place.getByRole('button', { name: 'Switch to night mode' }).click();
+      await expect(page.locator('[data-mode="night"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Switch to day mode' })).toHaveCount(1);
+      await place.getByRole('button', { name: 'Switch to day mode' }).click();
+      await expect(page.locator('[data-mode="day"]')).toBeVisible();
+    }
+  });
+
   // #1221: the day and night toggle put a phone's header on two rows.
   test('the header is one row, on phones too', async ({ page }) => {
     const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };

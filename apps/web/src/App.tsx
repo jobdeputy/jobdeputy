@@ -468,7 +468,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
           only once the footer is reached. Privacy, Terms and Help open here, without a reload
           (#408: a new tab flashed the browser's own blank page first). */}
       <div className={FOOTER_FRAME}>
-        <SiteFooter sections />
+        <SiteFooter sections toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />} />
       </div>
       {bar}
     </>
@@ -586,6 +586,7 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       <PublicLayout
         head={head}
         header={header}
+        toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />}
         mode={mode}
         colourFields={TOOL_PAGES.has(page)}
         wide={TOOL_PAGES.has(page)}

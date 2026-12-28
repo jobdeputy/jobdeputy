@@ -119,7 +119,7 @@ export function SiteHeader({
       )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
         {/* From sm up, as in the set-up's header (#910): beside the brand and Sign in it put a
-            phone's header on two rows. There the page follows the browser's setting. */}
+            phone's header on two rows. There the switch is in the footer. */}
         {toggle && <span className="contents max-sm:hidden">{toggle}</span>}
         {!actions ? null : auth ? (
           <>

@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils.ts';
 export function PublicLayout({
   head,
   header,
+  toggle,
   mode = 'day',
   colourFields = false,
   wide = false,
@@ -21,6 +22,8 @@ export function PublicLayout({
   head: PageHead;
   /** #408: the landing's header (`SiteHeader away`). */
   header: ReactNode;
+  /** The day and night switch, for the footer on phones. */
+  toggle?: ReactNode;
   /** Day or night (the header's toggle, day-night.tsx): the landing's night tokens apply inside. */
   mode?: 'day' | 'night';
   /** The landing hero's soft colour fields behind the top of the page (the ATS checker). */
@@ -65,7 +68,7 @@ export function PublicLayout({
       </div>
       {/* The landing's footer (App.tsx): rounded on top, tucked a little under the page above it. */}
       <div className={FOOTER_FRAME}>
-        <SiteFooter sections="home" />
+        <SiteFooter sections="home" toggle={toggle} />
       </div>
     </div>
   );

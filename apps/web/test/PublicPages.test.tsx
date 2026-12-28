@@ -189,7 +189,7 @@ describe('the public pages (#304)', () => {
       expect(document.querySelector('[data-mode="night"]')).not.toBeNull();
       // Nothing kept yet: the browser keeps deciding on later visits.
       expect(localStorage.getItem('jd-landing-mode')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { pressed: true }));
+      fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { pressed: true }));
       expect(localStorage.getItem('jd-landing-mode')).toBe('day');
       unmount();
     } finally {
@@ -206,7 +206,7 @@ describe('the public pages (#304)', () => {
       await screen.findByRole('heading', { level: 1 });
       expect(document.querySelector('[data-mode="night"]'), path).not.toBeNull();
       // The header's toggle turns it back to day, and the page follows.
-      const toggle = screen.getByRole('button', { pressed: true });
+      const toggle = within(screen.getByRole('banner')).getByRole('button', { pressed: true });
       fireEvent.click(toggle);
       expect(document.querySelector('[data-mode="night"]'), path).toBeNull();
       expect(document.querySelector('[data-mode="day"]'), path).not.toBeNull();

@@ -33,12 +33,15 @@ const ATS_SECTIONS = new Set(['how-it-works', 'faq']);
 
 export function SiteFooter({
   sections = false,
+  toggle,
 }: {
   /**
    * The Product, Guides and Coming soon columns: `true` on the landing page (its sections, here), `'home'`
    * on the public pages (#408: the landing's sections, from there).
    */
   sections?: boolean | 'home';
+  /** The day and night switch, on phones only: their header has no room for it (#1221). */
+  toggle?: ReactNode;
 } = {}) {
   const text = copy.footer;
   const here = usePath().replace(/\/+$/, '');
@@ -70,6 +73,7 @@ export function SiteFooter({
               {copy.support.email}
             </a>
           </span>
+          {toggle && <span className="mt-1 justify-self-start sm:hidden">{toggle}</span>}
         </div>
         <div className="flex flex-wrap items-start gap-x-16 gap-y-8">
           {sections ? (
