@@ -65,7 +65,7 @@ The push runs **Fork integration** in your fork: it deploys a temporary stack, r
 |---|---|
 | *This AWS account runs JobDeputy itself* | You signed in to a JobDeputy account. Run `JD_FORK_PROFILE=my-own pnpm contribute` and pick your own |
 | **Fork proof** says there is no run | Open your fork's **Actions** tab and allow workflows, then push again |
-| **Fork integration** failed or was cancelled (GitHub cancels a waiting run when you push another branch) | Re-run it in your fork. **Fork proof** picks up the new result for 90 minutes; after that, close and reopen the pull request |
+| **Fork integration** failed or was cancelled (GitHub cancels a waiting run when you push another branch) | Re-run it in your fork. **Fork proof** picks up the new result within about 10 minutes |
 | **Fork integration** fails to delete its stack | Re-run it, or run `pnpm contribute --remove` and set up again |
 | *Your account runs 10 functions at once* | Normal for a new account. The tests run one file at a time, more slowly. Run `pnpm contribute` again once AWS grants the higher limit it asked for |
 | The sign-in expired | Run `pnpm contribute` again |

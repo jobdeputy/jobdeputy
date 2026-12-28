@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #1228 (decision 0037): did a fork's pull request pass the integration tests in the contributor's
-// own AWS account? Reads the fork's "Fork integration" run on the exact commit from GitHub's API
-// and sets the commit status "Fork proof". Run by .github/workflows/fork-proof.yml from main.
+// own AWS account? For each open one, reads the fork's "Fork integration" run on its newest commit
+// from GitHub's API and sets the commit status "Fork proof". Run by .github/workflows/fork-proof.yml from main.
 //
 // GitHub records the run, so its result can't be typed in. The code it ran is the pull request's
 // own, so a change to the tests or to what runs them is named in the status for the reviewer.
@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { deploysNothing } from './ci-plan.mjs';
 
 export const WORKFLOW = '.github/workflows/fork-integration.yml';
+const CONTEXT = 'Fork proof';
 /** GitHub's compare lists at most this many files: at the limit, some may be missing. */
 export const MAX_FILES = 300;
 
@@ -85,66 +86,60 @@ export function decide({ sha, files, truncated = false, runs }) {
 const api = (path, ...args) =>
   JSON.parse(execFileSync('gh', ['api', path, ...args], { encoding: 'utf8' }) || 'null');
 
-async function main() {
-  const { REPO, FORK, HEAD_SHA } = process.env;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(FORK ?? '') || !/^[0-9a-f]{40}$/.test(HEAD_SHA ?? '') || !REPO) {
-    throw new Error('Set REPO, FORK (owner/name) and HEAD_SHA (a full commit).');
-  }
-  const post = ({ state, description, url }) => {
-    console.log(`${state}: ${description}${url ? ` (${url})` : ''}`);
-    const fields = {
-      state,
-      context: 'Fork proof',
-      description,
-      ...(url ? { target_url: url } : {}),
-    };
-    api(
-      `repos/${REPO}/statuses/${HEAD_SHA}`,
-      ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`]),
-    );
-  };
-  const until = Date.now() + 90 * 60_000;
-  let last = '';
-  let listed;
-  // To the deadline even after a failure: the contributor may re-run it in the fork, and nothing
-  // here would hear of that. A read that fails (a GitHub error) is tried again a minute later.
-  for (;;) {
-    let status;
+/** Reads one pull request and sets its status, unless it already says the same. */
+function check(repo, { number, head }) {
+  const { sha } = head;
+  const fork = head.repo.full_name;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(fork) || !/^[0-9a-f]{40}$/.test(sha)) throw new Error('Bad head');
+  // GitHub lists a commit's statuses newest first.
+  const now = api(`repos/${repo}/commits/${sha}/statuses?per_page=100`).find(
+    (s) => s.context === CONTEXT,
+  );
+  if (now?.state === 'success') return;
+  // GitHub keeps a fork's commits readable from this repository. Names only: the patches of a
+  // large change are megabytes.
+  const listed = api(
+    `repos/${repo}/compare/main...${sha}`,
+    '--jq',
+    '[.files[]? | {filename, previous_filename}]',
+  );
+  const { workflow_runs: runs } = api(`repos/${fork}/actions/runs?head_sha=${sha}&per_page=100`);
+  const { state, description, url } = decide({
+    sha,
+    files: changedFiles(listed),
+    truncated: listed.length >= MAX_FILES,
+    runs,
+  });
+  console.log(`#${number} ${state}: ${description}`);
+  if (
+    now?.state === state &&
+    now.description === description &&
+    (now.target_url ?? undefined) === url
+  )
+    return;
+  const fields = { state, context: CONTEXT, description, ...(url ? { target_url: url } : {}) };
+  api(
+    `repos/${repo}/statuses/${sha}`,
+    ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`]),
+  );
+}
+
+function main() {
+  const repo = process.env.REPO;
+  if (!repo) throw new Error('Set REPO.');
+  const pulls = api(
+    `repos/${repo}/pulls?state=open&per_page=100`,
+    '--jq',
+    '[.[] | {number, head: {sha: .head.sha, repo: {full_name: .head.repo.full_name}}}]',
+  ).filter((pull) => pull.head.repo.full_name && pull.head.repo.full_name !== repo);
+  for (const pull of pulls) {
+    // One that can't be read now is read again in a few minutes, and never stops the others.
     try {
-      // GitHub keeps a fork's commits readable from this repository. Names only: the patches of
-      // a large change are megabytes.
-      listed ??= api(
-        `repos/${REPO}/compare/main...${HEAD_SHA}`,
-        '--jq',
-        '[.files[]? | {filename, previous_filename}]',
-      );
-      const { workflow_runs: runs } = api(
-        `repos/${FORK}/actions/runs?head_sha=${HEAD_SHA}&per_page=100`,
-      );
-      status = decide({
-        sha: HEAD_SHA,
-        files: changedFiles(listed),
-        truncated: listed.length >= MAX_FILES,
-        runs,
-      });
-      const now = `${status.state} ${status.description} ${status.url}`;
-      if (now !== last) {
-        post(status);
-        last = now;
-      }
-      if (status.state === 'success') return;
+      check(repo, pull);
     } catch (error) {
-      console.log(`::warning::GitHub could not be read, trying again: ${error.message}`);
+      console.log(`::warning::#${pull.number} could not be read: ${error.message}`);
     }
-    if (Date.now() > until) break;
-    await new Promise((resolve) => setTimeout(resolve, 60_000));
-  }
-  if (!last.startsWith('failure')) {
-    post({
-      state: 'failure',
-      description: 'No finished run after 90 minutes. Once it passes, close and reopen the PR',
-    });
   }
 }
 
-if (process.argv[1]?.endsWith('fork-proof.mjs')) await main();
+if (process.argv[1]?.endsWith('fork-proof.mjs')) main();

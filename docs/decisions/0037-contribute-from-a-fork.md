@@ -20,7 +20,7 @@ Option 3.
 
 - `pnpm contribute` (`scripts/contribute.sh`) sets up the fork and the account in one command. GitHub signs in to AWS through OIDC, so no key is stored. The role trusts one repository and one environment, by GitHub's permanent IDs.
 - **Fork integration** runs in the fork on a push. It uses the same stack, role and scripts as a pull request's stack here.
-- **Fork proof** runs here on `workflow_run`, so it is always `main`'s copy. It has no AWS access and no secret, and never checks out the pull request. It passes only for a run of that workflow on the pull request's exact newest commit.
+- **Fork proof** runs here when CI ends and every 10 minutes, always `main`'s copy. It has no AWS access and no secret, and never checks out the pull request. It passes only for a run of that workflow on the pull request's exact newest commit.
 - After a merge, dev runs the full suite as before, and a failure there stops the release.
 
 ## Why

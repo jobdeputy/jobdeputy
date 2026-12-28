@@ -125,3 +125,29 @@ describe('pnpm contribute --remove', () => {
     expect(calls()).not.toContain('delete-user-pool');
   });
 });
+
+it('takes only the fork itself for the fork’s git remote', () => {
+  const awk = readFileSync(join(ROOT, 'scripts', 'contribute.sh'), 'utf8').match(
+    /awk -v f="\$fork" '([^']+)'/,
+  )?.[1] as string;
+  const remote = (url: string) =>
+    spawnSync('awk', ['-v', 'f=ann/jobdeputy', awk], {
+      input: `it\t${url} (push)\n`,
+      encoding: 'utf8',
+    }).stdout.trim();
+  for (const url of [
+    'https://github.com/ann/jobdeputy.git',
+    'https://github.com/Ann/jobdeputy',
+    'git@github.com:ann/jobdeputy.git',
+    'ssh://git@github.com/ann/jobdeputy.git',
+  ]) {
+    expect(remote(url), url).toBe('it');
+  }
+  for (const url of [
+    'https://github.com/joann/jobdeputy.git',
+    'https://github.com/ann/jobdeputy-archive.git',
+    'https://github.com/jobdeputy/jobdeputy.git',
+  ]) {
+    expect(remote(url), url).toBe('');
+  }
+});

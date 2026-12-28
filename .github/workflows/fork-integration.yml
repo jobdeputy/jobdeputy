@@ -8,7 +8,7 @@ name: Fork integration
 
 on:
   push:
-    branches-ignore: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -47,7 +47,11 @@ jobs:
           git fetch --quiet https://github.com/jobdeputy/jobdeputy.git main
           base=$(git merge-base FETCH_HEAD HEAD)
           files=$(git diff --name-only --no-renames "$base" HEAD)
-          if [ "$(node scripts/ci-plan.mjs deploys-nothing <<< "$files")" = "true" ]; then
+          # A push that only brings the fork up to date changes nothing. (Started by hand, it tests.)
+          if [ -z "$files" ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "Nothing here differs from JobDeputy's main."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(node scripts/ci-plan.mjs deploys-nothing <<< "$files")" = "true" ]; then
             echo "This change deploys nothing and changes no integration test: no AWS needed."
             echo "code=false" >> "$GITHUB_OUTPUT"
           else

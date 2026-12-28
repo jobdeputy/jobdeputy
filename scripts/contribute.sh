@@ -191,9 +191,14 @@ if [ "$(gh api "repos/$fork" --jq '.parent.full_name // ""' 2>/dev/null || true)
   [ -n "$fork" ] || stop "GitHub is still making your fork. Run this again in a minute."
 fi
 gh repo sync "$fork" --branch main >/dev/null || echo "  Your fork's main has changes of its own, so it was left as it is."
-remote=$(git remote -v | awk -v f="$fork" 'index(tolower($2), tolower(f)) { print $1; exit }')
+# The remote whose address is exactly the fork's, whatever form it is written in.
+remote=$(git remote -v | awk -v f="$fork" '{
+  url = tolower($2); sub(/^.*github\.com[:\/]+/, "", url); sub(/\/$/, "", url); sub(/\.git$/, "", url)
+  if (url == tolower(f)) { print $1; exit }
+}')
 if [ -z "$remote" ]; then
   remote=fork
+  while git remote get-url "$remote" >/dev/null 2>&1; do remote="my-$remote"; done
   git remote add "$remote" "https://github.com/$fork.git"
 fi
 ok "https://github.com/$fork (git remote: $remote)"

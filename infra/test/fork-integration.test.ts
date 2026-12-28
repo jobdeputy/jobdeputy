@@ -114,10 +114,10 @@ describe('the workflows', () => {
     expect(text).toMatch(/^on:\n {2}workflow_run:\n/m);
     expect(text.match(/actions\/checkout@/g)).toHaveLength(1);
     expect(text).toMatch(/with:\n\s+ref: main\n\s+persist-credentials: false\n/);
-    expect(text).toContain('permissions:\n  contents: read\n  statuses: write\n');
+    expect(text).toContain(
+      'permissions:\n  contents: read\n  pull-requests: read\n  statuses: write\n',
+    );
     expect(text).not.toMatch(/secrets\.|id-token|configure-aws/);
-    // An older commit's CI that ends last never cancels the wait for a newer one.
-    expect(text).toContain('group: fork-proof-${' + '{ github.event.workflow_run.head_sha }}');
     // Values a contributor chooses (the branch's name) reach a shell only as variables.
     expect(text.slice(text.indexOf('run: '))).not.toContain('${{');
   });
@@ -176,57 +176,67 @@ describe('the role in a contributor’s account', () => {
   });
 });
 
-// The status script against a stand-in `gh`: what it posts, in order.
+// The status script against a stand-in `gh`: what it posts for the open pull requests.
 describe('scripts/fork-proof.mjs, run', () => {
-  const runScript = (gh: string) => {
+  const shas = { ours: '1', gone: '2', broken: '3', same: '4', rerun: '5' };
+  const full = (digit: string) => digit.repeat(40);
+
+  it('sets each fork’s status, past one it can’t read, and only when it changed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fork-proof-'));
     try {
-      writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node\n${gh}`, { mode: 0o755 });
-      // The minute between reads, without the wait.
+      const pull = (digit: string, fork: string | null) => ({
+        number: Number(digit),
+        head: { sha: full(digit), repo: { full_name: fork } },
+      });
+      const pulls = [
+        pull(shas.ours, 'jobdeputy/jobdeputy'),
+        pull(shas.gone, null), // the fork was deleted
+        pull(shas.broken, 'someone/jobdeputy'),
+        pull(shas.same, 'someone/jobdeputy'),
+        pull(shas.rerun, 'someone/jobdeputy'),
+      ];
+      const passed = run({ head_sha: full(shas.rerun) });
       writeFileSync(
-        join(dir, 'fast.mjs'),
-        'const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms >= 60000 ? 1 : ms, ...a);',
+        join(dir, 'gh'),
+        `#!/usr/bin/env node
+        const fs = require('node:fs');
+        const path = process.argv[3];
+        const out = (value) => console.log(JSON.stringify(value));
+        const none = 'No Fork integration run on this commit in the fork yet';
+        if (path.includes('/pulls?')) out(${JSON.stringify(pulls)});
+        else if (path.includes('${full(shas.broken)}')) process.exit(1); // a 502
+        else if (path.includes('/commits/')) out([
+          { context: 'Other', state: 'success' },
+          path.includes('${full(shas.same)}')
+            ? { context: 'Fork proof', state: 'pending', description: none, target_url: null }
+            : { context: 'Fork proof', state: 'failure', description: 'Fork integration ended: cancelled' },
+        ]);
+        else if (path.includes('/compare/')) {
+          if (!process.argv.includes('--jq')) process.exit(1); // never the patches
+          out([{ filename: 'apps/api/src/jobs.ts', previous_filename: null }]);
+        } else if (path.includes('/statuses/')) {
+          fs.appendFileSync(process.env.DIR + '/posted', path + ' ' + process.argv.find((a) => a.startsWith('state=')) + '\\n');
+          out({});
+        } else out({ workflow_runs: [${JSON.stringify(passed)}] });`,
+        { mode: 0o755 },
       );
-      execFileSync('node', ['--import', join(dir, 'fast.mjs'), 'scripts/fork-proof.mjs'], {
+      execFileSync('node', ['scripts/fork-proof.mjs'], {
         cwd: ROOT,
         env: {
           ...process.env,
           PATH: `${dir}:${process.env.PATH}`,
           DIR: dir,
           REPO: 'jobdeputy/jobdeputy',
-          FORK: 'someone/jobdeputy',
-          HEAD_SHA: sha,
         },
         stdio: 'pipe',
         timeout: 30_000,
       });
-      return readFileSync(join(dir, 'posted'), 'utf8').trim().split('\n');
+      expect(readFileSync(join(dir, 'posted'), 'utf8')).toBe(
+        `repos/jobdeputy/jobdeputy/statuses/${full(shas.rerun)} state=success\n`,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  };
-
-  it('outlives a GitHub error and a failed run that is re-run', () => {
-    const posted = runScript(`
-      const fs = require('node:fs');
-      const { DIR } = process.env;
-      const path = process.argv[3];
-      if (path.includes('/statuses/')) {
-        fs.appendFileSync(DIR + '/posted', process.argv.find((a) => a.startsWith('state=')) + '\\n');
-        console.log('{}');
-      } else if (path.includes('/compare/')) {
-        if (!process.argv.includes('--jq')) process.exit(1); // never the patches
-        console.log('[{"filename":"apps/api/src/jobs.ts","previous_filename":null}]');
-      } else {
-        const n = fs.existsSync(DIR + '/n') ? Number(fs.readFileSync(DIR + '/n', 'utf8')) : 0;
-        fs.writeFileSync(DIR + '/n', String(n + 1));
-        if (n === 1) process.exit(1); // a 502
-        const run = ${JSON.stringify(run())};
-        if (n === 0) Object.assign(run, { status: 'in_progress', conclusion: null });
-        if (n === 2) run.conclusion = 'cancelled';
-        console.log(JSON.stringify({ workflow_runs: [run] }));
-      }`);
-    expect(posted).toEqual(['state=pending', 'state=failure', 'state=success']);
   });
 });
 
