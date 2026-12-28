@@ -72,6 +72,9 @@ describe('the app header (#1204)', () => {
     const account = header.getByRole('button', {
       name: /^Alex Morgan.*Free access.*account menu$/,
     });
+    // Their own initials, not one picture for everyone.
+    expect(within(account).getByText('AM')).toBeTruthy();
+    expect(account.querySelector('img')).toBeNull();
     expect(within(account).getByText('Alex Morgan')).toBeTruthy();
     expect(within(account).getByText('Free access')).toBeTruthy();
     // The public pages' colour fields, behind the header and the menu.

@@ -18,6 +18,12 @@ import { useMenuNavigation } from '@/lib/menu-focus.ts';
 
 const text = copy.appHeader;
 
+/** The person's initials, else the first letter of their email. */
+function initialsOf(first: string, last: string, email: string): string {
+  const letters = `${first.trim().charAt(0)}${last.trim().charAt(0)}`.toUpperCase();
+  return letters || email.charAt(0).toUpperCase();
+}
+
 /** What the menu says of the AI the deputy uses: their own key, else the free runs. */
 function aiLine(model: AiModel | undefined): string {
   if (!model) return text.account.ai.none;
@@ -45,7 +51,7 @@ function AiStatus() {
 }
 
 /**
- * #1204: the account button (a picture, their name and plan; on a phone, the picture) and its menu: the AI
+ * #1204: the account button (their initials, name and plan; on a phone, the initials) and its menu: the AI
  * the deputy uses, Profile, Settings, Help and support, Report a problem, day or night, and Sign out.
  */
 export function AccountMenu({
@@ -72,14 +78,13 @@ export function AccountMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger className="group inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface p-1 text-start text-ink outline-none hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[379px]:min-h-10 md:pe-2.5">
-          {/* The prototype's: a picture (the same for everyone), the name and the plan. */}
-          <img
-            src="/profile-avatar.svg"
-            alt=""
-            width="36"
-            height="36"
-            className="size-9 shrink-0 rounded-full max-[379px]:size-8"
-          />
+          {/* The prototype's, with their own initials for its picture. */}
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-green-soft text-sm font-[720] text-ink max-[379px]:size-8"
+          >
+            {initialsOf(first, last, email)}
+          </span>
           <span className="sr-only min-w-0 leading-none md:not-sr-only md:grid md:gap-px">
             <strong className="max-w-40 truncate text-[0.8125rem] leading-tight font-[720]">
               {name}
