@@ -8,16 +8,18 @@ import {
 import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule } from 'aws-cdk-lib/aws-events';
-import { LambdaFunction, SqsQueue } from 'aws-cdk-lib/aws-events-targets';
+import { SqsQueue } from 'aws-cdk-lib/aws-events-targets';
 import { CfnMalwareProtectionPlan } from 'aws-cdk-lib/aws-guardduty';
 import { Effect, type IRole, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import {
   BlockPublicAccess,
   Bucket,
   BucketEncryption,
+  EventType,
   HttpMethods,
   ObjectOwnership,
 } from 'aws-cdk-lib/aws-s3';
+import { LambdaDestination } from 'aws-cdk-lib/aws-s3-notifications';
 import type { Queue } from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import { AppFunction } from './node-function.js';
@@ -66,7 +68,6 @@ export class Documents extends Construct {
       objectOwnership: ObjectOwnership.BUCKET_OWNER_ENFORCED,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      ...(props.scanStandIn ? { eventBridgeEnabled: true } : {}),
       // No notifications configured here otherwise: the GuardDuty plan turns on the bucket's
       // EventBridge notifications itself (s3:PutBucketNotification in its role).
       lifecycleRules: [
@@ -244,7 +245,10 @@ export class Documents extends Construct {
     return plan;
   }
 
-  /** #1228: upload → EventBridge → the stand-in, which tags the file and reports to the queue. */
+  /**
+   * #1228: upload → the stand-in, which tags the file and reports to the queue. Straight from S3:
+   * its EventBridge events may take 5 minutes to start in a new stack.
+   */
   private addScanStandIn(queue: Queue, removalPolicy: RemovalPolicy): void {
     const standIn = new AppFunction(this, 'ScanStandIn', {
       entry: 'apps/worker/src/scan-stand-in.ts',
@@ -259,16 +263,8 @@ export class Documents extends Construct {
       }),
     );
     queue.grantSendMessages(standIn.fn);
-    new Rule(this, 'Uploads', {
-      eventPattern: {
-        source: ['aws.s3'],
-        detailType: ['Object Created'],
-        detail: {
-          bucket: { name: [this.bucket.bucketName] },
-          object: { key: [{ prefix: SCANNED_PREFIX }] },
-        },
-      },
-      targets: [new LambdaFunction(standIn.fn)],
+    this.bucket.addEventNotification(EventType.OBJECT_CREATED, new LambdaDestination(standIn.fn), {
+      prefix: SCANNED_PREFIX,
     });
   }
 

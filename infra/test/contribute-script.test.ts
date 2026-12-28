@@ -10,14 +10,16 @@ const ROOT = join(__dirname, '..', '..');
 const AWS = `#!/bin/bash
 echo "$*" >> "$DIR/calls"
 name=$(sed -nE 's/.*--stack-name ([^ ]+).*/\\1/p' <<< "$*")
+if [ -e "$DIR/deny" ] && grep -qE "$(cat "$DIR/deny")" <<< "$*"; then echo "Rate exceeded" >&2; exit 254; fi
+missing() { echo "An error occurred ($1): $name does not exist" >&2; exit 254; }
 case "$*" in
   *get-caller-identity*) echo 111111111111 ;;
-  *describe-stacks*) [ -e "$DIR/stack-$name" ] ;;
-  *describe-stack-resources*KMS::Key*) [ -e "$DIR/stack-$name" ] && echo key-1 ;;
-  *describe-stack-resources*UserPool*) [ -e "$DIR/stack-$name" ] && echo pool-1 ;;
+  *describe-stacks*) [ -e "$DIR/stack-$name" ] || missing ValidationError ;;
+  *describe-stack-resources*KMS::Key*) [ -e "$DIR/stack-$name" ] && cat "$DIR/key" ;;
+  *describe-stack-resources*UserPool*) [ -e "$DIR/stack-$name" ] && cat "$DIR/pool" ;;
   *delete-stack*) rm "$DIR/stack-$name" ;;
   *put-parameter*) sed -E 's/.*--value //' <<< "$*" > "$DIR/noted" ;;
-  *get-parameter*) cat "$DIR/noted" 2>/dev/null ;;
+  *get-parameter*) cat "$DIR/noted" 2>/dev/null || missing ParameterNotFound ;;
   *delete-parameter*) rm "$DIR/noted" ;;
   *UserPool.Domain*) echo a-domain ;;
   *update-user-pool*) if [ -e "$DIR/fail-once" ]; then rm "$DIR/fail-once"; exit 1; fi ;;
@@ -31,6 +33,8 @@ describe('pnpm contribute --remove', () => {
     dir = mkdtempSync(join(tmpdir(), 'contribute-'));
     writeFileSync(join(dir, 'aws'), AWS, { mode: 0o755 });
     writeFileSync(join(dir, 'calls'), '');
+    writeFileSync(join(dir, 'key'), 'key-1');
+    writeFileSync(join(dir, 'pool'), 'pool-1');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -38,11 +42,11 @@ describe('pnpm contribute --remove', () => {
     for (const name of names) writeFileSync(join(dir, `stack-${name}`), '');
   };
   const calls = () => readFileSync(join(dir, 'calls'), 'utf8');
-  const remove = () =>
+  const remove = (input = 'y\n') =>
     spawnSync('bash', ['scripts/contribute.sh', '--remove'], {
       cwd: ROOT,
       env: { HOME: dir, DIR: dir, PATH: `${dir}:${process.env.PATH}` },
-      input: 'y\ny\n',
+      input,
       encoding: 'utf8',
       timeout: 30_000,
     });
@@ -70,12 +74,48 @@ describe('pnpm contribute --remove', () => {
     stacks('jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys', 'jobdeputy-dev-iad-test-users');
     writeFileSync(join(dir, 'fail-once'), '');
     expect(remove().status).not.toBe(0);
-    expect(calls()).not.toContain('schedule-key-deletion');
+    expect(calls()).not.toContain('delete-user-pool --user-pool-id');
 
     expect(remove().status).toBe(0);
     expect(calls()).toContain('delete-user-pool --user-pool-id pool-1');
     expect(calls()).toContain('schedule-key-deletion --key-id key-1');
     expect(existsSync(join(dir, 'noted'))).toBe(false);
+  });
+
+  it('also removes what a set-up made after a remove that stopped part way', () => {
+    stacks('jobdeputy-dev-iad-keys', 'jobdeputy-dev-iad-test-users');
+    writeFileSync(join(dir, 'fail-once'), '');
+    remove();
+    stacks('jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys', 'jobdeputy-dev-iad-test-users');
+    writeFileSync(join(dir, 'key'), 'key-2');
+    writeFileSync(join(dir, 'pool'), 'pool-2');
+    expect(remove().status).toBe(0);
+    for (const n of [1, 2]) {
+      expect(calls()).toContain(`schedule-key-deletion --key-id key-${n}`);
+      expect(calls()).toContain(`delete-user-pool --user-pool-id pool-${n}`);
+    }
+  });
+
+  it.each(['describe-stacks', 'describe-stack-resources', 'get-parameter'])(
+    'stops, and deletes nothing, when AWS does not answer %s',
+    (call) => {
+      stacks('jobdeputy-dev-iad', 'jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys');
+      if (call !== 'describe-stacks') rmSync(join(dir, 'stack-jobdeputy-dev-iad'));
+      writeFileSync(join(dir, 'deny'), call);
+      const result = remove();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('AWS could not be read');
+      expect(calls()).not.toMatch(changes);
+    },
+  );
+
+  it.each([
+    ['Enter', '\n'],
+    ['the end of input', ''],
+  ])('takes %s as a no', (_what, input) => {
+    stacks('jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys');
+    expect(remove(input).status).toBe(1);
+    expect(calls()).not.toMatch(changes);
   });
 
   it('removes the paid key of a set-up that stopped before the rest was made', () => {

@@ -5,7 +5,11 @@ import { scan } from '../src/scan-stand-in.js';
 
 const key =
   'users/11111111-1111-4111-8111-111111111111/documents/01ARZ3NDEKTSV4RRFFQ69G5FAV/original';
-const event = { detail: { bucket: { name: 'b' }, object: { key, etag: 'e1' } } };
+const event = {
+  Records: [
+    { s3: { bucket: { name: 'b' }, object: { key: encodeURIComponent(key), eTag: 'e1' } } },
+  ],
+};
 
 async function run(bytes: Uint8Array | undefined) {
   const order: string[] = [];

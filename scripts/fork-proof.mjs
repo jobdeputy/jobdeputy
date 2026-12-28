@@ -66,19 +66,18 @@ export function decide({ sha, files, truncated = false, runs }) {
   if (run.conclusion !== 'success') {
     return { state: 'failure', description: `Fork integration ended: ${run.conclusion}`, url };
   }
-  if (files.some((f) => MODEL.test(f))) {
-    return {
-      state: 'success',
-      description: 'Passed. REVIEW: the AI model check was not run, and this PR changes that code',
-      url,
-    };
-  }
-  const changed = truncated || files.some((f) => TESTS_OR_CHECKS.some((p) => p.test(f)));
+  const review = [
+    ...(truncated || files.some((f) => TESTS_OR_CHECKS.some((p) => p.test(f)))
+      ? ['this PR changes the tests or what runs them']
+      : []),
+    ...(files.some((f) => MODEL.test(f)) ? ['the AI model check was not run'] : []),
+  ];
   return {
     state: 'success',
-    description: changed
-      ? 'Passed. REVIEW: this PR changes the tests or what runs them'
-      : "Passed in the contributor's own AWS account",
+    description:
+      review.length > 0
+        ? `Passed. REVIEW: ${review.join('; ')}`
+        : "Passed in the contributor's own AWS account",
     url,
   };
 }

@@ -26,9 +26,14 @@ step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 stop() { printf '\n\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 ask() { # question; yes by default
-  local answer
-  read -r -p "  $1 [Y/n] " answer
-  case "$answer" in '' | y | Y | yes) return 0 ;; *) return 1 ;; esac
+  local reply
+  read -r -p "  $1 [Y/n] " reply || return 1 # end of input (Ctrl-D) is not a yes
+  case "$reply" in '' | y | Y | yes) return 0 ;; *) return 1 ;; esac
+}
+confirm() { # question; no by default
+  local reply
+  read -r -p "  $1 [y/N] " reply || return 1
+  case "$reply" in y | Y | yes) return 0 ;; *) return 1 ;; esac
 }
 open_page() {
   echo "  $1"
@@ -55,22 +60,36 @@ cdk_() (
   cd infra
   pnpm exec cdk "$@"
 )
-stack_exists() { aws_ cloudformation describe-stacks --stack-name "$1" >/dev/null 2>&1; }
-# The ID of a stack's one resource of a type, or None.
+# Runs an AWS read. Not there: returns 1. Any other failure stops the script: a read that failed
+# must never pass for "nothing there", which would let JobDeputy's own account through, or leave
+# a paid key behind. Its answer is in $answer.
+read_aws() { # what "not there" looks like, then the command
+  local missing="$1" error
+  shift
+  error=$(mktemp)
+  if answer=$(aws_ "$@" 2>"$error"); then rm -f "$error"; return 0; fi
+  if grep -qE "$missing" "$error"; then rm -f "$error"; return 1; fi
+  cat "$error" >&2
+  stop "AWS could not be read, so nothing more was changed. Run this again."
+}
+stack_exists() { read_aws 'does not exist' cloudformation describe-stacks --stack-name "$1"; }
+# The ID of a stack's one resource of a type, in $answer; empty when there is none.
 resource() {
-  local id
-  id=$(aws_ cloudformation describe-stack-resources --stack-name "$1" \
-    --query "StackResources[?ResourceType=='$2'].PhysicalResourceId | [0]" --output text 2>/dev/null) || id=None
-  echo "${id:-None}"
+  answer=""
+  stack_exists "$1" || { answer=""; return 0; }
+  read_aws 'does not exist' cloudformation describe-stack-resources --stack-name "$1" \
+    --query "StackResources[?ResourceType=='$2'].PhysicalResourceId | [0]" --output text || answer=""
+  [ "$answer" != None ] || answer=""
 }
 
 # Signs in to AWS and sets $account, refusing JobDeputy's own accounts.
 sign_in_to_aws() {
   if ! aws_ sts get-caller-identity >/dev/null 2>&1; then
-    aws login help >/dev/null 2>&1 || stop "Update the AWS CLI to 2.32 or newer (https://aws.amazon.com/cli/), then run this again."
+    # `aws login` came with 2.32. Not `aws login help`: it fails where groff is not installed.
+    aws --version | awk -F'[/. ]' '{ exit !($2 > 2 || ($2 == 2 && $3 >= 32)) }' || stop "Update the AWS CLI to 2.32 or newer (https://aws.amazon.com/cli/), then run this again."
     if [ "${1:-}" = new ] && ! ask "Do you have an AWS account of your own that holds nothing else?"; then
       echo "  Create one: choose the advanced sign-up, then the FREE plan. On the free plan AWS doesn't"
-      echo "  charge you: test runs use the credits it gives you, and it asks before any upgrade."
+      echo "  charge you: test runs use the credits it gives you. Don't upgrade it."
       open_page "$SIGN_UP"
       read -r -p "  Press Enter once you can sign in to the AWS console. " _
     fi
@@ -95,25 +114,26 @@ remove() {
   for stack in "$CI_STACK" "$KEYS_STACK" "$USERS_STACK" jobdeputy-dev-pr1-iad; do
     if stack_exists "$stack"; then found=1; fi
   done
-  # What an earlier --remove that stopped part way had still to delete.
-  local noted key pool
-  noted=$(aws_ ssm get-parameter --name "$REMOVING" --query Parameter.Value --output text 2>/dev/null || true)
-  [ -n "$found$noted" ] || stop "Nothing set up by this command in account $account."
+  # What an earlier --remove that stopped part way had still to delete: "key:<id> pool:<id> …".
+  local ids="" id
+  if read_aws ParameterNotFound ssm get-parameter --name "$REMOVING" --query Parameter.Value --output text; then
+    ids="$answer"
+  fi
+  [ -n "$found$ids" ] || stop "Nothing set up by this command in account $account."
   echo "  This deletes the test stack, the test users, and the role your fork signs in with,"
   echo "  and schedules the encryption key's deletion (free from today, gone in 7 days)."
-  ask "Continue?" || exit 1
+  confirm "Delete them?" || exit 1
   if stack_exists jobdeputy-dev-pr1-iad; then
     AWS_PROFILE="$profile" scripts/delete-pr-stack.sh jobdeputy-dev-pr1-iad
   fi
-  # The key and the pool stay when their stacks go. Their IDs are written down first, so a remove
-  # that stops part way can be run again and still finds them.
-  if [ -n "$noted" ]; then
-    key=${noted%% *}
-    pool=${noted##* }
-  else
-    key=$(resource "$KEYS_STACK" AWS::KMS::Key)
-    pool=$(resource "$USERS_STACK" AWS::Cognito::UserPool)
-    aws_ ssm put-parameter --name "$REMOVING" --type String --value "$key $pool" >/dev/null
+  # The key and the pool stay when their stacks go. Their IDs are written down first, added to any
+  # still noted (a set-up in between makes new ones), so a remove that stops can be run again.
+  resource "$KEYS_STACK" AWS::KMS::Key
+  if [ -n "$answer" ]; then ids="$ids key:$answer"; fi
+  resource "$USERS_STACK" AWS::Cognito::UserPool
+  if [ -n "$answer" ]; then ids="$ids pool:$answer"; fi
+  if [ -n "$ids" ]; then
+    aws_ ssm put-parameter --name "$REMOVING" --type String --overwrite --value "$ids" >/dev/null
   fi
   for stack in "$USERS_STACK" "$KEYS_STACK" "$CI_STACK"; do
     stack_exists "$stack" || continue
@@ -121,23 +141,30 @@ remove() {
     aws_ cloudformation wait stack-delete-complete --stack-name "$stack"
     ok "Deleted $stack"
   done
-  if [ "$pool" != None ] && aws_ cognito-idp describe-user-pool --user-pool-id "$pool" >/dev/null 2>&1; then
-    local domain
-    domain=$(aws_ cognito-idp describe-user-pool --user-pool-id "$pool" --query UserPool.Domain --output text)
-    if [ "$domain" != None ]; then
-      aws_ cognito-idp delete-user-pool-domain --user-pool-id "$pool" --domain "$domain"
-    fi
-    aws_ cognito-idp update-user-pool --user-pool-id "$pool" --deletion-protection INACTIVE
-    aws_ cognito-idp delete-user-pool --user-pool-id "$pool"
-    ok "Deleted the test users"
-  fi
-  if [ "$key" != None ]; then
-    if [ "$(aws_ kms describe-key --key-id "$key" --query KeyMetadata.KeyState --output text)" != PendingDeletion ]; then
-      aws_ kms schedule-key-deletion --key-id "$key" --pending-window-in-days 7 >/dev/null
-    fi
-    ok "The encryption key goes in 7 days"
-  fi
-  aws_ ssm delete-parameter --name "$REMOVING"
+  for id in $ids; do
+    case "$id" in
+      pool:*)
+        id=${id#pool:}
+        read_aws ResourceNotFoundException cognito-idp describe-user-pool --user-pool-id "$id" \
+          --query UserPool.Domain --output text || continue
+        if [ "$answer" != None ]; then
+          aws_ cognito-idp delete-user-pool-domain --user-pool-id "$id" --domain "$answer"
+        fi
+        aws_ cognito-idp update-user-pool --user-pool-id "$id" --deletion-protection INACTIVE
+        aws_ cognito-idp delete-user-pool --user-pool-id "$id"
+        ok "Deleted the test users"
+        ;;
+      key:*)
+        id=${id#key:}
+        read_aws NotFoundException kms describe-key --key-id "$id" --query KeyMetadata.KeyState --output text || continue
+        if [ "$answer" != PendingDeletion ]; then
+          aws_ kms schedule-key-deletion --key-id "$id" --pending-window-in-days 7 >/dev/null
+        fi
+        ok "The encryption key goes in 7 days"
+        ;;
+    esac
+  done
+  if [ -n "$ids" ]; then aws_ ssm delete-parameter --name "$REMOVING"; fi
   echo
   echo "Done. Only CDK's own bootstrap stack (CDKToolkit) is left; it costs next to nothing."
 }
@@ -198,9 +225,23 @@ provider=new
 providers=$(aws_ iam list-open-id-connect-providers --output text)
 case "$providers" in
   *oidc-provider/token.actions.githubusercontent.com*)
-    ours=$(aws_ cloudformation describe-stack-resources --stack-name "$CI_STACK" \
-      --query 'StackResources[].ResourceType' --output text 2>/dev/null || true)
+    ours=""
+    if stack_exists "$CI_STACK"; then
+      ours=$(aws_ cloudformation describe-stack-resources --stack-name "$CI_STACK" \
+        --query 'StackResources[].ResourceType' --output text)
+    fi
     case "$ours" in *AWS::IAM::OIDCProvider*) ;; *) provider=existing ;; esac
+    if [ "$provider" = existing ]; then
+      arn="arn:aws:iam::$account:oidc-provider/token.actions.githubusercontent.com"
+      audiences=$(aws_ iam get-open-id-connect-provider --open-id-connect-provider-arn "$arn" --query ClientIDList --output text)
+      case " ${audiences//$'\t'/ } " in
+        *" sts.amazonaws.com "*) ;;
+        *)
+          ask "Your account's GitHub sign-in doesn't allow AWS's own audience (sts.amazonaws.com). Add it?" || exit 1
+          aws_ iam add-client-id-to-open-id-connect-provider --open-id-connect-provider-arn "$arn" --client-id sts.amazonaws.com
+          ;;
+      esac
+    fi
     ;;
 esac
 log=$(mktemp)
@@ -219,6 +260,18 @@ role=$(aws_ cloudformation describe-stacks --stack-name "$CI_STACK" \
 gh api -X PUT "repos/$fork/environments/$ENVIRONMENT" --silent
 printf '%s' "$role" | gh secret set JD_FORK_ROLE_ARN -R "$fork" --env "$ENVIRONMENT"
 ok "Your fork knows the role (the secret JD_FORK_ROLE_ARN)"
+# A new account may run only 10 functions at once, too few for three test files at a time: ask AWS
+# for the usual 1,000 (free), and run one file at a time until it is there.
+lanes=3
+limit=$(aws_ lambda get-account-settings --query AccountLimit.ConcurrentExecutions --output text)
+if [ "$limit" -lt 100 ]; then
+  lanes=1
+  aws_ service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 \
+    --desired-value 1000 >/dev/null 2>&1 || true # already asked, or not offered on this plan
+  echo "  Your account runs $limit functions at once, so tests run one file at a time (slower)."
+  echo "  A higher limit was requested; once AWS grants it, run 'pnpm contribute' again."
+fi
+gh variable set JD_TEST_LANES -R "$fork" --body "$lanes"
 
 step "4 of 4  A first test run"
 if [ "$(gh api "repos/$fork/actions/permissions" --jq .enabled)" != true ]; then

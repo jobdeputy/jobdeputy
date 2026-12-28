@@ -149,7 +149,7 @@ export async function createTestUser(
 
 /** Files uploaded before a new stack's GuardDuty plan is ACTIVE are never scanned. */
 export async function waitForMalwareScanning(outputs: Record<string, string>): Promise<void> {
-  // #1228: a contributor's stack has a stand-in, ready as soon as the stack is.
+  // #1228: a contributor's stack has a stand-in that S3 calls itself.
   if (outputs.MalwareScan === 'stand-in') return;
   const guardduty = new GuardDutyClient({ region });
   await waitFor(

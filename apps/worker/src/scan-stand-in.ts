@@ -16,13 +16,18 @@ const logger = createLogger('scan-stand-in');
 // Its two halves, so this file is not itself taken for the test virus.
 const EICAR = ['EICAR-STANDARD-', 'ANTIVIRUS-TEST-FILE'].join('');
 
-/** S3's "Object Created" event, from EventBridge. */
-const uploaded = z.object({
-  detail: z.object({
-    bucket: z.object({ name: z.string() }),
-    object: z.object({ key: z.string(), etag: z.string() }),
-  }),
+/** S3's own notification. Its keys are URL-encoded. */
+const uploads = z.object({
+  Records: z.array(
+    z.object({
+      s3: z.object({
+        bucket: z.object({ name: z.string() }),
+        object: z.object({ key: z.string(), eTag: z.string() }),
+      }),
+    }),
+  ),
 });
+type Upload = z.infer<typeof uploads>['Records'][number]['s3'];
 
 export interface ScanDeps {
   /** The file, or undefined if it is already gone. */
@@ -32,16 +37,20 @@ export interface ScanDeps {
 }
 
 export async function scan(event: unknown, deps: ScanDeps): Promise<void> {
-  const { bucket, object } = uploaded.parse(event).detail;
-  const bytes = await deps.read(bucket.name, object.key);
+  for (const { s3 } of uploads.parse(event).Records) await scanOne(s3, deps);
+}
+
+async function scanOne({ bucket, object }: Upload, deps: ScanDeps): Promise<void> {
+  const key = decodeURIComponent(object.key.replaceAll('+', ' '));
+  const bytes = await deps.read(bucket.name, key);
   if (!bytes) return;
   const status = Buffer.from(bytes).includes(EICAR) ? 'THREATS_FOUND' : 'NO_THREATS_FOUND';
   // The tag first, as GuardDuty does: the download rule reads it.
-  await deps.tag(bucket.name, object.key, status);
+  await deps.tag(bucket.name, key, status);
   await deps.report({
     'detail-type': 'GuardDuty Malware Protection Object Scan Result',
     detail: {
-      s3ObjectDetails: { bucketName: bucket.name, objectKey: object.key, eTag: object.etag },
+      s3ObjectDetails: { bucketName: bucket.name, objectKey: key, eTag: object.eTag },
       scanResultDetails: { scanResultStatus: status },
     },
   });

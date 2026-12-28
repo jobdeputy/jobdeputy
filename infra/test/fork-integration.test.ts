@@ -81,6 +81,15 @@ describe('the proof read from a fork’s run', () => {
     expect(decide({ files: [file, 'apps/api/src/jobs.ts'] }).description).toContain('REVIEW');
   });
 
+  it('names both reasons when a PR changes the tests and the AI model code', () => {
+    const { description } = decide({
+      files: ['packages/llm/src/index.ts', 'tests/integration/src/jobs.test.ts'],
+    });
+    expect(description).toContain('changes the tests');
+    expect(description).toContain('AI model check was not run');
+    expect(description.length).toBeLessThanOrEqual(140);
+  });
+
   it('never trusts a file list GitHub may have cut short', () => {
     expect(decide({ files: ['README.md'], truncated: true, runs: [] }).state).toBe('pending');
     expect(decide({ files: ['README.md'], truncated: true }).description).toContain('REVIEW');
@@ -119,6 +128,11 @@ describe('the workflows', () => {
     expect(text).not.toContain('pull_request');
     expect(text).toContain("JD_FULL: '1'");
     expect(text).toContain('pnpm test:integration');
+    // The stack goes in a job of its own, which a cancelled or timed-out run still starts.
+    const [run, del] = text.split('\n  delete-stack:\n');
+    expect(run).not.toContain('delete-pr-stack.sh');
+    expect(del).toContain('delete-pr-stack.sh');
+    expect(del).toContain("if: always() && needs.integration.outputs.deploying == 'true'");
     // The account-deletion test runs for the same files as in this repository's Integration.
     const deletion = (name: string) => code(name).match(/'\^\(apps\/worker[^']+'/)?.[0];
     expect(deletion('fork-integration.yml')).toBeTruthy();

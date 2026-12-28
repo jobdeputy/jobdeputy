@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     environment: fork-integration
     timeout-minutes: 75
+    outputs:
+      deploying: ${{ steps.deploy.outputs.started }}
     env:
       # Named as a PR stack, so the PR role, the shared test pool and the clean-up scripts apply.
       STACK: jobdeputy-dev-pr1-iad
@@ -90,6 +92,7 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         working-directory: infra
         run: |
+          echo "started=true" >> "$GITHUB_OUTPUT"
           account=$(aws sts get-caller-identity --query Account --output text)
           export JD_ACCOUNT_DEV_IAD="$account"
           # The stand-in scanner: AWS's free plan has no GuardDuty. Dev tests the real one.
@@ -104,17 +107,38 @@ jobs:
           JD_STACK: ${{ env.STACK }}
           JD_FULL: '1'
           JD_NIGHTLY: ${{ steps.changes.outputs.deletion == 'true' && '1' || '' }}
-        run: pnpm test:integration
+          # 1 in an account that may run only a few functions at once (`pnpm contribute` sets it).
+          LANES: ${{ vars.JD_TEST_LANES || '3' }}
+        run: |
+          if [ "$LANES" = 1 ]; then pnpm test:integration --maxWorkers=1; else pnpm test:integration; fi
 
-      # The role's session lasts an hour: a new one, so a long run can still delete its stack.
+  # Its own job, so a run that is cancelled or runs out of time still deletes its stack: GitHub
+  # gives a cancelled job's last steps about 5 minutes, and a delete can need three tries.
+  delete-stack:
+    name: Delete the temporary stack
+    needs: integration
+    if: always() && needs.integration.outputs.deploying == 'true'
+    runs-on: ubuntu-24.04
+    environment: fork-integration
+    timeout-minutes: 25
+    env:
+      STACK: jobdeputy-dev-pr1-iad
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Keep the account's number out of the log
+        env:
+          ROLE: ${{ secrets.JD_FORK_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
         with:
           role-to-assume: ${{ secrets.JD_FORK_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
       - name: Delete the temporary stack
-        if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
         run: |
           scripts/delete-pr-stack.sh "$STACK"
           scripts/cleanup-log-groups.sh stack "$STACK"
