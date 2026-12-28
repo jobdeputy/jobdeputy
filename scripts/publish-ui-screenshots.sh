@@ -12,6 +12,8 @@ MARKER='<!-- ui-screenshots -->'
 KEEP_DAYS=30
 KEEP_PUSHES=3
 ATTEMPTS=3
+# GitHub refuses a comment over 65,536 characters; the rest is for the list of screens left out.
+MAX_TABLES=50000
 # Phones and tablet in one row, desktops in the next; names match playwright.config.ts.
 SMALL=(small-phone iphone pixel ipad)
 LARGE=(desktop-chrome desktop-firefox desktop-safari)
@@ -166,20 +168,36 @@ $(sed 's/^/- /' <<<"$unchanged")
 
 </details>"
 fi
+# #1221: with nearly every screen changed, the comment was too long to send, and the job failed.
+# The screens that don't fit are named, with a link to their images.
+rest=""
 for screen in $screens; do
-  body+="
+  section="
 
 #### $screen
 
 <table>$(row "$screen" 180 "${SMALL[@]}")</table>
 <table>$(row "$screen" 300 "${LARGE[@]}")</table>"
+  if [[ -z "$rest" && $((${#body} + ${#section})) -le $MAX_TABLES ]]; then
+    body+="$section"
+  else
+    rest+="${rest:+, }$screen"
+  fi
 done
+if [[ -n "$rest" ]]; then
+  body+="
+
+**More screens that did not fit here** ([all the images](https://github.com/$repo/tree/$BRANCH/pr-$pr/$push_dir)): $rest"
+fi
+# From a file: a long text does not fit on a command line either.
+body_file="$(mktemp "${TMPDIR:-/tmp}/ui-comment.XXXXXX")"
+printf '%s' "$body" >"$body_file"
 
 comment_id="$(gh api "repos/$repo/issues/$pr/comments" --paginate \
   --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" | sed -n 1p)"
 if [[ -n "$comment_id" ]]; then
-  gh api -X PATCH "repos/$repo/issues/comments/$comment_id" -f body="$body" >/dev/null
+  gh api -X PATCH "repos/$repo/issues/comments/$comment_id" -F body=@"$body_file" >/dev/null
 else
-  gh pr comment "$pr" -R "$repo" --body "$body" >/dev/null
+  gh pr comment "$pr" -R "$repo" --body-file "$body_file" >/dev/null
 fi
 echo "Posted $(wc -w <<<"$screens" | tr -d ' ') of $(wc -w <<<"$all_screens" | tr -d ' ') screens on PR #$pr"

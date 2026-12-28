@@ -58,7 +58,7 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 case "$1 $2" in
   "pr list") printf '1\\n2\\n' ;;
-  "pr comment") printf '%s' "\${@: -1}" > "${dir}/comment.md" ;;
+  "pr comment") cat "\${@: -1}" > "${dir}/comment.md" ;;
 esac
 `,
   );
@@ -107,6 +107,22 @@ describe('publish-ui-screenshots.sh', () => {
     expect(git(remote, 'show', `${BRANCH}:pr-2/20260101000000-other01/jobs--ipad.png`)).toBe(
       'old pr-2/20260101000000-other01/jobs--ipad.png',
     );
+  });
+
+  it('names the screens that do not fit in one comment, with a link to their images (#1221)', () => {
+    const screens = Array.from({ length: 300 }, (_, i) => `screen-${1000 + i}`);
+    post(
+      1,
+      'ddddddd1',
+      screens.map((screen) => `${screen}--iphone.png`),
+    );
+    const comment = readFileSync(join(dir, 'comment.md'), 'utf8');
+    // GitHub's limit for a comment.
+    expect(comment.length).toBeLessThan(65_536);
+    expect(comment).toContain('#### screen-1000');
+    expect(comment).not.toContain('#### screen-1299');
+    for (const screen of screens) expect(comment).toContain(screen);
+    expect(comment).toMatch(/tree\/ui-screenshots\/pr-1\/\d{14}-ddddddd\)/);
   });
 
   it('downloads no old image, however many the branch holds', () => {
