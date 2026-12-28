@@ -9,7 +9,7 @@ import {
   signInDomainFromContext,
   stageFromContext,
 } from '../lib/build-app.js';
-import { CicdStack } from '../lib/cicd-stack.js';
+import { CicdStack, forkCicdProps } from '../lib/cicd-stack.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 
 // One App only: the CDK CLI auto-synthesizes every App on exit.
@@ -52,5 +52,19 @@ if (app.node.tryGetContext('cicd') === 'true' || app.node.tryGetContext('cicd') 
           integrationTests: true,
         }
       : {}),
+  });
+}
+
+// #1228 (decision 0037): a contributor's own account, set up by scripts/contribute.sh. The role
+// trusts only their fork, whose OIDC subject prefix the script reads from GitHub.
+const forkSubject = app.node.tryGetContext('forkSubject') as string | undefined;
+if (forkSubject) {
+  new CicdStack(app, 'jobdeputy-fork-ci', {
+    env: {
+      region: 'us-east-1',
+      ...(process.env.JD_ACCOUNT_DEV_IAD ? { account: process.env.JD_ACCOUNT_DEV_IAD } : {}),
+    },
+    ...forkCicdProps(forkSubject),
+    existingOidcProvider: app.node.tryGetContext('forkOidcProvider') === 'existing',
   });
 }

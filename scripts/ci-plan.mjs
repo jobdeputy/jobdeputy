@@ -28,8 +28,8 @@ export const NOT_DEPLOYED = [
   /^tests\/integration\/load\//,
   /^tools\//,
   /^packages\/pipeline-model\//,
-  // Every workflow but Integration's own.
-  /^\.github\/(?!workflows\/integration\.yml$)/,
+  // Every workflow but Integration's own, here and in a fork (#1228).
+  /^\.github\/(?!workflows\/(fork-)?integration\.yml$)/,
   /^docs\//,
   /^plugins\//,
 ];

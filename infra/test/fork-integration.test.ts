@@ -1,0 +1,215 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
+import { CicdStack, forkCicdProps } from '../lib/cicd-stack.js';
+
+// #1228 (decision 0037): changes made in a fork, tested in the contributor's own AWS account.
+const ROOT = join(__dirname, '..', '..');
+// biome-ignore lint/suspicious/noExplicitAny: a plain .mjs script, without types.
+const proof: any = await import(join(ROOT, 'scripts', 'fork-proof.mjs'));
+const code = (name: string) =>
+  readFileSync(join(ROOT, '.github', 'workflows', name), 'utf8')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('#'))
+    .join('\n');
+
+const sha = 'a'.repeat(40);
+const run = (over: object = {}) => ({
+  id: 1,
+  path: proof.WORKFLOW,
+  head_sha: sha,
+  event: 'push',
+  status: 'completed',
+  conclusion: 'success',
+  html_url: 'https://github.com/someone/jobdeputy/actions/runs/1',
+  ...over,
+});
+const decide = (over: object = {}) =>
+  proof.decide({ sha, files: ['apps/api/src/jobs.ts'], runs: [run()], ...over });
+
+describe('the proof read from a fork’s run', () => {
+  it('passes for a run that passed on this commit', () => {
+    expect(decide()).toMatchObject({ state: 'success', url: run().html_url });
+    expect(decide().description).not.toContain('REVIEW');
+  });
+
+  it('needs no run when nothing deploys', () => {
+    expect(decide({ files: ['README.md', 'apps/web/src/App.tsx'], runs: [] }).state).toBe(
+      'success',
+    );
+  });
+
+  it.each([
+    ['another commit', { head_sha: 'b'.repeat(40) }],
+    ['another workflow', { path: '.github/workflows/ci.yml' }],
+    ['a pull_request run, whose workflow file is not this commit’s', { event: 'pull_request' }],
+  ])('does not take a run of %s', (_what, over) => {
+    expect(decide({ runs: [run(over)] }).state).toBe('pending');
+  });
+
+  it('waits for a run in progress, and fails for one that did not pass', () => {
+    expect(decide({ runs: [run({ status: 'in_progress', conclusion: null })] }).state).toBe(
+      'pending',
+    );
+    for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out']) {
+      expect(decide({ runs: [run({ conclusion })] }).state, conclusion).toBe('failure');
+    }
+  });
+
+  it('goes by the newest run', () => {
+    expect(decide({ runs: [run(), run({ id: 2, conclusion: 'failure' })] }).state).toBe('failure');
+  });
+
+  it.each([
+    '.github/workflows/fork-integration.yml',
+    'scripts/ci-plan.mjs',
+    'tests/integration/src/jobs.test.ts',
+    'tests/integration/package.json',
+    'package.json',
+    '.pnpmfile.cjs',
+    'infra/lib/cell-stack.ts',
+    'packages/shared/src/auth.ts',
+    'packages/llm/src/index.ts',
+  ])('tells the reviewer when %s changed', (file) => {
+    expect(decide({ files: [file, 'apps/api/src/jobs.ts'] }).description).toContain('REVIEW');
+  });
+
+  it('never trusts a file list GitHub may have cut short', () => {
+    expect(decide({ files: ['README.md'], truncated: true, runs: [] }).state).toBe('pending');
+    expect(decide({ files: ['README.md'], truncated: true }).description).toContain('REVIEW');
+  });
+
+  it('counts a moved file under both of its paths', () => {
+    expect(
+      proof.changedFiles([{ filename: 'docs/a.ts', previous_filename: 'apps/api/src/a.ts' }]),
+    ).toEqual(['apps/api/src/a.ts', 'docs/a.ts']);
+  });
+
+  it('fits GitHub’s 140 characters', () => {
+    for (const files of [['apps/api/src/jobs.ts'], ['package.json']]) {
+      expect(decide({ files }).description.length).toBeLessThanOrEqual(140);
+    }
+  });
+});
+
+describe('the workflows', () => {
+  it('Fork proof runs main’s code only, with no AWS and no secret', () => {
+    const text = code('fork-proof.yml');
+    expect(text).toMatch(/^on:\n {2}workflow_run:\n/m);
+    expect(text.match(/actions\/checkout@/g)).toHaveLength(1);
+    expect(text).toMatch(/with:\n\s+ref: main\n\s+persist-credentials: false\n/);
+    expect(text).toContain('permissions:\n  contents: read\n  statuses: write\n');
+    expect(text).not.toMatch(/secrets\.|id-token|configure-aws/);
+    // An older commit's CI that ends last never cancels the wait for a newer one.
+    expect(text).toContain('group: fork-proof-${' + '{ github.event.workflow_run.head_sha }}');
+    // Values a contributor chooses (the branch's name) reach a shell only as variables.
+    expect(text.slice(text.indexOf('run: '))).not.toContain('${{');
+  });
+
+  it('Fork integration never runs in this repository or on a pull request', () => {
+    const text = code('fork-integration.yml');
+    expect(text).toContain("if: github.repository != 'jobdeputy/jobdeputy'");
+    expect(text).not.toContain('pull_request');
+    expect(text).toContain("JD_FULL: '1'");
+    expect(text).toContain('pnpm test:integration');
+    // The account-deletion test runs for the same files as in this repository's Integration.
+    const deletion = (name: string) => code(name).match(/'\^\(apps\/worker[^']+'/)?.[0];
+    expect(deletion('fork-integration.yml')).toBeTruthy();
+    expect(deletion('fork-integration.yml')).toBe(deletion('integration.yml'));
+    expect(text).toContain("deletion == 'true' && '1'");
+  });
+});
+
+describe('the role in a contributor’s account', () => {
+  const subject = 'repo:someone@12/jobdeputy@34';
+  const template = (existingOidcProvider = false) =>
+    Template.fromStack(
+      new CicdStack(new App(), 'fork', {
+        env: { region: 'us-east-1', account: '111111111111' },
+        ...forkCicdProps(subject),
+        existingOidcProvider,
+      }),
+    );
+
+  it('is the PR role alone, for that fork’s environment alone', () => {
+    const roles = Object.values(template().findResources('AWS::IAM::Role'));
+    expect(roles).toHaveLength(1);
+    expect(roles[0]?.Properties.RoleName).toBe('jobdeputy-github-pr-integration');
+    expect(
+      roles[0]?.Properties.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals[
+        'token.actions.githubusercontent.com:sub'
+      ],
+    ).toBe(`${subject}:environment:fork-integration`);
+  });
+
+  it('uses the account’s GitHub provider when it has one', () => {
+    template().resourceCountIs('AWS::IAM::OIDCProvider', 1);
+    template(true).resourceCountIs('AWS::IAM::OIDCProvider', 0);
+  });
+
+  it('refuses a pattern, and this repository', () => {
+    for (const bad of ['repo:*', 'repo:someone/*', '*', 'repo:someone/jobdeputy:ref:x', '']) {
+      expect(() => forkCicdProps(bad), bad).toThrow(/OIDC subject/);
+    }
+    expect(() => forkCicdProps(GITHUB_OIDC_SUBJECT_PREFIX)).toThrow(/itself/);
+  });
+});
+
+// The status script against a stand-in `gh`: what it posts, in order.
+describe('scripts/fork-proof.mjs, run', () => {
+  const runScript = (gh: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fork-proof-'));
+    try {
+      writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node\n${gh}`, { mode: 0o755 });
+      // The minute between reads, without the wait.
+      writeFileSync(
+        join(dir, 'fast.mjs'),
+        'const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms >= 60000 ? 1 : ms, ...a);',
+      );
+      execFileSync('node', ['--import', join(dir, 'fast.mjs'), 'scripts/fork-proof.mjs'], {
+        cwd: ROOT,
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          DIR: dir,
+          REPO: 'jobdeputy/jobdeputy',
+          FORK: 'someone/jobdeputy',
+          HEAD_SHA: sha,
+        },
+        stdio: 'pipe',
+        timeout: 30_000,
+      });
+      return readFileSync(join(dir, 'posted'), 'utf8').trim().split('\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('outlives a GitHub error and a failed run that is re-run', () => {
+    const posted = runScript(`
+      const fs = require('node:fs');
+      const { DIR } = process.env;
+      const path = process.argv[3];
+      if (path.includes('/statuses/')) {
+        fs.appendFileSync(DIR + '/posted', process.argv.find((a) => a.startsWith('state=')) + '\\n');
+        console.log('{}');
+      } else if (path.includes('/compare/')) {
+        if (!process.argv.includes('--jq')) process.exit(1); // never the patches
+        console.log('[{"filename":"apps/api/src/jobs.ts","previous_filename":null}]');
+      } else {
+        const n = fs.existsSync(DIR + '/n') ? Number(fs.readFileSync(DIR + '/n', 'utf8')) : 0;
+        fs.writeFileSync(DIR + '/n', String(n + 1));
+        if (n === 1) process.exit(1); // a 502
+        const run = ${JSON.stringify(run())};
+        if (n === 0) Object.assign(run, { status: 'in_progress', conclusion: null });
+        if (n === 2) run.conclusion = 'cancelled';
+        console.log(JSON.stringify({ workflow_runs: [run] }));
+      }`);
+    expect(posted).toEqual(['state=pending', 'state=failure', 'state=success']);
+  });
+});

@@ -27,7 +27,7 @@ describe('the workflows', () => {
   it('pin every outside action to a commit, never a tag that can be moved', () => {
     const unpinned = files.flatMap((file) =>
       code(file)
-        .map((line) => line.match(/uses:\s*([^\s#]+)/)?.[1])
+        .map((line) => line.match(/(?:^|[\s-])uses:\s*([^\s#]+)/)?.[1])
         .filter((uses): uses is string => !!uses && !uses.startsWith('./'))
         .filter((uses) => !/@[0-9a-f]{40}$/.test(uses))
         .map((uses) => `${file.slice(github.length + 1)}: ${uses}`),

@@ -2,6 +2,7 @@ import { platformModelArn } from '@jobdeputy/shared';
 import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnOIDCProvider, FederatedPrincipal, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
+import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
 import { monitorParameterPrefix } from './constructs/auth.js';
 
 export interface CicdStackProps extends StackProps {
@@ -36,6 +37,13 @@ export interface CicdStackProps extends StackProps {
    * A prod role that could create, reset or delete users could bypass `DELETE /me`.
    */
   readonly integrationTests?: boolean;
+  /**
+   * #1228 (decision 0037): a contributor's own account. Only the PR integration role, for their
+   * fork: no deploy role. Needs prEnvironment and prStackPrefix.
+   */
+  readonly prRoleOnly?: boolean;
+  /** #1228: the account already has GitHub's OIDC provider (it can have only one): use that. */
+  readonly existingOidcProvider?: boolean;
 }
 
 /** T08b: invoke the pinned platform model (decision 0010), nothing else in Bedrock. */
@@ -56,6 +64,27 @@ function testDataStatement(region: string, account: string, stackPattern: string
   });
 }
 
+/** One repository, by name or by GitHub's immutable IDs; never a pattern. */
+const FORK_SUBJECT = /^repo:[\w.-]+(@\d+)?\/[\w.-]+(@\d+)?$/;
+
+/** #1228: the CI stack of a contributor's own account, for the fork with this OIDC subject. */
+export function forkCicdProps(subject: string) {
+  if (!FORK_SUBJECT.test(subject)) throw new Error(`Not a repository's OIDC subject: "${subject}"`);
+  if (subject === GITHUB_OIDC_SUBJECT_PREFIX) {
+    throw new Error('That is jobdeputy/jobdeputy itself, not a fork.');
+  }
+  return {
+    subjectPrefix: subject,
+    githubEnvironment: 'fork-integration',
+    testedStackName: 'jobdeputy-dev-iad',
+    prEnvironment: 'fork-integration',
+    prStackPrefix: 'jobdeputy-dev-pr',
+    testDataWrites: true,
+    integrationTests: true,
+    prRoleOnly: true,
+  } as const;
+}
+
 const GITHUB_OIDC = 'token.actions.githubusercontent.com';
 
 /**
@@ -67,16 +96,27 @@ export class CicdStack extends Stack {
   constructor(scope: Construct, id: string, props: CicdStackProps) {
     super(scope, id, props);
 
-    const provider = new CfnOIDCProvider(this, 'GitHubOidc', {
-      url: `https://${GITHUB_OIDC}`,
-      clientIdList: ['sts.amazonaws.com'],
-    });
+    const providerArn = props.existingOidcProvider
+      ? `arn:aws:iam::${this.account}:oidc-provider/${GITHUB_OIDC}`
+      : new CfnOIDCProvider(this, 'GitHubOidc', {
+          url: `https://${GITHUB_OIDC}`,
+          clientIdList: ['sts.amazonaws.com'],
+        }).attrArn;
+
+    if (props.prRoleOnly) {
+      if (!props.prEnvironment || !props.prStackPrefix) {
+        throw new Error('prRoleOnly needs prEnvironment and prStackPrefix.');
+      }
+      const prRole = this.prIntegrationRole(providerArn, props);
+      new CfnOutput(this, 'PrRoleArn', { value: prRole.roleArn });
+      return;
+    }
 
     const role = new Role(this, 'GitHubDeployRole', {
       roleName: 'jobdeputy-github-deploy',
       description: `GitHub Actions deploys (${props.githubEnvironment})`,
       assumedBy: new FederatedPrincipal(
-        provider.attrArn,
+        providerArn,
         {
           StringEquals: {
             [`${GITHUB_OIDC}:aud`]: 'sts.amazonaws.com',
@@ -173,7 +213,7 @@ export class CicdStack extends Stack {
     new CfnOutput(this, 'DeployRoleArn', { value: role.roleArn });
 
     if (props.prEnvironment && props.prStackPrefix) {
-      const prRole = this.prIntegrationRole(provider.attrArn, props);
+      const prRole = this.prIntegrationRole(providerArn, props);
       new CfnOutput(this, 'PrRoleArn', { value: prRole.roleArn });
     }
   }

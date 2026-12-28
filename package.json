@@ -14,7 +14,8 @@
     "test": "pnpm -r test",
     "synth": "pnpm --filter @jobdeputy/web build && pnpm --filter @jobdeputy/infra synth",
     "verify": "pnpm check && pnpm typecheck && pnpm test",
-    "test:integration": "pnpm --filter @jobdeputy/integration-tests test:integration"
+    "test:integration": "pnpm --filter @jobdeputy/integration-tests test:integration",
+    "contribute": "bash scripts/contribute.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

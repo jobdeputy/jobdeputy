@@ -1,0 +1,118 @@
+name: Fork integration
+
+# #1228 (decision 0037): the integration tests of a change made in a fork, run in the fork, against
+# the contributor's own AWS account. JobDeputy's accounts are never used. A push deploys a
+# temporary stack there, runs the full suite and deletes the stack; "Fork proof" (fork-proof.yml,
+# in jobdeputy/jobdeputy) reads this run's result for the pull request's newest commit.
+# Set it up once with `pnpm contribute` (docs/runbooks/contribute-from-a-fork.md).
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC -> the contributor's AWS account, no stored keys
+
+# One run at a time: every run uses the same stack and test accounts. Never cancelled part way,
+# which would leave a stack behind; of the pushes waiting, GitHub keeps the newest.
+concurrency:
+  group: fork-integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    name: Integration tests in the fork's AWS account
+    if: github.repository != 'jobdeputy/jobdeputy'
+    runs-on: ubuntu-24.04
+    environment: fork-integration
+    timeout-minutes: 75
+    env:
+      # Named as a PR stack, so the PR role, the shared test pool and the clean-up scripts apply.
+      STACK: jobdeputy-dev-pr1-iad
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The change starts where the branch left JobDeputy's main (the fork's own may be old).
+      - name: Decide whether to deploy
+        id: changes
+        run: |
+          git fetch --quiet https://github.com/jobdeputy/jobdeputy.git main
+          base=$(git merge-base FETCH_HEAD HEAD)
+          files=$(git diff --name-only --no-renames "$base" HEAD)
+          if [ "$(node scripts/ci-plan.mjs deploys-nothing <<< "$files")" = "true" ]; then
+            echo "This change deploys nothing and changes no integration test: no AWS needed."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+          # As integration.yml does: the account-deletion test, when the deletion path changes.
+          if grep -qE '^(apps/worker/src/deletion-worker\.ts|apps/api/src/me\.ts|packages/db/src/(account-repository|user-files)\.ts|tests/integration/src/account-deletion\.test\.ts)$' <<< "$files"; then
+            echo "deletion=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Is the fork connected to an AWS account?
+        if: steps.changes.outputs.code == 'true'
+        env:
+          ROLE: ${{ secrets.JD_FORK_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::This change needs the integration tests, and this fork has no AWS account connected. Run 'pnpm contribute' once: docs/runbooks/contribute-from-a-fork.md"
+            exit 1
+          fi
+          # The account's number stays out of this public log.
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: steps.changes.outputs.code == 'true'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.changes.outputs.code == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          role-to-assume: ${{ secrets.JD_FORK_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Deploy the temporary stack
+        id: deploy
+        if: steps.changes.outputs.code == 'true'
+        working-directory: infra
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          export JD_ACCOUNT_DEV_IAD="$account"
+          pnpm cdk deploy "$STACK" -c stage=dev -c owner=pr1 -c cliCredentials=true \
+            --role-arn "arn:aws:iam::$account:role/cdk-hnb659fds-cfn-exec-role-$account-us-east-1" \
+            --require-approval never
+
+      - name: Integration tests (full suite)
+        if: steps.changes.outputs.code == 'true'
+        env:
+          JD_STACK: ${{ env.STACK }}
+          JD_FULL: '1'
+          JD_NIGHTLY: ${{ steps.changes.outputs.deletion == 'true' && '1' || '' }}
+        run: pnpm test:integration
+
+      # The role's session lasts an hour: a new one, so a long run can still delete its stack.
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
+        with:
+          role-to-assume: ${{ secrets.JD_FORK_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - name: Delete the temporary stack
+        if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
+        run: |
+          scripts/delete-pr-stack.sh "$STACK"
+          scripts/cleanup-log-groups.sh stack "$STACK"

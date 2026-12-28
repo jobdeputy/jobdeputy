@@ -1,0 +1,42 @@
+name: Fork proof
+
+# #1228 (decision 0037): for a pull request from a fork, sets the commit status "Fork proof" from
+# the fork's own Fork integration run on the pull request's newest commit. No AWS.
+# On workflow_run, so it is main's copy that runs, never the pull request's: this token can write
+# a status. It checks out main only and reads the pull request as data, through GitHub's API.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  # Per commit: an older commit's CI may finish last, and must not end the wait for a newer one.
+  group: fork-proof-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Read the fork's integration run
+    if: >-
+      github.repository == 'jobdeputy/jobdeputy' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set the Fork proof status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FORK: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/fork-proof.mjs

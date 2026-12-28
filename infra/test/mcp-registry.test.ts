@@ -95,7 +95,7 @@ describe('the workflow that publishes it (mcp-registry.yml)', () => {
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(workflow.indexOf('tar xzf "$archive"'));
     // Every action is pinned to a commit.
-    for (const use of workflow.match(/uses: [^\n]+/g) ?? []) {
+    for (const use of workflow.match(/(?<![a-z])uses: [^\n]+/g) ?? []) {
       expect(use, use).toMatch(/@[0-9a-f]{40} # v\d/);
     }
   });
@@ -128,7 +128,7 @@ it('every workflow and local action uses only actions the repository allows', ()
     ),
   ];
   for (const file of files) {
-    for (const use of readFileSync(file, 'utf8').match(/uses: [^\s#]+/g) ?? []) {
+    for (const use of readFileSync(file, 'utf8').match(/(?<![a-z])uses: [^\s#]+/g) ?? []) {
       const action = use.slice('uses: '.length).split('@')[0] ?? '';
       expect(
         ALLOWED_ACTIONS.some((allowed) => allowed.test(action)),
