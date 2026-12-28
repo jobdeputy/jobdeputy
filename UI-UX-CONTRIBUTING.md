@@ -1,14 +1,21 @@
 # UI and UX: rules for contributors
 
+> **Critical: read this file again at the start of every new piece of UI work.** These rules change often. Don't rely on what you remember from an earlier task, an old branch or a summary: pull the latest `main` and read this file from the top before the first change. Agents too: every new task, every time.
+
 Read this before any work labelled `ui/ux`: a new screen, a change to one, or a feature that comes with new screens. It gathers the rules from [CLAUDE.md](CLAUDE.md), [CONTRIBUTING.md](CONTRIBUTING.md), [0012](docs/decisions/0012-web-ui-styling-and-testing.md) and [testing.md](docs/testing.md) in one place. If two disagree, the decision record wins.
 
 ## 1. The brand is fixed: use only what is already in the repo
 
 - **Colours, fonts and motion:** only the tokens in `apps/web/src/styles/tokens.css`. No new colours, no page-specific colours, no new fonts, no new easing or timing values.
 - **Logo:** only the existing files (`apps/web/public/jobdeputy-mark*.svg`, `jobdeputy-animated.svg`) through the existing `BrandMark` component. Don't redraw, recolour, stretch or replace it.
-- **The panda and its animations:** only the existing `Panda` component, its poses and the existing keyframes in `apps/web/src/styles/`. Don't add new panda art or new animations, and don't change the existing ones.
+- **The panda: what is fixed.** Its face, head, body, proportions and line style; its colours (tokens only); and the existing animations, which stay as they are.
+- **The panda: what may be added**, with a mock-up agreed on the `ui/ux` issue like any other design: new poses and props for the same panda (a wand, a dashboard or phone in its hand, a mug), and new scenes or animations that use it. Each one:
+  - is built into the existing `Panda` component (`components/deputy/panda.tsx`), so the panda is never redrawn anywhere else;
+  - uses only the token colours and the existing motion timings;
+  - has a calm version for reduced motion;
+  - stays light enough for iPhones (see section 4).
 - **The approved look** is the round 7 prototype (the archive repository's `brand/`). Match it.
-- Changing any of these needs the maintainer's explicit approval in the task's issue first. Without it, the answer is no.
+- Changing anything that is fixed needs the maintainer's explicit approval in the task's issue first. Without it, the answer is no.
 
 ## 2. Before building
 
@@ -51,6 +58,7 @@ Read this before any work labelled `ui/ux`: a new screen, a change to one, or a 
 
 ## 7. Review and hand-over
 
+- **Automatic review (required):** before asking for review, run an automatic review of the PR's changes against this file (an agent runs `/code-review` on the branch and checks every section here; a person asks an agent to). Fix everything it finds, or say in the PR why a finding doesn't apply. Run it again after big changes.
 - A senior UI review against the prototype: spacing, type sizes, alignment, colours and wording consistent with the rest of the app. Fix what it finds before hand-over.
 - The PR shows the screens on phone, tablet and desktop, by day and night (the CI comment), and names the tests in *How it was tested*.
 - A PR is ready only when every check is green.
