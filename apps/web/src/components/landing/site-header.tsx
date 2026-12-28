@@ -292,7 +292,7 @@ function useHeroNight(): boolean {
 }
 
 /** Whether the page has scrolled away from the top. */
-function useScrolled(): boolean {
+export function useScrolled(): boolean {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const update = () => setScrolled(scrollY > 8);

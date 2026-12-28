@@ -6,6 +6,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ChatContext } from '../src/lib/chat/service.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -177,14 +178,15 @@ describe('Your own AI key (#197, #848)', () => {
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
+    await chooseFromAccountMenu('Settings');
     fireEvent.click(await screen.findByRole('link', { name: /^Your own AI key/ }));
     const title = await screen.findByRole('heading', { level: 1, name: 'Your own AI key' });
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/settings/ai');
     expect(document.title).toBe('Your own AI key · JobDeputy');
-    expect(nav.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    // Its place in the menu is Settings.
+    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
+    expect(nav.getByRole('link', { current: 'page' }).textContent).toBe('Settings');
   });
 
   it('says, in its own words, a key that won’t be taken, before sending it', async () => {

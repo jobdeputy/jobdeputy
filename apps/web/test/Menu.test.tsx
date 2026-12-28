@@ -5,6 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import { navigate } from '../src/lib/router.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 beforeEach(() => {
@@ -56,9 +57,10 @@ const ADDRESSES: [
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
   ['/applications', APPLICATIONS, 'Applications', null, 'Applications'],
   ['/applications/some-job', APPLICATIONS, 'Applications', null, 'Applications'],
-  ['/profile', PROFILE, 'You', 'Profile', 'Profile'],
-  ['/profile#search', PROFILE, 'You', 'Profile', 'Profile'],
-  ['/resumes', 'The résumés your deputy tailors from.', 'You', 'Résumés', 'Résumés'],
+  ['/profile', PROFILE, null, null, 'Profile'],
+  ['/profile#search', PROFILE, null, null, 'Profile'],
+  ['/resumes', 'The résumés your deputy tailors from.', 'Résumés', null, 'Résumés'],
+  // #1204: Settings, at the side menu's foot; Profile is in the account menu only.
   ['/settings', 'Settings', 'Settings', null, 'Settings'],
   ['/settings/connect', 'Your AI assistants.', 'Settings', null, 'AI assistants'],
   ['/settings/ai', 'Your own AI key', 'Settings', null, 'Your own AI key'],
@@ -72,6 +74,12 @@ const ADDRESSES: [
 ];
 
 describe('every signed-in address (#853)', () => {
+  it('Report a problem is in the side menu, and opens its form (#1204)', async () => {
+    const { nav } = await openAt('/today');
+    fireEvent.click(await nav.findByRole('button', { name: 'Report a problem' }));
+    expect(await screen.findByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
+  });
+
   it.each(ADDRESSES)(
     '%s opens its page, in its place',
     async (address, heading, place, tab, title) => {
@@ -110,28 +118,29 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is four places, Today first, then Settings, the same for everyone', async () => {
+  it('is four places, Today first, then Settings and Help at its foot, the same for everyone (#1204)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Today', '/today'],
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
-      ['You', '/profile'],
+      ['Résumés', '/resumes'],
+      ['Ready when you are.Ready', '/search'],
       ['Settings', '/settings'],
+      ['Help (opens in a new tab)', '/help'],
     ]);
     // Each place opens on its first page.
     for (const place of PLACES) expect(place.pages[0]?.path).toBe(place.path);
   });
 
-  it('has Settings in the header too, for a phone, and no Sign out', async () => {
+  it('has Settings in the header’s account menu, and no Sign out beside it (#1204)', async () => {
     await openAt('/settings/ai');
     const header = within(screen.getByRole('banner'));
-    const settings = header.getByRole('link', { name: 'Settings' });
-    expect(settings.getAttribute('aria-current')).toBe('page');
+    expect(header.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(header.queryByRole('button', { name: 'Sign out' })).toBeNull();
-    expect(header.getByRole('button', { name: 'Report a problem' })).toBeTruthy();
-    fireEvent.click(settings);
+    expect(header.queryByRole('button', { name: 'Report a problem' })).toBeNull();
+    await chooseFromAccountMenu('Settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(window.location.pathname).toBe('/settings');
   });
@@ -140,29 +149,29 @@ describe('the menu (#853)', () => {
     const { nav } = await openAt('/matches');
     const page = document.documentElement;
     page.scrollTop = 900;
-    fireEvent.click(nav.getByRole('link', { name: 'You' }));
+    fireEvent.click(nav.getByRole('link', { name: 'Résumés' }));
     expect(page.scrollTop).toBe(0);
-    await screen.findByRole('heading', { level: 1, name: PROFILE });
+    await screen.findByRole('heading', { level: 1, name: /résumés your deputy/ });
     // Not handled here (its default is not prevented): the browser opens it.
     page.scrollTop = 900;
     expect(fireEvent.click(nav.getByRole('link', { name: 'Jobs' }), { metaKey: true })).toBe(true);
     expect(page.scrollTop).toBe(900);
   });
 
-  it('moves between You’s tabs, and back', async () => {
-    const { nav } = await openAt('/profile');
-    const tabs = within(screen.getByRole('navigation', { name: 'You' }));
-    expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Profile',
-      'Résumés',
-    ]);
-    fireEvent.click(tabs.getByRole('link', { name: 'Résumés' }));
-    const title = await screen.findByRole('heading', { level: 1, name: /résumés your deputy/ });
-    await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(marked(nav)).toEqual(['You']);
-    act(() => window.history.back());
-    expect(await screen.findByRole('heading', { level: 1, name: PROFILE })).toBeTruthy();
-  });
+  it('says how many jobs came today, and opens them', async () => {
+    const { api, nav } = await openAt('/settings');
+    expect(nav.queryByText(/new today/)).toBeNull();
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    cleanup();
+    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' }), {}, api);
+    expect(await screen.findByText(/^Finding jobs…/)).toBeTruthy();
+    const card = await screen.findByRole(
+      'link',
+      { name: /what I found.*\d+ new today$/ },
+      { timeout: 12_000 },
+    );
+    expect(card.getAttribute('href')).toBe('/matches');
+  }, 20_000);
 });
 
 describe('Settings (#853)', () => {

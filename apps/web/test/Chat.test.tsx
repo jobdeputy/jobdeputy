@@ -6,6 +6,7 @@ import { setChatConsent } from '../src/lib/api/ai.ts';
 import type { ApiClient } from '../src/lib/api/client.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ANSWER_LIMIT_MS } from '../src/lib/chat/use-chat.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { ask, box, KEPT, KEY, openChat, panel, wide, withKey } from './open-chat.tsx';
 import { renderApp } from './render-app.tsx';
 
@@ -38,8 +39,11 @@ describe('where the chat is', () => {
 
   it('opens from the menu over the page, and gives the focus back', async () => {
     await openChat();
-    const button = document.querySelector('[data-chat-entry]') as HTMLElement;
-    expect(button.closest('nav')?.getAttribute('aria-label')).toBe('Primary');
+    // #1204: on a phone, Chat in the menu's bar (from 768px, Ask your deputy in the header).
+    // The chat over the page hides the page from the accessibility tree, the menu too.
+    const button = within(
+      screen.getByRole('navigation', { name: 'Primary', hidden: true }),
+    ).getByRole('button', { name: 'Chat', hidden: true });
     expect(button.getAttribute('aria-expanded')).toBe('true');
     // Straight to the box, once the key is known to work.
     const field = await box();
@@ -311,8 +315,7 @@ describe('where the conversation lives', () => {
     expect(sessionStorage.getItem(KEPT)).toContain('Remember me');
     fireEvent.click(within(panel()).getByRole('button', { name: 'Close chat' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getAllByRole('link', { name: 'Settings' })[0] as HTMLElement);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await chooseFromAccountMenu('Sign out');
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull());
     expect(sessionStorage.getItem(KEPT)).toBeNull();
     await act(() => new Promise((done) => setTimeout(done, 20)));

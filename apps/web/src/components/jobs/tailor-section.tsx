@@ -519,6 +519,8 @@ function Approval({ version }: { version: Tailoring }) {
     try {
       await approveTailoring(api, version.documentId, !approved);
       setDone(approved ? text.unapprovedSaid : text.approvedSaid);
+      // #1204: one fewer to review, on the header's bell.
+      void queryClient.invalidateQueries({ queryKey: waitingTailoringsKey });
       await queryClient.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
     } catch {
       setDone(null);

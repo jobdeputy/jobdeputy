@@ -17,6 +17,7 @@ import {
   tailoringsKey,
   useTailoringDrafts,
   useTailorings,
+  waitingTailoringsKey,
 } from '@/lib/api/tailorings.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 
@@ -144,6 +145,8 @@ export function useTailorRun(job: JobSummary, onWorking?: (companyKey: string) =
     void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
     // Matches' Résumé covers column: the jobs' match is the draft's now.
     void queries.invalidateQueries({ queryKey: matchesKey });
+    // #1204: and how many wait, on the header's bell.
+    void queries.invalidateQueries({ queryKey: waitingTailoringsKey });
   }
 
   useEffect(() => {

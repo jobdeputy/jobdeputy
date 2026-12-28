@@ -45,7 +45,7 @@ import {
   useMatches,
 } from '@/lib/api/jobs.ts';
 import type { LeftOut } from '@/lib/api/open-jobs.ts';
-import { companiesTailoring } from '@/lib/api/tailorings.ts';
+import { companiesTailoring, waitingTailoringsKey } from '@/lib/api/tailorings.ts';
 import { usePutAside } from '@/lib/put-aside.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -538,9 +538,11 @@ export function MatchesList({
               job={shown}
               onClose={close}
               {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
-              onApplied={() =>
-                leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
-              }
+              onApplied={() => {
+                leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 });
+                // #1204: its résumé no longer waits, on the header's bell.
+                void queries.invalidateQueries({ queryKey: waitingTailoringsKey });
+              }}
               onGone={() => leave(shown, { kind: 'left', job: shown })}
               onFailed={() => void refetch()}
               onReturn={() => void refetch()}

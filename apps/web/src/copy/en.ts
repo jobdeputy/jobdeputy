@@ -7217,21 +7217,86 @@ export const en = {
       },
     ],
   },
+  /** #1204: the side menu, beside its places. */
+  sideMenu: {
+    deputy: 'Ask deputy',
+    help: 'Help',
+    finding: 'Finding jobs…',
+    /** With how many jobs came today. */
+    findingFresh: 'Finding jobs… · {count} new',
+    fresh: { one: '1 new today', other: '{count} new today' },
+    ready: 'Ready',
+    /** What the deputy says on his card, by what he is doing. */
+    says: {
+      finding: 'Checking for jobs now.',
+      found: 'Here’s what I found.',
+      ready: 'Ready when you are.',
+    },
+    /** Read after "Applications" and its number. */
+    due: 'to follow up on',
+  },
   /** Signing out (in Settings; in the header where there is no menu). */
   /** #1204: the signed-in app's header (app-header.tsx): search, the chat, the account menu. */
   appHeader: {
+    /** The search of the app itself; new jobs are searched for in Find jobs. */
     search: {
       label: 'Search jobs',
       placeholder: 'Search jobs, a company or a link',
-      hint: 'Press / to search',
       open: 'Search jobs',
       close: 'Close search',
-      go: 'Search',
+      results: 'Search results',
+      groups: {
+        pages: 'Pages and settings',
+        jobs: 'Your jobs',
+        applications: 'Your applications',
+        find: 'New jobs',
+      },
+      /** The last result, always there: Find jobs, with the words typed. */
+      find: 'Find new jobs for “{words}”',
+      findLink: 'Look for jobs at this link',
+      loading: 'Looking in your jobs and applications…',
+      failed: 'Your jobs and applications didn’t load, so they aren’t in these results.',
+      /** Read out as the results change. */
+      count: { one: '{count} result', other: '{count} results' },
+      /** Other words people type for each page, beside its name. Never shown. */
+      also: {
+        today: 'home start briefing follow up',
+        matches: 'matches saved jobs list',
+        search: 'search new link company crawl',
+        applications: 'applied status interview offer history tracker',
+        profile: 'you name contact skills about',
+        roles: 'job titles preferences pay salary location remote sponsorship visa',
+        resumes: 'cv upload tailored documents',
+        settings: 'account sign out log out',
+        assistants: 'claude chatgpt connect mcp auto apply',
+        aiKey: 'api key openai anthropic gemini model credits',
+        help: 'support contact questions privacy',
+        deleteAccount: 'remove close account data',
+      },
+      preferences: 'Target roles and preferences',
+      deleteAccount: 'Delete account',
+      feedback: 'report a problem bug contact',
     },
-    chat: 'Ask your deputy',
+    /** The bell: what needs the person now, each row opening the place to do it. */
+    notifications: {
+      label: 'Notifications',
+      waiting: '{count} new',
+      review: {
+        one: '1 résumé is ready for you to review',
+        other: '{count} résumés are ready for you to review',
+      },
+      due: {
+        one: '1 application to follow up on today',
+        other: '{count} applications to follow up on today',
+      },
+      finding: 'Finding jobs for you now…',
+      none: 'You’re all caught up.',
+      loading: 'Checking what needs you…',
+      failed: 'Some notifications didn’t load.',
+    },
     account: {
-      /** The button's name: `{name}`, `{plan}`. */
-      label: '{name}, {plan}, account menu',
+      /** Read after the person's name, which with it names the button. */
+      menu: 'account menu',
       free: 'Free access',
       premium: 'Premium',
       ai: {

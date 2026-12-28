@@ -1098,7 +1098,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toJobs(page);
-      await page.getByRole('button', { name: 'Report a problem' }).click();
+      await openReportProblem(page);
       await page
         .getByRole('dialog', { name: 'Report a problem' })
         .getByLabel('What happened?')
@@ -1794,10 +1794,12 @@ export function chatPanel(page: Page): Locator {
     .or(page.getByRole('complementary', { name, exact: true }));
 }
 
+/** #1204: Ask deputy in the side menu from 768px; on a phone, Chat in the bar at the foot. */
 export const chatButton = (page: Page) =>
   page
     .getByRole('navigation', { name: 'Primary' })
-    .getByRole('button', { name: 'Chat', exact: true });
+    .getByRole('button', { name: /^(Ask deputy|Chat)$/ })
+    .filter({ visible: true });
 
 export async function openChat(page: Page) {
   await press(chatButton(page));
@@ -2264,17 +2266,43 @@ async function toFirstJobs(page: Page) {
 }
 
 /** A place in the menu (#853): beside the page, or on a phone the bar at the bottom. */
-export async function openPlace(page: Page, name: 'Today' | 'Jobs' | 'Applications' | 'You') {
+export async function openPlace(
+  page: Page,
+  name: 'Today' | 'Jobs' | 'Applications' | 'Résumés' | 'You',
+) {
+  // #1204: the profile is in the account menu.
+  if (name === 'You') {
+    await openAccountMenu(page);
+    await page.getByRole('menuitem', { name: 'Profile', exact: true }).click();
+    return;
+  }
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name, exact: true })
     .click();
 }
 
-/** Settings (#853): the side menu's last link, or on a phone the header's. */
+/** #1204: the header's account menu (initials, name and plan), opened. */
+export async function openAccountMenu(page: Page) {
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /account menu$/ })
+    .click();
+  await page.getByRole('menu').waitFor();
+}
+
+/** Settings (#853), from the header's account menu (#1204). */
 export async function openSettings(page: Page) {
-  await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click();
+  await openAccountMenu(page);
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
+}
+
+/** #164: Report a problem's sheet, from the account menu's Send feedback (#1204). */
+export async function openReportProblem(page: Page) {
+  await openAccountMenu(page);
+  await page.getByRole('menuitem', { name: 'Send feedback', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Report a problem' }).waitFor();
 }
 
 /** A page opened from its row in Settings. */
@@ -2286,13 +2314,9 @@ async function openSetting(page: Page, name: 'AI assistants' | 'Your own AI key'
     .click();
 }
 
-/** You's Résumés tab (#853). */
+/** Résumés, a place in the menu (#1204). */
 export async function openResumes(page: Page) {
-  await openPlace(page, 'You');
-  await page
-    .getByRole('navigation', { name: 'You', exact: true })
-    .getByRole('link', { name: 'Résumés' })
-    .click();
+  await openPlace(page, 'Résumés');
 }
 
 /** A tab of Jobs (#52), from the tab row; Applications, a place of its own, from the menu (#853). */

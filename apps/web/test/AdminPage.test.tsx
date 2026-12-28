@@ -4,6 +4,7 @@ import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { ApiClient } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -18,8 +19,7 @@ async function open(admin: boolean, api: ApiClient = createFakeApi({ delay: 0, c
   await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
   await renderApp(auth, {}, api);
   await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-  const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
-  fireEvent.click(menu.getByRole('link', { name: 'Settings' }));
+  await chooseFromAccountMenu('Settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   return within(screen.getByRole('main'));
 }

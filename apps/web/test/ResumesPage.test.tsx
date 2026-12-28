@@ -687,18 +687,13 @@ describe('adding résumés on the Résumés page', { timeout: 30_000 }, () => {
 });
 
 describe('the Résumés page in the app', () => {
-  it('is a tab of You, at its own address, named in the tab', async () => {
+  it('is a place in the menu, at its own address, named in the tab', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
     await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
-        name: 'You',
-      }),
-    );
-    const nav = within(await screen.findByRole('navigation', { name: 'You' }));
+    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
     fireEvent.click(nav.getByRole('link', { name: 'Résumés' }));
     const title = await screen.findByRole('heading', {
       level: 1,

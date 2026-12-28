@@ -285,3 +285,31 @@ function LineIcon({ className, children }: { className: string; children: ReactN
     </svg>
   );
 }
+
+export function BellIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 4.5 2 6 2 6h-15s2-1.5 2-6Z" />
+      <path d="M10 19a2.2 2.2 0 0 0 4 0" />
+    </LineIcon>
+  );
+}
+
+export function FlagIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M6 21V4" />
+      <path d="M6 4.5c4-2 7 2 12 0v9c-5 2-8-2-12 0" />
+    </LineIcon>
+  );
+}
+
+export function HelpIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.6" />
+      <path d="M12 16.4v.1" />
+    </LineIcon>
+  );
+}

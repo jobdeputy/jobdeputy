@@ -9,6 +9,7 @@ import {
   reportContext,
 } from '../src/lib/report-context.ts';
 import { navigate } from '../src/lib/router.ts';
+import { chooseFromAccountMenu } from './account-menu.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
 afterEach(() => {
@@ -27,7 +28,7 @@ async function signedIn() {
 }
 
 const open = async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  await chooseFromAccountMenu('Send feedback');
   return within(await screen.findByRole('dialog', { name: 'Report a problem' }));
 };
 

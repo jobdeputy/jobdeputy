@@ -72,22 +72,24 @@ for (const premium of [false, true]) {
     });
     const header = page.getByRole('banner');
     const width = page.viewportSize()?.width ?? 0;
-    const report = header.getByRole('button', { name: 'Report a problem' });
-    // #853: Settings is beside the page from 768px; Sign out is in it, not here.
-    const settings = header.getByRole('link', { name: 'Settings' });
+    // #1204: the prototype's header: the brand, search (a box from 768px, else its button), the
+    // account menu, and from 768px Ask your deputy at its end. Settings, Report a problem and Sign
+    // out are in the account menu, not beside it.
     const narrow = width < 768;
-    await expect(settings).toBeVisible({ visible: narrow });
-    await expect(header.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
-    const parts = [
-      header.getByText('Your job search partner'),
-      report,
-      ...(narrow ? [settings] : []),
-    ];
+    const search = narrow
+      ? header.getByRole('button', { name: 'Search jobs' })
+      : header.getByRole('combobox', { name: 'Search jobs' });
+    const account = header.getByRole('button', { name: /account menu$/ });
+    for (const gone of ['Sign out', 'Report a problem', 'Ask deputy']) {
+      await expect(header.getByRole('button', { name: gone })).toHaveCount(0);
+    }
+    await expect(header.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+    const parts = [header.getByText('Deputy', { exact: true }), search, account];
     if (premium) await header.getByText('Premium').waitFor();
     const brand = await header.locator('img').boundingBox();
     if (!brand) throw new Error('The header has no logo.');
-    // The lock-up is whole: the logo at its full size (Firefox says 61.999996).
-    expect(brand.width).toBeCloseTo(62, 2);
+    // The lock-up is whole: the logo at its full size (Firefox says a hair less).
+    expect(brand.width).toBeCloseTo(56, 2);
     const middle = brand.y + brand.height / 2;
     let end = brand.x + brand.width;
     for (const part of parts) {
@@ -251,7 +253,9 @@ for (const { place, steps } of [
   });
 }
 
-test('the menu is beside the page from 768px, Settings at its foot (#853)', async ({ page }) => {
+test('the menu is beside the page from 768px, and Settings opens from the account menu (#853, #1204)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await showScreen(page, {
     name: 'side-menu',
@@ -262,18 +266,14 @@ test('the menu is beside the page from 768px, Settings at its foot (#853)', asyn
   });
   await page.setViewportSize({ width: 1280, height: 720 });
   await openSettings(page);
-  const settings = menu(page).getByRole('link', { name: 'Settings' });
-  await expect(settings).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Settings' })).toBeHidden();
-  const [places, foot, main] = await Promise.all([
+  // #1204: Settings is no longer at the menu's foot, nor the chat among its places.
+  await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);
+  await expect(menu(page).getByRole('button', { name: 'Chat' })).toBeHidden();
+  const [places, main] = await Promise.all([
     boxOf(menu(page).getByRole('link', { name: 'You' })),
-    boxOf(settings),
     boxOf(page.getByRole('main')),
   ]);
-  expect(foot.y).toBeGreaterThan(places.bottom + 100);
-  // On the screen without scrolling.
-  await expect(settings).toBeInViewport({ ratio: 1 });
-  expect(foot.right).toBeLessThanOrEqual(main.x + PIXEL);
+  expect(places.right).toBeLessThanOrEqual(main.x + PIXEL);
   await expect(menu(page)).toHaveCSS('position', 'sticky');
   // No room kept for a bar that isn't there.
   expect(

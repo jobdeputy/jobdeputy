@@ -253,6 +253,8 @@ test('a very long word stays inside the panel', async ({ page }) => {
 test('on a wide screen it stands beside the page, which stays in use', async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) < 1280, 'over the page there');
   await start(page, toChatKey);
+  // #1204: from 768px its button is Ask deputy, in the side menu; the bar's Chat is a phone's.
+  await expect(chatButton(page)).toHaveText('Ask deputy');
   await openChat(page);
   const beside = await chatPanel(page).boundingBox();
   const main = await page.getByRole('main').boundingBox();
