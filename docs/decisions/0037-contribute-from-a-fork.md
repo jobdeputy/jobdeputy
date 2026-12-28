@@ -30,5 +30,6 @@ The result can't be typed in, our accounts never run unreviewed code, and the co
 ## Consequences
 
 - **The proof shows that the suite passed for that commit, not that the commit is honest.** Its author controls the code that ran. When a pull request changes the tests or code that runs beside them, the status says REVIEW. It says so too for AI model code: the model eval needs our model access, so no fork runs it. A maintainer still reads every outside change, and agents never approve one.
-- A contributor whose change deploys something needs an AWS account on the paid plan (GuardDuty), at about $1 a month for the encryption key.
+- **Contributing must cost nothing** (many contributors are students), so AWS's free plan has to be enough. It has no GuardDuty, so a contributor's stack uses a stand-in for the malware scan (`apps/worker/src/scan-stand-in.ts`), refused in every other stack. GuardDuty itself is tested on this repository's pull request stacks and on dev after each merge.
+- On the paid plan a contributor pays about $1 a month for the encryption key, and a little for each run.
 - **Not switched yet:** Integration and Team author still refuse forks. Fork proof becomes required, with a maintainer's approval for outside pull requests, before Integration changes; then the pull request stacks in the dev account go (#1228).

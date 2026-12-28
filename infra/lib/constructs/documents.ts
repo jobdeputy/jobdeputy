@@ -8,7 +8,7 @@ import {
 import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule } from 'aws-cdk-lib/aws-events';
-import { SqsQueue } from 'aws-cdk-lib/aws-events-targets';
+import { LambdaFunction, SqsQueue } from 'aws-cdk-lib/aws-events-targets';
 import { CfnMalwareProtectionPlan } from 'aws-cdk-lib/aws-guardduty';
 import { Effect, type IRole, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import {
@@ -18,6 +18,7 @@ import {
   HttpMethods,
   ObjectOwnership,
 } from 'aws-cdk-lib/aws-s3';
+import type { Queue } from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
@@ -33,6 +34,11 @@ export interface DocumentsProps {
   readonly health?: QueueHealth | undefined;
   /** The site's origin: the only one whose browsers may post uploads here (#33). */
   readonly siteOrigin?: string;
+  /**
+   * #1228 (decision 0037): a small function in GuardDuty's place, for a contributor's test stack
+   * (AWS's free plan has no GuardDuty). It protects no one: never in a shared stack.
+   */
+  readonly scanStandIn?: boolean;
 }
 
 const WORKER_TIMEOUT = Duration.seconds(60);
@@ -48,11 +54,11 @@ export const DOCUMENT_MAX_RECEIVES = 3;
 export class Documents extends Construct {
   readonly bucket: Bucket;
   readonly worker: AppFunction;
-  readonly malwarePlan: CfnMalwareProtectionPlan;
+  /** Absent with the scan stand-in. */
+  readonly malwarePlan?: CfnMalwareProtectionPlan;
 
   constructor(scope: Construct, id: string, props: DocumentsProps) {
     super(scope, id);
-    const { account, region } = Stack.of(this);
     const isProd = props.removalPolicy === RemovalPolicy.RETAIN;
 
     this.bucket = new Bucket(this, 'Bucket', {
@@ -60,7 +66,8 @@ export class Documents extends Construct {
       objectOwnership: ObjectOwnership.BUCKET_OWNER_ENFORCED,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      // No notifications configured here: the GuardDuty plan turns on the bucket's
+      ...(props.scanStandIn ? { eventBridgeEnabled: true } : {}),
+      // No notifications configured here otherwise: the GuardDuty plan turns on the bucket's
       // EventBridge notifications itself (s3:PutBucketNotification in its role).
       lifecycleRules: [
         { abortIncompleteMultipartUploadAfter: Duration.days(1) },
@@ -122,6 +129,63 @@ export class Documents extends Construct {
       autoDeleteObjects: !isProd,
     });
 
+    if (!props.scanStandIn) this.malwarePlan = this.guardDutyPlan();
+
+    this.worker = new AppFunction(this, 'Worker', {
+      entry: 'apps/worker/src/document-worker.ts',
+      timeout: WORKER_TIMEOUT,
+      memorySize: 1024,
+      removalPolicy: props.removalPolicy,
+      environment: {
+        DOCUMENTS_TABLE_NAME: props.table.tableName,
+        DOCUMENTS_BUCKET_NAME: this.bucket.bucketName,
+        AUDIT_TABLE_NAME: props.auditTable.tableName,
+      },
+    });
+    props.table.grant(this.worker.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+    props.auditTable.grant(this.worker.fn, 'dynamodb:PutItem');
+    // Reads uploads; writes only derived files (outside the scanned prefix); deletes both.
+    // #227: GetObject on uploads only. Not CDK's grantRead, which adds s3:List* on the whole bucket
+    // (every user's file keys); a missing upload then answers AccessDenied, not NoSuchKey.
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [this.bucket.arnForObjects(`${SCANNED_PREFIX}*`)],
+      }),
+    );
+    this.bucket.grantPut(this.worker.fn, `${DERIVED_PREFIX}*`);
+    this.bucket.grantDelete(this.worker.fn, `${SCANNED_PREFIX}*`);
+    this.bucket.grantDelete(this.worker.fn, `${DERIVED_PREFIX}*`);
+
+    const { queue, deadLetterQueue } = addQueueWorker(this, {
+      queueName: `${props.namePrefix}-document-scans`,
+      worker: this.worker.fn,
+      workerTimeout: WORKER_TIMEOUT,
+      maxReceives: DOCUMENT_MAX_RECEIVES,
+      maxConcurrency: 2,
+      health: props.health,
+      // Normal worst case: 3 attempts, each after a 6-minute visibility timeout.
+      backlogAfter: Duration.minutes(30),
+    });
+
+    if (props.scanStandIn) {
+      this.addScanStandIn(queue, props.removalPolicy);
+      return;
+    }
+    // Only scan results for this bucket; the message is GuardDuty's event (bucket, key, ETag, result).
+    new Rule(this, 'ScanResults', {
+      eventPattern: {
+        source: ['aws.guardduty'],
+        detailType: ['GuardDuty Malware Protection Object Scan Result'],
+        detail: { s3ObjectDetails: { bucketName: [this.bucket.bucketName] } },
+      },
+      targets: [new SqsQueue(queue, { deadLetterQueue })],
+    });
+  }
+
+  /** GuardDuty's scan of every upload. */
+  private guardDutyPlan(): CfnMalwareProtectionPlan {
+    const { account, region } = Stack.of(this);
     // The role GuardDuty uses to scan and tag objects (AWS's documented policy).
     const scanRole = new Role(this, 'MalwareScanRole', {
       assumedBy: new ServicePrincipal('malware-protection-plan.guardduty.amazonaws.com'),
@@ -168,7 +232,7 @@ export class Documents extends Construct {
     }
 
     // Pay per use, $0 idle; approved in T05 under decision 0005.
-    this.malwarePlan = new CfnMalwareProtectionPlan(this, 'MalwareScan', {
+    const plan = new CfnMalwareProtectionPlan(this, 'MalwareScan', {
       role: scanRole.roleArn,
       protectedResource: {
         s3Bucket: { bucketName: this.bucket.bucketName, objectPrefixes: [SCANNED_PREFIX] },
@@ -176,53 +240,35 @@ export class Documents extends Construct {
       actions: { tagging: { status: 'ENABLED' } },
     });
     // GuardDuty validates the role's permissions when the plan is created.
-    this.malwarePlan.node.addDependency(scanRole);
+    plan.node.addDependency(scanRole);
+    return plan;
+  }
 
-    this.worker = new AppFunction(this, 'Worker', {
-      entry: 'apps/worker/src/document-worker.ts',
-      timeout: WORKER_TIMEOUT,
-      memorySize: 1024,
-      removalPolicy: props.removalPolicy,
-      environment: {
-        DOCUMENTS_TABLE_NAME: props.table.tableName,
-        DOCUMENTS_BUCKET_NAME: this.bucket.bucketName,
-        AUDIT_TABLE_NAME: props.auditTable.tableName,
-      },
+  /** #1228: upload → EventBridge → the stand-in, which tags the file and reports to the queue. */
+  private addScanStandIn(queue: Queue, removalPolicy: RemovalPolicy): void {
+    const standIn = new AppFunction(this, 'ScanStandIn', {
+      entry: 'apps/worker/src/scan-stand-in.ts',
+      timeout: Duration.seconds(30),
+      removalPolicy,
+      environment: { SCAN_RESULTS_QUEUE_URL: queue.queueUrl },
     });
-    props.table.grant(this.worker.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-    props.auditTable.grant(this.worker.fn, 'dynamodb:PutItem');
-    // Reads uploads; writes only derived files (outside the scanned prefix); deletes both.
-    // #227: GetObject on uploads only. Not CDK's grantRead, which adds s3:List* on the whole bucket
-    // (every user's file keys); a missing upload then answers AccessDenied, not NoSuchKey.
-    this.worker.fn.addToRolePolicy(
+    standIn.fn.addToRolePolicy(
       new PolicyStatement({
-        actions: ['s3:GetObject'],
+        actions: ['s3:GetObject', 's3:PutObjectTagging'],
         resources: [this.bucket.arnForObjects(`${SCANNED_PREFIX}*`)],
       }),
     );
-    this.bucket.grantPut(this.worker.fn, `${DERIVED_PREFIX}*`);
-    this.bucket.grantDelete(this.worker.fn, `${SCANNED_PREFIX}*`);
-    this.bucket.grantDelete(this.worker.fn, `${DERIVED_PREFIX}*`);
-
-    const { queue, deadLetterQueue } = addQueueWorker(this, {
-      queueName: `${props.namePrefix}-document-scans`,
-      worker: this.worker.fn,
-      workerTimeout: WORKER_TIMEOUT,
-      maxReceives: DOCUMENT_MAX_RECEIVES,
-      maxConcurrency: 2,
-      health: props.health,
-      // Normal worst case: 3 attempts, each after a 6-minute visibility timeout.
-      backlogAfter: Duration.minutes(30),
-    });
-
-    // Only scan results for this bucket; the message is GuardDuty's event (bucket, key, ETag, result).
-    new Rule(this, 'ScanResults', {
+    queue.grantSendMessages(standIn.fn);
+    new Rule(this, 'Uploads', {
       eventPattern: {
-        source: ['aws.guardduty'],
-        detailType: ['GuardDuty Malware Protection Object Scan Result'],
-        detail: { s3ObjectDetails: { bucketName: [this.bucket.bucketName] } },
+        source: ['aws.s3'],
+        detailType: ['Object Created'],
+        detail: {
+          bucket: { name: [this.bucket.bucketName] },
+          object: { key: [{ prefix: SCANNED_PREFIX }] },
+        },
       },
-      targets: [new SqsQueue(queue, { deadLetterQueue })],
+      targets: [new LambdaFunction(standIn.fn)],
     });
   }
 

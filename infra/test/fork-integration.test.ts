@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
+import { buildApp } from '../lib/build-app.js';
 import { CicdStack, forkCicdProps } from '../lib/cicd-stack.js';
+import { checkGuards } from '../lib/guards.js';
 
 // #1228 (decision 0037): changes made in a fork, tested in the contributor's own AWS account.
 const ROOT = join(__dirname, '..', '..');
@@ -211,5 +213,42 @@ describe('scripts/fork-proof.mjs, run', () => {
         console.log(JSON.stringify({ workflow_runs: [run] }));
       }`);
     expect(posted).toEqual(['state=pending', 'state=failure', 'state=success']);
+  });
+});
+
+describe('the scan stand-in (AWS’s free plan has no GuardDuty)', () => {
+  it('takes GuardDuty’s place in a contributor’s test stack, and passes every guard', () => {
+    const app = buildApp({ stage: 'dev', owner: 'pr1', scanStandIn: true, env: {} });
+    expect(checkGuards(app)).toEqual([]);
+    const t = Template.fromStack(app.node.findChild('jobdeputy-dev-pr1-iad') as never);
+    t.resourceCountIs('AWS::GuardDuty::MalwareProtectionPlan', 0);
+    t.hasOutput('MalwareScan', { Value: 'stand-in' });
+  });
+
+  it('is refused in every other stack, and used by no other workflow', () => {
+    for (const options of [
+      { stage: 'prod' },
+      { stage: 'dev' },
+      { stage: 'dev', owner: 'nava' },
+    ] as const) {
+      expect(() => buildApp({ ...options, scanStandIn: true, env: {} })).toThrow(/only for a test/);
+    }
+    const users = readdirSync(join(ROOT, '.github', 'workflows')).filter((name) =>
+      code(name).includes('malwareScan'),
+    );
+    expect(users).toEqual(['fork-integration.yml']);
+  });
+
+  it('leaves GuardDuty in dev, prod and this repository’s PR stacks', () => {
+    for (const [stage, owner, name] of [
+      ['dev', undefined, 'jobdeputy-dev-iad'],
+      ['prod', undefined, 'jobdeputy-prod-iad'],
+      ['dev', 'pr12', 'jobdeputy-dev-pr12-iad'],
+    ] as const) {
+      const app = buildApp({ stage, ...(owner ? { owner } : {}), env: {} });
+      const t = Template.fromStack(app.node.findChild(name) as never);
+      t.resourceCountIs('AWS::GuardDuty::MalwareProtectionPlan', 1);
+      expect(Object.keys(t.findOutputs('MalwareScan')), name).toEqual([]);
+    }
   });
 });

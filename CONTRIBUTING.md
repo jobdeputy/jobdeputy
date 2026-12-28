@@ -11,7 +11,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). By contr
 
 **Opening a pull request from a fork?** Two checks, **Integration** and **Team author**, fail for every fork, whatever the change: forks get no AWS access. That is expected. A maintainer reviews your work and opens it again from this repository, with you credited as co-author ([why](#integration-tests-on-prs)).
 
-**Changing the API, a worker or the infrastructure?** Run `pnpm contribute`: one command connects your fork to your own AWS account and runs the integration tests there. The **Fork proof** check then shows the result on your pull request ([guide](docs/runbooks/contribute-from-a-fork.md)). Docs, web app and extension changes don't need it.
+**Changing the API, a worker or the infrastructure?** Run `pnpm contribute`: one command connects your fork to your own AWS account and runs the integration tests there. The **Fork proof** check then shows the result on your pull request ([guide](docs/runbooks/contribute-from-a-fork.md)). It works on AWS's free plan, so it costs you nothing. Docs, web app and extension changes don't need it.
 
 ## Development setup
 

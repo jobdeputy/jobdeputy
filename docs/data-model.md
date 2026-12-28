@@ -562,7 +562,7 @@ catalog/pages/<boardKey>.json                                            #463, a
 test-fixtures/<slug>.json                                                #373, personal and PR stacks only: a test board's fake list (Greenhouse's feed format), written by the dev test route, served by the test site; removed with its board (the jobs its visits wrote stay, on that stack only)
 ```
 
-- **`users/`** holds what users upload. GuardDuty scans every new object there and tags it `GuardDutyMalwareScanStatus`; the API can only read an `original` tagged `NO_THREATS_FOUND` (bucket policy).
+- **`users/`** holds what users upload. GuardDuty (in a contributor's own test stack, a stand-in, #1228) scans every new object there and tags it `GuardDutyMalwareScanStatus`; the API can only read an `original` tagged `NO_THREATS_FOUND` (bucket policy).
 - **`derived/users/`** holds files we produce: text extracted from clean uploads, and pages the crawl worker fetched (T06b). It is not scanned, so each upload is scanned exactly once; fetched pages are never served to a browser. Only workers can write there (the crawl worker only to `…/crawls/*/page`).
 - Fetched pages carry the tag `retention=crawl-page`; a lifecycle rule deletes them after 30 days.
 - The prefixes and key format are defined once, in `packages/shared` (`documentKeys`, `crawlKeys`, `tailoringKeys`, `coverLetterKeys`, `structuredKey`). The bucket is private, S3-encrypted, HTTPS-only, and never replicated.

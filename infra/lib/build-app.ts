@@ -55,6 +55,11 @@ export interface BuildAppOptions {
    * the app rather than dev's 5 requests a second. Personal stacks only; never a PR or shared one.
    */
   readonly prodThrottle?: boolean;
+  /**
+   * #1228: a stand-in for GuardDuty (`-c malwareScan=stand-in`), for a contributor's test stack.
+   * Never a shared or personal one.
+   */
+  readonly scanStandIn?: boolean;
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -79,6 +84,9 @@ export function buildApp(options: BuildAppOptions): App {
   }
   if (options.prodThrottle && (owner === undefined || PR_OWNER.test(owner))) {
     throw new Error('throttle=prod is only for personal stacks (set an owner; not a PR stack).');
+  }
+  if (options.scanStandIn && (owner === undefined || !PR_OWNER.test(owner))) {
+    throw new Error('malwareScan=stand-in is only for a test stack named pr<number>.');
   }
   if (owner !== undefined) {
     if (stage !== 'dev') throw new Error('Personal stacks are only allowed in the dev stage.');
@@ -121,6 +129,7 @@ export function buildApp(options: BuildAppOptions): App {
       // #232 (decision 0026): PR stacks sign their tests in to the shared test pool.
       ...(owner && PR_OWNER.test(owner) ? { sharedTestPool: true } : {}),
       ...(options.prodThrottle ? { prodThrottle: true } : {}),
+      ...(options.scanStandIn ? { scanStandIn: true } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
       ...(cell === SITE_CELL &&
       (owner ? options.googleSignIn === true : site?.googleSignIn === true)
@@ -247,6 +256,13 @@ export function prodThrottleFromContext(value: unknown): boolean {
   if (value === undefined || value === 'stage') return false;
   if (value === 'prod') return true;
   throw new Error(`Unknown throttle "${String(value)}". Use prod or stage.`);
+}
+
+/** #1228: `-c malwareScan=stand-in` (test stacks only); GuardDuty when not given. */
+export function scanStandInFromContext(value: unknown): boolean {
+  if (value === undefined || value === 'guardduty') return false;
+  if (value === 'stand-in') return true;
+  throw new Error(`Unknown malwareScan "${String(value)}". Use guardduty or stand-in.`);
 }
 
 /** #31: `-c googleSignIn=on` (personal stacks only); off when not given. */

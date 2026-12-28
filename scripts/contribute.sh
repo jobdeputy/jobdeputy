@@ -69,8 +69,8 @@ sign_in_to_aws() {
   if ! aws_ sts get-caller-identity >/dev/null 2>&1; then
     aws login help >/dev/null 2>&1 || stop "Update the AWS CLI to 2.32 or newer (https://aws.amazon.com/cli/), then run this again."
     if [ "${1:-}" = new ] && ! ask "Do you have an AWS account of your own that holds nothing else?"; then
-      echo "  Create one (choose the advanced sign-up and the paid plan: the free plan leaves out a"
-      echo "  service the tests use). New accounts get credits that should cover this."
+      echo "  Create one: choose the advanced sign-up, then the FREE plan. On the free plan AWS doesn't"
+      echo "  charge you: test runs use the credits it gives you, and it asks before any upgrade."
       open_page "$SIGN_UP"
       read -r -p "  Press Enter once you can sign in to the AWS console. " _
     fi
@@ -174,15 +174,16 @@ ok "https://github.com/$fork (git remote: $remote)"
 step "2 of 4  Your AWS account"
 sign_in_to_aws new
 plan=$(aws_ freetier get-account-plan-state --query accountPlanType --output text 2>/dev/null || true)
-if [ "$plan" = FREE ]; then
-  echo "  This account is on AWS's free plan, which leaves out GuardDuty; the tests need it to scan"
-  echo "  uploaded files. Move it to the paid plan (your credits stay), then run this again."
-  open_page "https://console.aws.amazon.com/billing/home#/freetier"
-  exit 1
-fi
+case "$plan" in
+  FREE) ok "Free plan: AWS doesn't charge you, it uses your credits" ;;
+  *)
+    echo "  This account is not on AWS's free plan, so AWS can charge it: about \$1 a month for an"
+    echo "  encryption key, plus a little for each test run. Credits you have are used first."
+    ;;
+esac
 if ! stack_exists "$CI_STACK"; then
-  echo "  This adds a role only your fork can use, test users, and one encryption key: about \$1 a"
-  echo "  month until you run 'pnpm contribute --remove'. Each test run makes a stack and deletes it."
+  echo "  This adds a role only your fork can use, test users, and one encryption key. Each test run"
+  echo "  makes a stack and deletes it. 'pnpm contribute --remove' takes everything out again."
   echo "  Code you push to your fork can do anything in this account: use one that holds nothing else."
   ask "Set up account $account?" || exit 1
 fi

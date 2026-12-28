@@ -27,9 +27,27 @@ There is no AWS key to create, copy or paste. If it stops part way, run it again
 
 ### If you have no AWS account
 
-Only you can create it: AWS asks for your details, and may ask for a card. On the [sign-up page](https://aws.amazon.com/resources/create-account/), choose the **advanced** sign-up and the **paid** plan. The free plan leaves out GuardDuty, which the tests use to scan uploaded files. New accounts get credits on either plan.
+Only you can create it. On the [sign-up page](https://aws.amazon.com/resources/create-account/), choose the **advanced** sign-up, then the **free plan**. AWS asks for a card there to check who you are.
 
 Use an account that holds nothing else. Code pushed to your fork can do anything in it.
+
+## What it costs: nothing, on the free plan
+
+You don't need to pay to contribute. AWS says a new account on its [free plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) is not charged:
+
+- You get $100 in credits when you sign up, and can earn up to $100 more. Test runs and the encryption key use the credits.
+- When the credits run out, or after 6 months, AWS closes the account. It does not start charging.
+- You pay only if the account moves to the **paid** plan. Don't upgrade it, and don't join it to an AWS Organization, which upgrades it by itself.
+
+The free plan is for people new to AWS. If you had an account before, AWS may put you on the paid plan. The encryption key is then about $1 a month and each test run costs a little, after any credits. `pnpm contribute` tells you which plan you are on before it sets anything up.
+
+When you are done contributing, on either plan:
+
+```sh
+pnpm contribute --remove
+```
+
+**No account, or no card?** You can still contribute. Docs, web app and extension changes need no AWS account, and for anything else, open the pull request and say so: a maintainer can run the tests.
 
 ## Each change
 
@@ -41,22 +59,11 @@ gh pr create -R jobdeputy/jobdeputy
 
 The push runs **Fork integration** in your fork: it deploys a temporary stack, runs the full suite and deletes the stack. On the pull request, **Fork proof** shows the result for your newest commit.
 
-## What it costs
-
-The encryption key is about $1 a month. Everything else is paid per use, and a test stack exists only while its tests run. To stop paying:
-
-```sh
-pnpm contribute --remove
-```
-
-A [budget alert](https://console.aws.amazon.com/billing/home#/budgets) of a few dollars is worth the minute it takes.
-
 ## If something goes wrong
 
 | You see | Do this |
 |---|---|
 | *This AWS account runs JobDeputy itself* | You signed in to a JobDeputy account. Run `JD_FORK_PROFILE=my-own pnpm contribute` and pick your own |
-| *This account is on AWS's free plan* | Move it to the paid plan on the page that opens, then run the command again |
 | **Fork proof** says there is no run | Open your fork's **Actions** tab and allow workflows, then push again |
 | **Fork integration** failed or was cancelled (GitHub cancels a waiting run when you push another branch) | Re-run it in your fork. **Fork proof** picks up the new result for 90 minutes; after that, close and reopen the pull request |
 | **Fork integration** fails to delete its stack | Re-run it, or run `pnpm contribute --remove` and set up again |

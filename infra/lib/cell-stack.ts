@@ -159,6 +159,8 @@ export interface CellStackProps extends StackProps {
    * SSM at deploy time, and add only their own app clients to it.
    */
   readonly sharedTestPool?: boolean;
+  /** #1228: a stand-in for GuardDuty's scan, in a contributor's test stack only. */
+  readonly scanStandIn?: boolean;
   /**
    * The site's origin (https://<domain>), for the cell the site signs people in to: its API and
    * documents bucket answer CORS for that origin only (#33). Left out, no browser may call them.
@@ -299,6 +301,9 @@ export class CellStack extends Stack {
     const removalPolicy = isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
     if (props.prodThrottle && (isProd || !props.owner || props.sharedTestPool)) {
       throw new Error('prodThrottle is only for personal dev stacks (#168).');
+    }
+    if (props.scanStandIn && (isProd || !props.sharedTestPool)) {
+      throw new Error('scanStandIn is only for a test stack made for one run (#1228).');
     }
 
     // Free (standard tier). Lets a deploy be verified end to end.
@@ -499,6 +504,7 @@ export class CellStack extends Stack {
       removalPolicy,
       health: queueHealth,
       ...(props.siteOrigin ? { siteOrigin: props.siteOrigin } : {}),
+      ...(props.scanStandIn ? { scanStandIn: true } : {}),
     });
     // Where the documents' download links point: the web app's CSP allows it, and the extension
     // asks for it as a host (#54 PR C: the links answer the site's origin only, not the extension's).
@@ -2548,9 +2554,13 @@ export class CellStack extends Stack {
     // #54 PR C: the extension's host for downloads; PR C2 writes it into its build
     // (scripts/extension-config.mjs).
     new CfnOutput(this, 'DocumentsOrigin', { value: documentsOrigin });
-    new CfnOutput(this, 'MalwareProtectionPlanId', {
-      value: documents.malwarePlan.attrMalwareProtectionPlanId,
-    });
+    if (documents.malwarePlan) {
+      new CfnOutput(this, 'MalwareProtectionPlanId', {
+        value: documents.malwarePlan.attrMalwareProtectionPlanId,
+      });
+    } else {
+      new CfnOutput(this, 'MalwareScan', { value: 'stand-in' });
+    }
     new CfnOutput(this, 'WebClientId', { value: auth.webClient.userPoolClientId });
     // The extension's build settings (#54), with AuthDomain below.
     if (auth.extension) {

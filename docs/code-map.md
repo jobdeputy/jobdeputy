@@ -238,6 +238,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `lists/read-list.ts`, `lists/parse.ts` | #50: a GitHub list's roles: Simplify `listings.json` from the default branch, else the README's HTML or Markdown tables (`LIST_FETCH_LIMITS`); the dev test site's list |
 | `lists/pick-companies.ts` | #50: which companies a list run crawls: keyword filter and US places on each role, companies ranked by matches, the first 20 readable boards (`boardUrl`), the rest skipped and counted; #498: no board on a platform held until its adapter is on (`adaptersOn`, `hostHeld`: Workday until #503); #580: the first few of those kept in `held`, for links |
 | `lists/list-run.ts` | #50: `runList` (read once, choose, start), `advanceList` (queue the next company, 3 at once; pass over a busy board; end the list with totals and the merged candidates) |
+| `scan-stand-in.ts` | #1228: stands in for GuardDuty's malware scan in a contributor's own test stack (AWS's free plan has no GuardDuty); knows only the EICAR test file, refused in every other stack |
 | `document-worker.ts`, `extract.ts` | résumé processing after the malware scan; PDF/DOCX text |
 | `key-check-worker.ts` | ai-keys queue: decrypts a key, one check call, records `valid` or `invalid` (T08b2) |
 | `deletion-worker.ts` | erases every user table and S3 prefix (T12), with `eraseUserItems` and `eraseUserFiles` from `packages/db` |

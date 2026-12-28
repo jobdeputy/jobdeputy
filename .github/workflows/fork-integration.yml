@@ -92,7 +92,9 @@ jobs:
         run: |
           account=$(aws sts get-caller-identity --query Account --output text)
           export JD_ACCOUNT_DEV_IAD="$account"
+          # The stand-in scanner: AWS's free plan has no GuardDuty. Dev tests the real one.
           pnpm cdk deploy "$STACK" -c stage=dev -c owner=pr1 -c cliCredentials=true \
+            -c malwareScan=stand-in \
             --role-arn "arn:aws:iam::$account:role/cdk-hnb659fds-cfn-exec-role-$account-us-east-1" \
             --require-approval never
 

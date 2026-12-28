@@ -6,6 +6,7 @@ import {
   buildApp,
   googleSignInFromContext,
   prodThrottleFromContext,
+  scanStandInFromContext,
   signInDomainFromContext,
   stageFromContext,
 } from '../lib/build-app.js';
@@ -30,6 +31,8 @@ buildApp({
   googleSignIn: googleSignInFromContext(app.node.tryGetContext('googleSignIn')),
   // #168: `-c throttle=prod` gives a personal stack prod's API limits, for a load test.
   prodThrottle: prodThrottleFromContext(app.node.tryGetContext('throttle')),
+  // #1228: `-c malwareScan=stand-in` for a contributor's test stack.
+  scanStandIn: scanStandInFromContext(app.node.tryGetContext('malwareScan')),
   ...(owner ? { owner } : {}),
 });
 
