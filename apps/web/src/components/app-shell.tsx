@@ -158,7 +158,7 @@ export function AppNav({
         'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:border-t max-md:border-line-soft max-md:bg-background max-md:px-[8px] max-md:pt-[4px] max-md:pb-[max(4px,env(safe-area-inset-bottom))]',
         // As tall as the window under the header, less the footer's line, so Settings sits at its
         // foot without making a short page scroll.
-        'md:sticky md:top-0 md:flex md:min-h-[calc(100dvh-var(--header-height)-2.25rem)] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px]',
+        'md:sticky md:top-0 md:flex md:min-h-[calc(100dvh-var(--header-height))] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px]',
       )}
     >
       {/* Phones: one row of equal columns, a longer word taking the room it needs. #855: where the

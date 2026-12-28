@@ -1521,6 +1521,15 @@ export const en = {
       /** Opens Delete account, at the end of the Profile page. */
       delete: 'Delete your account',
     },
+    /** #1211: the links the app's footer held, at the end of Settings. */
+    helpAndLegal: {
+      title: 'Help and legal',
+      line: 'Answers, a way to write to us, and the policies you agreed to.',
+      help: 'Help',
+      contact: 'Contact us',
+      privacy: 'Privacy policy',
+      terms: 'Terms of Service',
+    },
   },
   /**
    * #857 (0036): the in-app chat, only on sites that have it (not prod). The deputy speaks. Each

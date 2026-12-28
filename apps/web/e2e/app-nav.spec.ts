@@ -181,9 +181,11 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
         await expectNoHorizontalScroll(page);
       }
 
-      // A long page's end: its last control and the footer are above the bar, and take a click.
-      await goTo(page, '/profile', 'What your deputy knows about you.');
-      const last = page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' });
+      // A long page's end: its last control is above the bar, and takes a click. #1211: no footer
+      // in the app; Settings ends with Help and legal's last link.
+      await goTo(page, '/settings', 'Settings');
+      await expect(page.getByRole('contentinfo')).toHaveCount(0);
+      const last = page.getByRole('link', { name: /^Terms of Service/ });
       await expect(async () => {
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         expect((await boxOf(last)).bottom).toBeLessThanOrEqual((await boxOf(bar)).y + PIXEL);
@@ -191,6 +193,7 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       await last.click({ trial: true });
       // Focused from the page's top, a control stops above the bar too, not under it.
       // #856: in its section, closed until it is opened.
+      await goTo(page, '/profile', 'What your deputy knows about you.');
       await openProfileSection(page, 'delete-account');
       await page.evaluate(() => window.scrollTo(0, 0));
       const remove = page.getByRole('button', { name: 'Delete account' });
@@ -228,33 +231,26 @@ async function expectFooterOnOneLine(page: Page) {
   }).toPass({ timeout: 10_000 });
 }
 
-for (const { place, steps } of [
-  { place: 'the set-up', steps: undefined },
-  { place: 'a signed-in page', steps: toJobs },
-]) {
-  test(`the footer's links stay on one line on a 320px phone, in ${place} (#1135)`, async ({
-    page,
-  }) => {
-    // The walk to a signed-in page is the set-up's six screens.
-    test.setTimeout(120_000);
-    await showScreen(page, {
-      name: 'footer-line',
-      path: '/',
-      open: 'Get started free',
-      still: true,
-      ...(steps ? { steps } : {}),
-    });
-    await expect(
-      page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' }),
-    ).toBeVisible();
-    // At the device's own width, then the narrowest phone we test.
-    await expectFooterOnOneLine(page);
-    await page.setViewportSize({ width: 320, height: 640 });
-    await expectFooterOnOneLine(page);
+// #1211: the slim footer is the set-up's (and the consent page's); the app's pages have none.
+test("the footer's links stay on one line on a 320px phone, in the set-up (#1135)", async ({
+  page,
+}) => {
+  await showScreen(page, {
+    name: 'footer-line',
+    path: '/',
+    open: 'Get started free',
+    still: true,
   });
-}
+  await expect(
+    page.getByRole('contentinfo').getByRole('link', { name: 'Contact support' }),
+  ).toBeVisible();
+  // At the device's own width, then the narrowest phone we test.
+  await expectFooterOnOneLine(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectFooterOnOneLine(page);
+});
 
-test('the menu is beside the page from 768px, and Settings opens from the account menu (#853, #1204)', async ({
+test('the menu is beside the page from 768px, as tall as the window, and Settings opens from the account menu (#853, #1204, #1211)', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -266,6 +262,18 @@ test('the menu is beside the page from 768px, and Settings opens from the accoun
     steps: toJobs,
   });
   await page.setViewportSize({ width: 1280, height: 720 });
+  // #1211: no footer in the app, and the menu fills the window under the header, its foot at
+  // the window's (it kept 2.25rem for the footer: a short page scrolled by that much).
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Today' })
+    .click();
+  await page.getByRole('heading', { level: 1, name: /^Good / }).waitFor();
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const [bar, header] = await Promise.all([boxOf(menu(page)), boxOf(page.getByRole('banner'))]);
+  expect(bar.bottom).toBeGreaterThanOrEqual(720 - PIXEL);
+  expect(bar.y).toBeGreaterThanOrEqual(header.bottom - PIXEL);
   await openSettings(page);
   // #1204: Settings is no longer at the menu's foot, nor the chat among its places.
   await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);

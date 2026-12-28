@@ -81,6 +81,17 @@ describe('the consent page (#238)', () => {
     });
   });
 
+  it('keeps the slim footer, so Privacy and Terms stay in view where access is granted (#1211)', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, ASK);
+    await screen.findByRole('heading', { level: 1, name: /^Allow Claude/ });
+    const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
+    expect(footer.getByRole('link', { name: /^Privacy policy/ }).getAttribute('href')).toBe(
+      '/privacy',
+    );
+    expect(footer.getByRole('link', { name: /^Terms/ }).getAttribute('href')).toBe('/terms');
+  });
+
   it('grants exactly what is ticked: an unticked ask is left out, an added tick is in', async () => {
     const { auth, api } = await setUp();
     await open(api, auth, ASK);

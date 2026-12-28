@@ -81,10 +81,22 @@ describe('the app header (#1204)', () => {
       'Send feedback',
       'Night mode',
       'Sign out',
+      // #1211: what the app's footer held, quiet under Sign out.
+      'Privacy policy (opens in a new tab)',
+      'Terms (opens in a new tab)',
     ]);
     const help = within(menu).getByRole('menuitem', { name: /^Help & support/ });
     expect(help.getAttribute('href')).toBe('/help');
     expect(help.getAttribute('target')).toBe('_blank');
+    for (const [name, href] of [
+      [/^Privacy policy/, '/privacy'],
+      [/^Terms/, '/terms'],
+    ] as const) {
+      const link = within(menu).getByRole('menuitem', { name });
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener');
+    }
   });
 
   it('says which own key is in use, by its last 4 characters only', async () => {
@@ -121,6 +133,28 @@ describe('the app header (#1204)', () => {
     expect(window.location.pathname).toBe('/settings');
     await chooseFromAccountMenu('Profile');
     await waitFor(() => expect(window.location.pathname).toBe('/profile'));
+  });
+
+  it('has no footer on an app page: its links are in the menu and Settings (#1211)', async () => {
+    await openToday();
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Help and privacy' })).toBeNull();
+    await chooseFromAccountMenu('Settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    const legal = within(
+      screen.getByRole('heading', { name: 'Help and legal' }).closest('section') as HTMLElement,
+    );
+    expect(
+      legal
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')]),
+    ).toEqual([
+      ['Help (opens in a new tab)', '/help', '_blank'],
+      ['Contact us', 'mailto:support@jobdeputy.com', null],
+      ['Privacy policy (opens in a new tab)', '/privacy', '_blank'],
+      ['Terms of Service (opens in a new tab)', '/terms', '_blank'],
+    ]);
   });
 
   it('opens Report a problem from Send feedback', async () => {
