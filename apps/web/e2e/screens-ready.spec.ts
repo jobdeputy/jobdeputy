@@ -75,8 +75,16 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
   test('the Profile page: every section read', async ({ page }) => {
     const reading = page.locator('[data-slot="query-region-content"][aria-busy="true"]');
     await showWithReadsHeld(page, openProfile, async () => {
-      // The page is there, its sections still reading.
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // The page is there, its sections still reading. #1204: it opens once the account menu has
+      // closed, which takes a tick of the held clock; a read takes 200 ms of it.
+      const title = page.getByRole('heading', {
+        level: 1,
+        name: 'What your deputy knows about you.',
+      });
+      await expect(async () => {
+        await page.clock.runFor(10);
+        await expect(title).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 15_000 });
       await expect(reading.first()).toBeAttached();
     });
     // No waiting here: where the walk ends is where the shot is taken.
