@@ -380,4 +380,21 @@ describe('the app header (#1204)', () => {
     await act(() => new Promise((done) => setTimeout(done, 0)));
     expect(document.activeElement).toBe(ask);
   });
+
+  it('the side menu closes to its icons, and the choice is kept (#1219)', async () => {
+    await openToday();
+    const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
+    fireEvent.click(menu.getByRole('button', { name: 'Close sidebar' }));
+    expect(localStorage.getItem('jobdeputy.menu.closed')).toBe('1');
+    // Each page still has its name, for screen readers and as a tooltip.
+    const dashboard = menu.getByRole('link', { name: 'Dashboard' });
+    expect(dashboard.getAttribute('title')).toBe('Dashboard');
+    const open = menu.getByRole('button', { name: 'Open sidebar' });
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(open);
+    expect(localStorage.getItem('jobdeputy.menu.closed')).toBeNull();
+    expect(menu.getByRole('button', { name: 'Close sidebar' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+  });
 });

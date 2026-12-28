@@ -22,6 +22,7 @@ import {
   TODAY_PAGE,
   withoutJob,
 } from '@/components/jobs/tabs.ts';
+import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
 import { dueApplications } from '@/components/today/today-items.ts';
 import { copy } from '@/copy/index.ts';
@@ -157,6 +158,7 @@ export function AppNav({
   const nav = useRef<HTMLElement>(null);
   useMenuBarHeight(nav);
   const due = dueApplications(useAllApplications().data ?? []).length;
+  const closed = useMenuClosed();
   return (
     <nav
       ref={nav}
@@ -165,33 +167,51 @@ export function AppNav({
         'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:border-t max-md:border-line-soft max-md:bg-background max-md:px-[8px] max-md:pt-[4px] max-md:pb-[max(4px,env(safe-area-inset-bottom))]',
         // As tall as the window under the header, so its foot is at the window's; in a shorter window
         // it scrolls by itself.
-        'md:isolate md:sticky md:top-(--header-offset,var(--header-height)) md:flex md:max-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:overflow-y-auto md:min-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:py-[21px] md:[@media(max-height:819px)]:gap-3 md:[@media(max-height:819px)]:py-3',
+        'md:isolate md:sticky md:top-(--header-offset,var(--header-height)) md:flex md:max-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:overflow-y-auto md:min-h-[calc(100dvh-var(--header-offset,var(--header-height)))] md:flex-col md:justify-between md:gap-6 md:self-start md:px-3 md:pt-2 md:pb-[21px] md:[@media(max-height:819px)]:gap-3 md:[@media(max-height:819px)]:pb-3',
+        closed && 'md:px-2',
       )}
     >
       {/* Phones: one row of equal columns, a longer word taking the room it needs. #855: where the
           text is so large (200%) that the four words don't fit, their icons alone, larger, the
           words still read out: never wider than the screen, no word broken. #857: a fifth, the
           chat, needs more room for the words. */}
-      <ul className="group/menu m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
-        {PLACES.map((place) => (
-          <Fragment key={place.path}>
-            <li className="max-md:min-w-max max-md:flex-1">
-              <PlaceLink
-                place={place}
-                current={place === current}
-                due={place.path === APPLICATIONS_TAB.path ? due : 0}
-              />
-            </li>
-            {place.path === TODAY_PAGE.path && (
-              <li ref={deputyRef} className="empty:hidden max-md:hidden" />
-            )}
-          </Fragment>
-        ))}
-        {/* Empty, it is no item at all. */}
-        {/* #1204: from md up the chat's button is Ask deputy, so this item is then empty. */}
-        <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
-      </ul>
-      <SideFoot settings={current === SETTINGS} />
+      <div className="grid gap-[4px]">
+        {/* #1219: close the menu to its icons, and open it again (from md up): an arrow only. */}
+        <button
+          type="button"
+          aria-expanded={!closed}
+          aria-label={closed ? copy.nav.openSide : copy.nav.closeSide}
+          title={closed ? copy.nav.openSide : copy.nav.closeSide}
+          onClick={() => setMenuClosed(!closed)}
+          className={cn(
+            'grid size-8 cursor-pointer place-items-center rounded-[11px] border border-transparent bg-transparent text-ink-soft outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring max-md:hidden',
+            closed ? 'justify-self-center' : 'justify-self-end',
+          )}
+        >
+          <MenuSideIcon closed={closed} />
+        </button>
+        <ul className="group/menu m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
+          {PLACES.map((place) => (
+            <Fragment key={place.path}>
+              <li className="max-md:min-w-max max-md:flex-1">
+                <PlaceLink
+                  place={place}
+                  current={place === current}
+                  due={place.path === APPLICATIONS_TAB.path ? due : 0}
+                  closed={closed}
+                />
+              </li>
+              {place.path === TODAY_PAGE.path && (
+                <li ref={deputyRef} className="empty:hidden max-md:hidden" />
+              )}
+            </Fragment>
+          ))}
+          {/* Empty, it is no item at all. */}
+          {/* #1204: from md up the chat's button is Ask deputy, so this item is then empty. */}
+          <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
+        </ul>
+      </div>
+      <SideFoot settings={current === SETTINGS} closed={closed} />
     </nav>
   );
 }
@@ -225,7 +245,10 @@ function PlaceLink({
   current,
   quiet = false,
   due = 0,
+  closed = false,
 }: {
+  /** #1219: the menu closed to its icons: the word only read out, the count a dot on the icon. */
+  closed?: boolean;
   place: Place;
   current: boolean;
   /** How many wait for the person there: a number at its end, as on the bell. */
@@ -238,12 +261,22 @@ function PlaceLink({
       href={place.path}
       aria-current={current ? 'page' : undefined}
       onClick={(event) => openPlace(event, place.path)}
-      className={cn(menuItemClass({ current, quiet }), 'relative')}
+      title={closed ? place.label : undefined}
+      className={cn(
+        menuItemClass({ current, quiet }),
+        'relative',
+        closed && 'md:justify-center md:px-0',
+      )}
     >
       {place.icon}
-      <span className={MENU_WORD_CLASS}>{place.label}</span>
+      <span className={cn(MENU_WORD_CLASS, closed && 'md:sr-only')}>{place.label}</span>
       {due > 0 && (
-        <span className="grid min-h-5 min-w-5 place-items-center rounded-full bg-orange-soft px-1.5 text-[0.6875rem] leading-none font-[700] text-ink max-md:absolute max-md:start-[calc(50%+4px)] max-md:top-0.5 max-md:min-h-[18px] max-md:min-w-[18px] max-md:px-1 md:ms-auto">
+        <span
+          className={cn(
+            closed && 'md:absolute md:end-1 md:top-1 md:min-h-[18px] md:min-w-[18px] md:px-1',
+            'grid min-h-5 min-w-5 place-items-center rounded-full bg-orange-soft px-1.5 text-[0.6875rem] leading-none font-[700] text-ink max-md:absolute max-md:start-[calc(50%+4px)] max-md:top-0.5 max-md:min-h-[18px] max-md:min-w-[18px] max-md:px-1 md:ms-auto',
+          )}
+        >
           {due}
           <span className="sr-only"> {copy.sideMenu.due}</span>
         </span>
@@ -276,4 +309,24 @@ function useMenuBarHeight(nav: RefObject<HTMLElement | null>) {
       root.style.removeProperty('--menu-bar-height');
     };
   }, [nav]);
+}
+
+/** #1219: a panel with its side bar; the arrow points the way the menu will go. */
+function MenuSideIcon({ closed }: { closed: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="size-5 shrink-0"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M9 4v16" />
+      <path d={closed ? 'm13 10 2 2-2 2' : 'm16 10-2 2 2 2'} />
+    </svg>
+  );
 }

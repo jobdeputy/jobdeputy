@@ -8,6 +8,7 @@ import { HeaderAsideSlot, MenuDeputySlot, MenuEndSlot } from '@/components/heade
 import { HeaderSearch } from '@/components/header-search.tsx';
 import { HOME_PAGE } from '@/components/jobs/tabs.ts';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
+import { useMenuClosed } from '@/components/menu-closed.ts';
 import { Notifications } from '@/components/notifications.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
@@ -51,11 +52,14 @@ export function SignedInLayout({
   children: ReactNode;
 }) {
   const menu = menuPath !== undefined;
-  // #910: the set-up follows day and night as the public pages do (the same choice, else the
-  // browser's setting); the app's other pages are day only until they have their night look.
+  // #910, #1219: the set-up and the app's pages follow day and night as the public pages do (the
+  // same choice, else the browser's setting): the header's switch, or on a phone the account
+  // menu's Night mode.
   const setUp = !report;
+  const themed = setUp || menu;
   const [mode, toggleMode] = useDayNight();
-  const night = setUp && mode === 'night';
+  const closed = useMenuClosed();
+  const night = themed && mode === 'night';
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
   // And in the menu, after its places, with MenuEnd (#857: the chat).
@@ -66,14 +70,14 @@ export function SignedInLayout({
   const scrolled = useScrolled();
   return (
     <div
-      data-mode={setUp ? mode : undefined}
+      data-mode={themed ? mode : undefined}
       className={cn(
         // #1204: the app's header is slimmer than the landing's (64px), and stays while the page scrolls.
         report && '[--header-height:4rem]',
         // Under md the menu is a bar over the window's foot: the page ends above it (#853).
         // #857: and beside the open chat, on a wide screen (components/chat/chat.tsx).
         'grid min-h-dvh pe-[var(--chat-width,0px)] pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
-        setUp && 'text-ink',
+        themed && 'text-ink',
         // #1233: the app's pages on one background: the site's three soft colours across the top,
         // green, blue, orange (as the public header), fading slowly down the window and never quite
         // to plain paper. Behind the header, the menu and the page alike: they have no colour of their own.
@@ -100,8 +104,11 @@ export function SignedInLayout({
               'sticky top-0 z-30 isolate gap-x-1.5 py-1 border-b max-[379px]:gap-x-1 max-[379px]:px-2 sm:gap-x-3 sm:px-[clamp(21px,4vw,55px)]'
             : 'sticky top-3 z-20 py-1.5 mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] sm:mx-6 sm:px-6',
           // The menu's column and the page's, as under it.
+          menu && 'md:grid md:gap-x-0 md:px-0',
           menu &&
-            'md:grid md:grid-cols-[minmax(233px,max-content)_minmax(0,1fr)] md:gap-x-0 md:px-0',
+            (closed
+              ? 'md:grid-cols-[76px_minmax(0,1fr)]'
+              : 'md:grid-cols-[minmax(233px,max-content)_minmax(0,1fr)]'),
         )}
       >
         {/* #1233: not on the app's pages, which have the one background behind everything. */}
@@ -111,9 +118,13 @@ export function SignedInLayout({
             href={HOME_PAGE.path}
             aria-label={copy.shell.wordmark.join('')}
             onClick={(event) => followLink(event, HOME_PAGE.path)}
-            className="group inline-flex min-h-11 min-w-0 items-center gap-2 justify-self-start rounded-[15px] py-0.5 text-ink no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:ms-3"
+            className={cn(
+              'group inline-flex min-h-11 min-w-0 items-center gap-2 justify-self-start rounded-[15px] py-0.5 text-ink no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:ms-3',
+              // Closed: the mark alone, over the icons.
+              closed && 'md:ms-[10px] md:[&>span]:hidden',
+            )}
           >
-            <BrandMark tagline={false} />
+            <BrandMark onDark={night} tagline={false} />
           </a>
         ) : (
           <span
@@ -147,7 +158,7 @@ export function SignedInLayout({
             <span ref={setAside} className="contents" />
             {/* #910: from sm up; on a phone the header stays one row (the brand and Sign out), and
               the set-up keeps the mode chosen on the landing, or the browser's. */}
-            {setUp && (
+            {themed && (
               <span className="contents max-sm:hidden">
                 <DayNightToggle mode={mode} onToggle={toggleMode} />
               </span>
@@ -179,7 +190,10 @@ export function SignedInLayout({
       <div
         className={
           menu
-            ? 'grid grid-cols-[minmax(0,1fr)] content-start md:grid-cols-[233px_minmax(0,1fr)] md:content-stretch'
+            ? cn(
+                'grid grid-cols-[minmax(0,1fr)] content-start md:content-stretch',
+                closed ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[233px_minmax(0,1fr)]',
+              )
             : 'grid grid-cols-[minmax(0,1fr)]'
         }
       >

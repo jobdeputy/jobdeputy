@@ -15,7 +15,7 @@ import { PutAsideContext } from '../src/lib/put-aside.ts';
 import '../src/components/signed-in-pages.tsx';
 
 /** #855: Today's title, the greeting for the time of day here: where the app opens. */
-export const TODAY_TITLE = /^Good (morning|afternoon|evening)/;
+export const TODAY_TITLE = /^Welcome( back)?[,.]/;
 
 /**
  * Renders the app with in-memory authentication and API (no Cognito, no network) and waits until

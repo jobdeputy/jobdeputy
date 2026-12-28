@@ -132,7 +132,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
     timeout: 15_000,
   });
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page).toHaveTitle('Today · JobDeputy');
+  await expect(page).toHaveTitle('Dashboard · JobDeputy');
   await expect(page.getByRole('button', { name: /^Keep this job: / }).first()).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);

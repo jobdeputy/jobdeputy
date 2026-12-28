@@ -1478,8 +1478,11 @@ export const en = {
     menuTitle: 'Menu',
     /** The sidebar's foot: who is signed in. */
     signedInAs: 'Signed in as',
-    /** #855: where the app opens. */
-    today: 'Today',
+    /** #855: where the app opens. #1219: called Dashboard. */
+    today: 'Dashboard',
+    /** #1219: close the side menu to its icons, and open it again. */
+    closeSide: 'Close sidebar',
+    openSide: 'Open sidebar',
     jobs: 'Jobs',
     applications: 'Applications',
     /** Apart from the places: at the side menu's foot, and in the account menu. */
@@ -1921,6 +1924,72 @@ export const en = {
    * what needs the person, new jobs that fit, and what waits.
    */
   today: {
+    /** #1219: the dashboard's overview, above the lists: the person's own numbers only. */
+    dashboard: {
+      /** A number card's name for screen readers. */
+      open: '{count} {label}: see them',
+      stats: {
+        total: 'Applications',
+        awaiting: 'Awaiting a reply',
+        interviewing: 'Interviewing',
+        offer: 'Offers',
+        closed: 'Closed',
+        /** Under Applications: sent since Monday. */
+        thisWeek: '+{count} this week',
+        none: 'None this week',
+        /** The small line beside Applications, read out. */
+        trend: 'Applications sent each week, the last 8 weeks',
+      },
+      insight: {
+        up: 'You sent {percent}% more applications this week than last week.',
+        down: 'You sent {percent}% fewer applications this week than last week.',
+        same: 'You sent as many applications this week as last week.',
+        noLast: 'You sent {count} this week. Last week there were none to compare with.',
+        quiet: 'No applications sent this week or last. Your deputy keeps finding jobs that fit.',
+      },
+      welcome: 'Welcome back, {name}.',
+      welcomeUnnamed: 'Welcome back.',
+      /** A new account (made in the last day): a first welcome, not a "back". */
+      welcomeNew: 'Welcome, {name}.',
+      welcomeNewUnnamed: 'Welcome to JobDeputy.',
+      /** #1224: what needs the person: due now, and dated later. */
+      todo: {
+        title: 'To-do',
+        today: 'Today',
+        upcoming: 'Upcoming',
+        emptyToday: 'Nothing needs you right now. Your deputy adds anything that does.',
+        emptyUpcoming: 'No follow-ups planned yet.',
+      },
+      /** #1215: what the person should know: from their own data, or from JobDeputy. */
+      notices: {
+        title: 'What’s new',
+        empty: 'Nothing new.',
+        forYou: 'For you',
+        fromJobDeputy: 'JobDeputy',
+        matches: {
+          one: '1 new job fits your profile',
+          other: '{count} new jobs fit your profile',
+        },
+        resume: 'Your résumé for {company} is ready to review',
+        offer: '{company} made you an offer',
+        stalled: {
+          one: '1 application has had no reply for 3 weeks',
+          other: '{count} applications have had no reply for 3 weeks',
+        },
+      },
+      found: { title: 'New jobs that fit' },
+      activity: {
+        title: 'Recent activity',
+        empty: 'Nothing yet. Changes to your applications show here.',
+        stages: {
+          applied: 'You applied to {company}',
+          interviewing: 'Interviewing at {company}',
+          offer: 'Offer from {company}',
+          rejected: '{company} isn’t moving on',
+          withdrawn: 'You withdrew from {company}',
+        },
+      },
+    },
     greetings: { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
     /** The page's title: the greeting, with the person's first name when it is known. */
     named: '{greeting}, {name}.',
@@ -2724,6 +2793,10 @@ export const en = {
   },
   /** The Applications tab (#52 PR D): the jobs applied to, each with its stage. */
   applicationsPage: {
+    /** #1219: the tabs over the list, one per stage. */
+    allTab: 'All',
+    stagesLabel: 'Applications by stage',
+    stageEmpty: 'No applications at this stage.',
     title: 'Every job you’ve applied to.',
     intro: 'Keep each one’s stage up to date as you hear back.',
     /** The stage chips over the table (today's stages, agreed; Closed: rejected or withdrawn). */

@@ -166,7 +166,7 @@ describe('the landing page’s address', () => {
 });
 
 describe('the signed-in app’s pages', () => {
-  it('opens Today at /today once the set-up is done, whatever the path was (#855)', async () => {
+  it('opens the dashboard at /today once the set-up is done, whatever the path was (#855)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
@@ -176,7 +176,7 @@ describe('the signed-in app’s pages', () => {
     await renderApp(auth, {}, api);
     expect(await screen.findByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
     expect(window.location.pathname).toBe('/today');
-    expect(document.title).toBe('Today · JobDeputy');
+    expect(document.title).toBe('Dashboard · JobDeputy');
     // The page list is a landmark of its own, beside the page's main content, not inside it.
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(screen.getByRole('main').contains(nav)).toBe(false);
@@ -184,7 +184,9 @@ describe('the signed-in app’s pages', () => {
     act(() => navigate('/nowhere'));
     expect(window.location.pathname).toBe('/nowhere');
     expect(screen.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
     // Signing out goes back to the landing page's address, and its title.
     act(() => navigate('/settings'));
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));

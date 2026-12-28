@@ -284,6 +284,29 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toTodayFull,
   },
+  // #1219: the dashboard at night; its To-do on Upcoming; the side menu closed to its icons.
+  {
+    name: 'today-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toTodayFull,
+  },
+  {
+    name: 'today-upcoming',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTodayUpcoming,
+  },
+  {
+    name: 'today-menu-closed',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toTodayMenuClosed,
+  },
   {
     name: 'today-new',
     path: '/',
@@ -834,6 +857,14 @@ export const SCREENS: Screen[] = [
     open: 'Get started free',
     still: true,
     steps: toApplicationsGroups,
+  },
+  // #1219: one stage's tab, as the dashboard's numbers open it.
+  {
+    name: 'applications-stage',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsStage,
   },
   // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
   {
@@ -2158,7 +2189,7 @@ async function keepShown(page: Page) {
 
 /** #855: Today again, from the menu, all of it read. */
 export async function openToday(page: Page) {
-  await openPlace(page, 'Today');
+  await openPlace(page, 'Dashboard');
   await page.getByRole('heading', { level: 1, name: TODAY_TITLE }).waitFor();
   await settled(page);
   await page.getByText('Checking what needs you…').waitFor({ state: 'detached' });
@@ -2168,6 +2199,35 @@ export async function openToday(page: Page) {
  * #855: Today with one of each: a follow-up due and one ahead (at Acme), a résumé to review and
  * new jobs (at Globex), and open jobs that fit in the room they leave.
  */
+/** #1219: the dashboard's To-do, on its Upcoming tab. */
+export async function toTodayUpcoming(page: Page) {
+  await toTodayFull(page);
+  await page
+    .getByRole('region', { name: 'To-do' })
+    .getByRole('tab', { name: /^Upcoming/ })
+    .click();
+}
+
+/** #1219: the side menu closed to its icons (from tablets up; a phone has the bar instead). */
+export async function toTodayMenuClosed(page: Page) {
+  await toTodayFull(page);
+  const close = page.getByRole('button', { name: 'Close sidebar' });
+  if (await close.isVisible()) {
+    await close.click();
+    await page.getByRole('button', { name: 'Open sidebar' }).waitFor();
+  }
+}
+
+/** #1219: Applications on one stage's tab (Awaiting a reply). */
+export async function toApplicationsStage(page: Page) {
+  await toApplicationsGroups(page);
+  await page
+    .getByRole('navigation', { name: 'Applications by stage' })
+    .getByRole('link', { name: /^Awaiting a reply/ })
+    .click();
+  await page.waitForURL(/\?stage=awaiting$/);
+}
+
 export async function toTodayFull(page: Page) {
   await toApplicationsGroups(page);
   await openTab(page, 'Find jobs');
@@ -2282,7 +2342,7 @@ async function toFirstJobs(page: Page) {
 /** A place in the menu (#853): beside the page, or on a phone the bar at the bottom. */
 export async function openPlace(
   page: Page,
-  name: 'Today' | 'Jobs' | 'Applications' | 'Résumés' | 'You',
+  name: 'Dashboard' | 'Jobs' | 'Applications' | 'Résumés' | 'You',
 ) {
   // #1204: the profile is in the account menu.
   if (name === 'You') {

@@ -51,7 +51,7 @@ const ADDRESSES: [
   tab: string | null,
   title: string,
 ][] = [
-  ['/today', TODAY_TITLE, 'Today', null, 'Today'],
+  ['/today', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
   ['/matches', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/matches/some-job', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
@@ -68,9 +68,9 @@ const ADDRESSES: [
   // The consent page has no place in the menu.
   ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
   // The landing's, an old address (#49), and one that is no page: where the app opens (#855).
-  ['/', TODAY_TITLE, 'Today', null, 'Today'],
-  ['/jobs', TODAY_TITLE, 'Today', null, 'Today'],
-  ['/no-such-page', TODAY_TITLE, 'Today', null, 'Today'],
+  ['/', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/jobs', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/no-such-page', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
 ];
 
 describe('every signed-in address (#853)', () => {
@@ -118,11 +118,11 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is four places, Today first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
+  it('is four places, Dashboard first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Today', '/today'],
+      ['Dashboard', '/today'],
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
       ['Résumés', '/resumes'],

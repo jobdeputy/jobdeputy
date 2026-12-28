@@ -18,6 +18,7 @@ import { ChatPanel } from '@/components/chat/chat-panel.tsx';
 import { cardWords, problemWords } from '@/components/chat/words.ts';
 import { MenuDeputy, MenuEnd } from '@/components/header-aside.tsx';
 import { ChatIcon } from '@/components/icons.tsx';
+import { useMenuClosed } from '@/components/menu-closed.ts';
 import { useSaying } from '@/components/setup/parts.tsx';
 import { Sheet, SheetContent } from '@/components/ui/sheet.tsx';
 import { copy, plural } from '@/copy/index.ts';
@@ -56,6 +57,7 @@ const BESIDE = '(min-width: 1280px)';
 const WIDTH = '400px';
 
 function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }) {
+  const closed = useMenuClosed();
   const text = copy.chat;
   const auth = useAuth();
   const queries = useQueryClient();
@@ -152,10 +154,12 @@ function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }
           className={cn(
             menuItemClass(),
             'w-full cursor-pointer bg-transparent aria-expanded:border-line aria-expanded:bg-surface aria-expanded:text-ink',
+            closed && 'justify-center px-0',
           )}
+          title={closed ? copy.sideMenu.deputy : undefined}
         >
           <ChatIcon />
-          <span>{copy.sideMenu.deputy}</span>
+          <span className={cn(closed && 'sr-only')}>{copy.sideMenu.deputy}</span>
         </button>
       </MenuDeputy>
       <MenuEnd>

@@ -40,7 +40,7 @@ import {
   useJob,
 } from '@/lib/api/jobs.ts';
 import { useApplicationNotes } from '@/lib/application-notes.ts';
-import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
+import { followLink, leave as leaveTo, navigate, usePath, useSearch } from '@/lib/router.ts';
 import { saveBlob } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -90,12 +90,18 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const notes = useApplicationNotes();
   // #555, #1021: the follow-ups and notes saved here, by the same rule (`newestOwn`).
   const [ownHere, setOwnHere] = useState<ReadonlyMap<string, JobSummary>>(new Map());
-  const rows = useMemo(
+  // #1219: the dashboard's numbers open this list at one stage (`?stage=`).
+  const stage = stageAsked(useSearch());
+  const allRows = useMemo(
     () =>
       apps.data?.map((row) =>
         newestOwn(newest(row, savedHere.get(row.jobId)), ownHere.get(row.jobId)),
       ),
     [apps.data, savedHere, ownHere],
+  );
+  const rows = useMemo(
+    () => allRows?.filter((row) => !stage || inStage(row, stage)),
+    [allRows, stage],
   );
   // #121: a card opens its job over the list, at its own address (`/applications/<jobId>`): the
   // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
@@ -103,7 +109,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   // fresh (a list kept from before may just not have it yet); one not applied to just shows
   // Applications.
   const openId = jobAt(usePath());
-  const inRows = openId === null ? undefined : rows?.find((job) => job.jobId === openId);
+  const inRows = openId === null ? undefined : allRows?.find((job) => job.jobId === openId);
   const readFresh = apps.isFetchedAfterMount && !apps.isFetching;
   const missing = openId !== null && rows !== undefined && readFresh && !inRows;
   // Once found missing, the job is read on its own for as long as it is open: a later read of
@@ -451,14 +457,15 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
           {text.title}
         </h2>
         {/* #1038: not with no applications; and not until all are here, or the file would miss some. */}
-        {rows && rows.length > 0 && (
+        {allRows && allRows.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button
               variant="outline"
               className="min-h-11"
               aria-disabled={apps.hasNextPage}
               aria-describedby={apps.hasNextPage ? 'applications-download-wait' : undefined}
-              onClick={() => downloadList(rows)}
+              // Every application, whichever stage is shown: the file is the whole list.
+              onClick={() => downloadList(allRows)}
             >
               {text.download.button}
             </Button>
@@ -470,6 +477,8 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
           </div>
         )}
       </div>
+      {/* #1219: a tab per stage, each with its count; the dashboard's numbers open them. */}
+      {allRows && allRows.length > 0 && <StageTabs rows={allRows} stage={stage} />}
       {/* #121: a link to a job whose own read failed (not "gone"): said, the address kept. */}
       {linkFailed && (
         <LoadFailed
@@ -503,6 +512,11 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
           <div className="grid gap-5">
             {rows && rows.length > 0 ? (
               <div className="grid gap-3">{grouped(rows)}</div>
+            ) : allRows && allRows.length > 0 ? (
+              // #1219: some applications, none at this stage.
+              <p className="m-0 rounded-[22px] border border-line bg-paper px-[13px] py-[21px] text-center text-sm text-muted-foreground">
+                {page.stageEmpty}
+              </p>
             ) : (
               <div className="rounded-[22px] border border-line bg-paper px-[13px] py-[21px] text-center text-sm text-muted-foreground">
                 <TableEmpty
@@ -691,4 +705,89 @@ export function newestOwn(row: JobSummary, saved: JobSummary | undefined): JobSu
     ...(newer('followUp') ? { followUp: saved.followUp } : {}),
     ...(newer('note') ? { note: saved.note } : {}),
   } as JobSummary;
+}
+
+/** #1219: the stages each dashboard number counts. */
+const STAGE_FILTERS = {
+  awaiting: ['applied'],
+  interviewing: ['interviewing'],
+  offer: ['offer'],
+  closed: ['rejected', 'withdrawn'],
+} as const satisfies Record<string, readonly string[]>;
+
+type Stage = keyof typeof STAGE_FILTERS;
+
+function inStage(row: JobSummary, stage: Stage): boolean {
+  return (STAGE_FILTERS[stage] as readonly string[]).includes(row.status ?? '');
+}
+
+/** #1219: All, then one tab per stage: links (`?stage=`), so Back and the dashboard reach each. */
+function StageTabs({ rows, stage }: { rows: readonly JobSummary[]; stage: Stage | undefined }) {
+  const stats = copy.today.dashboard.stats;
+  // On a phone the row scrolls sideways: the chosen tab is brought into view.
+  const nav = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the chosen tab changes.
+  useEffect(() => {
+    const current = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const box = nav.current;
+    if (current && box)
+      box.scrollLeft = current.offsetLeft - (box.clientWidth - current.offsetWidth) / 2;
+  }, [stage]);
+  const tabs: { key: Stage | undefined; label: string; count: number }[] = [
+    { key: undefined, label: copy.applicationsPage.allTab, count: rows.length },
+    ...(Object.keys(STAGE_FILTERS) as Stage[]).map((key) => ({
+      key,
+      label: stats[key],
+      count: rows.filter((row) => inStage(row, key)).length,
+    })),
+  ];
+  return (
+    <nav
+      ref={nav}
+      aria-label={copy.applicationsPage.stagesLabel}
+      className="-mx-1 overflow-x-auto px-1"
+    >
+      <ul className="m-0 flex w-max list-none gap-1 rounded-full border border-line-soft bg-surface p-1 shadow-panel">
+        {tabs.map((tab) => {
+          const path = tab.key
+            ? `${APPLICATIONS_TAB.path}?stage=${tab.key}`
+            : APPLICATIONS_TAB.path;
+          const current = tab.key === stage;
+          return (
+            <li key={tab.label}>
+              <a
+                href={path}
+                onClick={(event) => followLink(event, path)}
+                aria-current={current ? 'page' : undefined}
+                className={cn(
+                  'inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-[650] whitespace-nowrap no-underline',
+                  current
+                    ? 'bg-ink text-paper'
+                    : 'text-ink-soft hover:bg-paper-deep hover:text-ink',
+                )}
+              >
+                {tab.label}
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 text-xs tabular-nums',
+                    current ? 'bg-paper/20' : 'bg-paper-deep',
+                  )}
+                >
+                  {tab.count}
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export function stageAsked(search: string): keyof typeof STAGE_FILTERS | undefined {
+  const asked = new URLSearchParams(search).get('stage');
+  // Its own keys only: `in` would also take Object's (`?stage=toString`).
+  return asked && Object.hasOwn(STAGE_FILTERS, asked)
+    ? (asked as keyof typeof STAGE_FILTERS)
+    : undefined;
 }

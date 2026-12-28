@@ -322,7 +322,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           // set-up, and would jump up as it does (a press on Try again then lands beside it).
           settingUp && !code.isError
             ? 'pt-2 pb-3 sm:py-5 lg:self-start lg:pt-[clamp(0.5rem,5vh,4rem)] lg:pb-2 [@media(min-width:1024px)_and_(max-height:780px)]:pt-0'
-            : 'py-8 md:py-14',
+            : // #1219: compact, as similar apps: the page starts close under the header.
+              'py-6 md:py-8',
         )}
       >
         {() =>

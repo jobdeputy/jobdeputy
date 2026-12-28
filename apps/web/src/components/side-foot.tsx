@@ -18,7 +18,7 @@ const SIDE = '(min-width: 768px)';
  * #1204: the side menu's foot, from md up: what the deputy is doing, Settings, Help and Report a
  * problem. On a phone the menu is a bar with no room for them: they are in the account menu there.
  */
-export function SideFoot({ settings }: { settings: boolean }) {
+export function SideFoot({ settings, closed = false }: { settings: boolean; closed?: boolean }) {
   const [reporting, setReporting] = useState(false);
   // Not drawn on a phone, rather than hidden: its jobs are then not read for nothing.
   const side = useSyncExternalStore(
@@ -32,14 +32,20 @@ export function SideFoot({ settings }: { settings: boolean }) {
   if (!side) return null;
   return (
     <div className="grid gap-[4px]">
-      <DeputyCard />
-      <FootLink path={SETTINGS.path} icon={SETTINGS.icon} current={settings}>
+      {!closed && <DeputyCard />}
+      <FootLink path={SETTINGS.path} icon={SETTINGS.icon} current={settings} closed={closed}>
         {SETTINGS.label}
       </FootLink>
       {/* A public page: in a new tab, so the app stays where it was. */}
-      <a href={HELP_PATH} target="_blank" rel="noopener" className={menuItemClass({ quiet: true })}>
+      <a
+        href={HELP_PATH}
+        target="_blank"
+        rel="noopener"
+        title={closed ? text.help : undefined}
+        className={cn(menuItemClass({ quiet: true }), closed && 'justify-center px-0')}
+      >
         <HelpIcon />
-        <span>
+        <span className={cn(closed && 'sr-only')}>
           {text.help}
           <span className="sr-only"> {copy.footer.newTabHint}</span>
         </span>
@@ -47,10 +53,15 @@ export function SideFoot({ settings }: { settings: boolean }) {
       <button
         type="button"
         onClick={() => setReporting(true)}
-        className={cn(menuItemClass({ quiet: true }), 'w-full cursor-pointer text-start')}
+        title={closed ? copy.reportProblem.open : undefined}
+        className={cn(
+          menuItemClass({ quiet: true }),
+          'w-full cursor-pointer text-start',
+          closed && 'justify-center px-0',
+        )}
       >
         <FlagIcon />
-        <span>{copy.reportProblem.open}</span>
+        <span className={cn(closed && 'sr-only')}>{copy.reportProblem.open}</span>
       </button>
       <ReportProblemSheet open={reporting} onOpenChange={setReporting} />
     </div>
@@ -61,8 +72,10 @@ function FootLink({
   path,
   icon,
   current,
+  closed = false,
   children,
 }: {
+  closed?: boolean;
   path: string;
   icon: ReactNode;
   current: boolean;
@@ -76,10 +89,11 @@ function FootLink({
         followLink(event, path);
         if (event.defaultPrevented) document.documentElement.scrollTop = 0;
       }}
-      className={menuItemClass({ current, quiet: !current })}
+      title={closed ? String(children) : undefined}
+      className={cn(menuItemClass({ current, quiet: !current }), closed && 'justify-center px-0')}
     >
       {icon}
-      <span>{children}</span>
+      <span className={cn(closed && 'sr-only')}>{children}</span>
     </a>
   );
 }

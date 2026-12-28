@@ -675,7 +675,7 @@ describe('the signed-in app', () => {
     );
   });
 
-  it('shows the set-up at night, with the toggle, and the app after it stays day (#910, #1202)', async () => {
+  it('shows the set-up at night, with the toggle, and the app after it keeps the choice (#910, #1202, #1219)', async () => {
     localStorage.setItem('jd-landing-mode', 'night');
     try {
       const api = createFakeApi({ delay: 0, checkMs: 0 });
@@ -695,7 +695,7 @@ describe('the signed-in app', () => {
       await passResumeScreen();
       expect(frame()?.getAttribute('data-mode')).toBe('night');
       unmount();
-      // Past the set-up, the app's pages have no night look yet: no mode, no toggle.
+      // #1219: past the set-up, the app's pages keep the same choice, with the toggle in the header.
       await api.request('PUT', '/me/profile', {
         version: 0,
         firstName: 'Alex',
@@ -703,8 +703,10 @@ describe('the signed-in app', () => {
       });
       await renderApp(await signedIn(), {}, api);
       await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-      expect(frame()).toBeNull();
-      expect(screen.queryByRole('button', { name: /Switch to (day|night) mode/ })).toBeNull();
+      expect(frame()?.getAttribute('data-mode')).toBe('night');
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to day mode' }));
+      expect(frame()?.getAttribute('data-mode')).toBe('day');
+      expect(localStorage.getItem('jd-landing-mode')).toBe('day');
     } finally {
       localStorage.removeItem('jd-landing-mode');
     }

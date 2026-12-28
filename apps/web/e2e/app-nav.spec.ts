@@ -142,10 +142,10 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       if (large) await doubleText(page);
       await goTo(page, '/matches', 'The best jobs at each company.');
       const links = bar.getByRole('link');
-      await expect(links).toHaveText(['Today', 'Jobs', 'Applications', 'Résumés']);
+      await expect(links).toHaveText(['Dashboard', 'Jobs', 'Applications', 'Résumés']);
       // #855: every place's word is on the screen, whole; only with the text at 200% are there icons
       // alone, the words still their names.
-      for (const name of ['Today', 'Jobs', 'Applications', 'Résumés']) {
+      for (const name of ['Dashboard', 'Jobs', 'Applications', 'Résumés']) {
         await expect(bar.getByRole('link', { name, exact: true })).toBeVisible();
         const word = await boxOf(bar.getByText(name, { exact: true }));
         if (large) expect(word.width).toBeLessThanOrEqual(1 + PIXEL);
@@ -267,9 +267,9 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
   // the window's (it kept 2.25rem for the footer: a short page scrolled by that much).
   await page
     .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Today' })
+    .getByRole('link', { name: 'Dashboard' })
     .click();
-  await page.getByRole('heading', { level: 1, name: /^Good / }).waitFor();
+  await page.getByRole('heading', { level: 1, name: /^Welcome/ }).waitFor();
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   const [bar, header] = await Promise.all([boxOf(menu(page)), boxOf(page.getByRole('banner'))]);

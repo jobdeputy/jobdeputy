@@ -24,6 +24,23 @@ export function usePath(): string {
   return path;
 }
 
+/** #1219: the current query (`?stage=…`), following navigation as `usePath` does. */
+export function useSearch(): string {
+  const [search, setSearch] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.search,
+  );
+  useEffect(() => {
+    const update = () => setSearch(window.location.search);
+    window.addEventListener('popstate', update);
+    window.addEventListener(CHANGE, update);
+    return () => {
+      window.removeEventListener('popstate', update);
+      window.removeEventListener(CHANGE, update);
+    };
+  }, []);
+  return search;
+}
+
 /** Marks a history entry the app made on top of the page it came from (see `leave`). */
 const STACKED = 'jobdeputy:stacked';
 
@@ -36,7 +53,7 @@ export function navigate(
   path: string,
   { replace = false, stacked = false }: { replace?: boolean; stacked?: boolean } = {},
 ): void {
-  if (window.location.pathname === path) return;
+  if (window.location.pathname + window.location.search === path) return;
   const state = stacked ? { [STACKED]: true } : null;
   if (replace) window.history.replaceState(state, '', path);
   else window.history.pushState(state, '', path);

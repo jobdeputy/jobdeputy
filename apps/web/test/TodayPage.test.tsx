@@ -8,7 +8,10 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { readOut } from './facts-read.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
-/** #855: Today in the app: its three lists, each item's one button, and each part on its own. */
+/**
+ * #855, #1219: the dashboard: the To-do (Today and Upcoming), what's new, new jobs that fit, each
+ * item's one button, and each part on its own.
+ */
 
 type FakeApi = ReturnType<typeof createFakeApi>;
 const DAY = 86_400_000;
@@ -71,15 +74,33 @@ const said = () =>
   [...(document.getElementById('today-title')?.nextElementSibling?.children ?? [])].map(
     (each) => each.textContent,
   );
-/** A section's buttons, by their full names. */
+/** A section's buttons, by their full names (the To-do's: its rows', not its tabs'). */
 const buttons = (section: string) => {
   const region = screen.queryByRole('region', { name: section });
-  return region
-    ? within(region)
+  const within_ = region?.querySelector<HTMLElement>('[role="tabpanel"]') ?? region;
+  return within_
+    ? within(within_)
         .queryAllByRole('button')
         .map((each) => each.getAttribute('aria-label') ?? each.textContent)
     : null;
 };
+/** The To-do's rows now, then what waits (its Upcoming tab), as they were in two lists. */
+const todo = () => {
+  const rows = buttons('To-do');
+  return rows && rows.length > 0 ? rows : null;
+};
+const upcoming = () => {
+  fireEvent.click(screen.getByRole('tab', { name: /^Upcoming/ }));
+  const rows = todo();
+  fireEvent.click(screen.getByRole('tab', { name: /^Today/ }));
+  return rows;
+};
+/** What's new, as it says it. */
+const news = () =>
+  [
+    ...(screen.queryByRole('region', { name: 'What’s new' })?.querySelectorAll('li button, li p') ??
+      []),
+  ].map((each) => each.textContent);
 /** The page's filled buttons (one at most). */
 const filled = () =>
   [...document.querySelectorAll('main .bg-primary')].map((each) => each.textContent);
@@ -89,12 +110,15 @@ describe('Today', () => {
     const { api } = await account();
     const { container } = await open(api);
     await settled();
-    expect(said()).toEqual(['I found 3 jobs that fit you.']);
+    // Nothing sent yet: no week to compare, and no numbers.
+    expect(said()).toEqual([]);
+    expect(screen.queryByRole('link', { name: /: see them$/ })).toBeNull();
+    expect(news()).toEqual(['3 new jobs fit your profile']);
     expect(buttons('New jobs that fit')).toHaveLength(3);
     expect(buttons('New jobs that fit')?.[0]).toMatch(/^Keep this job: .+ at Fabrikam$/);
     expect(filled()).toEqual(['Keep this job']);
-    expect(buttons('For you to review')).toBeNull();
-    expect(buttons('Waiting')).toBeNull();
+    expect(todo()).toBeNull();
+    expect(upcoming()).toBeNull();
     expect(container.querySelector('table')).toBeNull();
   });
 
@@ -114,7 +138,9 @@ describe('Today', () => {
     await open(api);
     await settled();
     expect(said()).toEqual(['Nothing needs you today.']);
-    expect(screen.queryAllByRole('region').length).toBe(0);
+    expect(todo()).toBeNull();
+    expect(screen.queryByRole('region', { name: 'New jobs that fit' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Recent activity' })).toBeNull();
     fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Find jobs' }));
     await screen.findByRole('heading', { level: 1, name: 'Find your next job.' });
   });
@@ -158,16 +184,15 @@ describe('Today', () => {
     await api.request('GET', `/me/tailorings/${tailoring.documentId}`);
     await open(api);
     await settled();
-    expect(said()).toEqual([
-      '1 application needs you: follow up with Acme today.',
-      'A résumé is ready for you to review.',
-      'I found 5 jobs that fit you.',
+    expect(news()).toEqual([
+      '5 new jobs fit your profile',
+      'Your résumé for Globex is ready to review',
     ]);
-    expect(buttons('For you to review')).toEqual([
+    expect(todo()).toEqual([
       `Follow up today: ${BACKEND} at Acme`,
       `Review your résumé: ${BACKEND} at Globex`,
     ]);
-    expect(buttons('Waiting')).toEqual([
+    expect(upcoming()).toEqual([
       expect.stringMatching(new RegExp(`^Follow up on Jan 15, 2099: ${PLATFORM} at Acme$`)),
     ]);
     expect(filled()).toEqual(['Follow up today']);
@@ -186,11 +211,11 @@ describe('Today', () => {
     const spy = vi.spyOn(api, 'request');
     await open(api);
     await settled();
-    expect(buttons('For you to review')).toEqual([`Review the draft: ${BACKEND} at Drafted`]);
+    expect(todo()).toEqual([`Review the draft: ${BACKEND} at Drafted`]);
     expect([...document.querySelectorAll('main li p')].map(readOut)).toContain(
       'Drafted, Claude drafted your résumé',
     );
-    expect(said()[0]).toBe('A résumé is ready for you to review.');
+    expect(screen.getByRole('tab', { name: /^Today/ }).textContent).toBe('Today 1');
     // No company was opened for it, and no run was started.
     expect(spy.mock.calls.some(([, path]) => path.includes('companyKey='))).toBe(false);
     expect(spy.mock.calls.every(([method]) => method === 'GET')).toBe(true);
@@ -205,8 +230,8 @@ describe('Today', () => {
     const { api } = await account(['drafted', 'skills-drafted', 'draft-fails'], { days: 1 });
     await open(api);
     await settled();
-    expect(said()[0]).toBe('2 résumés are ready for you to review.');
-    expect(buttons('For you to review')).toHaveLength(2);
+    expect(news().filter((each) => each?.startsWith('Your résumé for'))).toHaveLength(2);
+    expect(todo()).toHaveLength(2);
   });
 
   it('a list cut at its most says how many there are', async () => {
@@ -219,7 +244,7 @@ describe('Today', () => {
     await open(api);
     await settled();
     expect(screen.getByText('Showing 1 of 21 résumés to review.')).toBeTruthy();
-    expect(said()[0]).toBe('A résumé is ready for you to review.');
+    expect(todo()).toHaveLength(1);
   });
 
   it('a résumé approved before is one to apply with, not to review', async () => {
@@ -234,8 +259,8 @@ describe('Today', () => {
     await api.request('PUT', `/me/tailorings/${tailoring.documentId}/approval`, { approved: true });
     await open(api);
     await settled();
-    expect(said()).not.toContain('A résumé is ready for you to review.');
-    expect(buttons('For you to review')?.[0]).toBe(`Apply: ${BACKEND} at Acme`);
+    expect(news()).not.toContain('Your résumé for Acme is ready to review');
+    expect(todo()?.[0]).toBe(`Apply: ${BACKEND} at Acme`);
   });
 
   it('a run it follows ends: what waits for a review is read again', async () => {
@@ -257,7 +282,7 @@ describe('Today', () => {
     });
     const spy = vi.spyOn(api, 'request');
     const menu = screen.getByRole('navigation', { name: 'Primary' });
-    fireEvent.click(within(menu).getByRole('link', { name: 'Today' }));
+    fireEvent.click(within(menu).getByRole('link', { name: 'Dashboard' }));
     await screen.findByRole('button', { name: `Review your résumé: ${BACKEND} at Acme` });
     const reads = () => spy.mock.calls.filter(([, path]) => path.includes('waiting=')).length;
     await waitFor(() => expect(reads()).toBe(2));
@@ -288,16 +313,15 @@ describe('Today', () => {
     );
     await open(api);
     await settled();
-    expect(buttons('For you to review')).toEqual([`Follow up today: ${BACKEND} at Acme`]);
-    expect(said()).toContain('1 application needs you: follow up with Acme today.');
-    expect(said()).toContain('2 applications are waiting on the employer.');
+    expect(todo()).toEqual([`Follow up today: ${BACKEND} at Acme`]);
+    expect(screen.getByRole('tab', { name: /^Upcoming/ }).textContent).toBe('Upcoming 2');
   });
 
   it('shows at most five of a list, says how many there are, and leads to them all', async () => {
     const { api } = await account(['acme', 'globex', 'initech']);
     await open(api);
     await settled();
-    expect(said()).toEqual(['I found 9 jobs that fit you.']);
+    expect(news()).toEqual(['9 new jobs fit your profile']);
     expect(buttons('New jobs that fit')).toHaveLength(5);
     expect(screen.getByText('Showing 5 of 9 jobs.')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'See all in Jobs for you' }));
@@ -306,8 +330,8 @@ describe('Today', () => {
 
   it.each([
     ['/me/applications', 'Your applications didn’t load.', 'New jobs that fit'],
-    ['/me/matches', 'Your jobs didn’t load.', 'Waiting'],
-    ['/me/first-jobs', 'Open jobs that fit didn’t load.', 'Waiting'],
+    ['/me/matches', 'Your jobs didn’t load.', 'Recent activity'],
+    ['/me/first-jobs', 'Open jobs that fit didn’t load.', 'Recent activity'],
     [
       '/me/tailorings?waiting=review',
       'What is ready for you to review didn’t load.',
@@ -324,6 +348,11 @@ describe('Today', () => {
     });
     await open(api);
     const alert = await screen.findByText(words);
+    // Said on the To-do's first tab (not only Upcoming), and never as if nothing needed the person.
+    if (path === '/me/applications')
+      expect(
+        screen.queryByText('Nothing needs you right now. Your deputy adds anything that does.'),
+      ).toBeNull();
     await settled();
     expect(screen.getByRole('region', { name: other })).toBeTruthy();
     // It may not be all: said, and never "Nothing needs you".
@@ -334,10 +363,9 @@ describe('Today', () => {
     fireEvent.click(within(again).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(words)).toBeNull());
     await settled();
-    expect(said()).toEqual([
-      expect.stringMatching(/^I found \d jobs that fit you\.$/),
-      '1 application is waiting on the employer.',
-    ]);
+    // All of it now: one line on the week, and nothing said to be missing.
+    expect(said()).toHaveLength(1);
+    expect(said()).not.toContain('Part of this page didn’t load, so there may be more.');
   });
 
   it('ends with how many open jobs the search finds, when the API says (#1025)', async () => {
@@ -346,8 +374,8 @@ describe('Today', () => {
     await open(api);
     const card = await screen.findByRole('region', { name: 'What’s out there' });
     expect(screen.getAllByRole('region').at(-1)).toBe(card);
-    // The greeting counts the few listed, and the filled button stays the first job's.
-    expect(said()).toEqual(['I found 3 jobs that fit you.']);
+    // What's new counts the few listed, and the filled button stays the first job's.
+    expect(news()).toEqual(['3 new jobs fit your profile']);
     expect(filled()).toEqual(['Keep this job']);
     fireEvent.click(within(card).getByRole('link', { name: 'Find jobs' }));
     await screen.findByRole('heading', { level: 1, name: 'Find your next job.' });
@@ -365,7 +393,7 @@ describe('Today', () => {
     });
     await open(api);
     await settled();
-    expect(said()).toEqual(['I found 9 jobs that fit you.']);
+    expect(news()).toEqual(['9 new jobs fit your profile']);
     expect(screen.queryByRole('region', { name: 'What’s out there' })).toBeNull();
     answer();
     await screen.findByRole('region', { name: 'What’s out there' });
@@ -386,7 +414,7 @@ describe('Today', () => {
       expect(spy.mock.calls.some(([, path]) => path === '/me/first-jobs')).toBe(true),
     );
     await act(() => new Promise((done) => setTimeout(done, 30)));
-    expect(said()).toEqual(['I found 9 jobs that fit you.']);
+    expect(news()).toEqual(['9 new jobs fit your profile']);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('region', { name: 'What’s out there' })).toBeNull();
   });

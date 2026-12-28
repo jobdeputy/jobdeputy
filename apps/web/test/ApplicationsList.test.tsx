@@ -8,6 +8,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
 import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
+import { navigate } from '../src/lib/router.ts';
 import { readOut } from './facts-read.ts';
 
 /** A link pressed here never navigates (happy-dom would open the employer's real page). */
@@ -1000,5 +1001,32 @@ describe('a card opens its job (#121 slice 7)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     // Not left naming it: a later read never opens it unasked.
     await waitFor(() => expect(window.location.pathname).toBe('/applications'));
+  });
+
+  it('shows one stage at a time from its tab, and All brings them all back (#1219)', async () => {
+    const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
+    await api.request('PUT', `/me/jobs/${byTitle.get(BACKEND)?.jobId}/stage`, {
+      stage: 'interviewing',
+      from: 'applied',
+    });
+    window.history.replaceState(null, '', '/applications?stage=interviewing');
+    renderPage(api);
+    const tabs = within(await screen.findByRole('navigation', { name: 'Applications by stage' }));
+    await waitFor(() => expect(titles()).toEqual([BACKEND]));
+    expect(tabs.getByRole('link', { current: 'page' }).textContent).toBe('Interviewing1');
+    // A press here never navigates (stayHere): go where the tab points, as it would.
+    const go = (name: RegExp) =>
+      act(() => navigate(tabs.getByRole('link', { name }).getAttribute('href') ?? ''));
+    go(/^Awaiting a reply/);
+    await waitFor(() => expect(titles()).toEqual([PLATFORM]));
+    expect(window.location.search).toBe('?stage=awaiting');
+    // A stage with none: said so, not as if there were no applications at all.
+    go(/^Offers/);
+    expect(await screen.findByText('No applications at this stage.')).toBeTruthy();
+    expect(screen.queryByText('No applications yet')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download my applications' })).toBeTruthy();
+    go(/^All/);
+    await waitFor(() => expect(titles()).toEqual([PLATFORM, BACKEND]));
+    expect(window.location.search).toBe('');
   });
 });

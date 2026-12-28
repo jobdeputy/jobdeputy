@@ -37,6 +37,12 @@ const show = (page: Page, steps: Screen['steps'], before?: Screen['before']) =>
   });
 const title = (page: Page) => page.getByRole('heading', { level: 1, name: TODAY_TITLE });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+/** #1219: the To-do, on its Today or Upcoming tab. */
+async function todo(page: Page, tab: 'Today' | 'Upcoming' = 'Today') {
+  const panel = section(page, 'To-do');
+  await panel.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+  return panel.getByRole('tabpanel');
+}
 
 /** At `width`: nothing wider than the screen or cut in its section, nothing left under the bar. */
 async function expectFits(page: Page, width: number) {
@@ -69,12 +75,14 @@ async function expectFits(page: Page, width: number) {
 test('right after the set-up: open jobs that fit, and one clear next step', async ({ page }) => {
   test.setTimeout(120_000);
   await show(page, toToday);
-  await expect(title(page)).toHaveText('Good afternoon, Alex.');
+  // Just signed up: welcomed, not welcomed back.
+  await expect(title(page)).toHaveText('Welcome, Alex.');
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByText('I found 3 jobs that fit you.')).toBeVisible();
+  await expect(section(page, 'What’s new').getByText('3 new jobs fit your profile')).toBeVisible();
   await expect(section(page, 'New jobs that fit').getByRole('button')).toHaveCount(3);
-  // Nothing empty: no other section, no table.
-  await expect(page.getByRole('main').getByRole('region')).toHaveCount(1);
+  // Nothing sent yet: no numbers, no activity, no table.
+  await expect(page.getByRole('link', { name: /: see them$/ })).toHaveCount(0);
+  await expect(section(page, 'Recent activity')).toHaveCount(0);
   await expect(page.getByRole('table')).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
 
@@ -94,19 +102,23 @@ test('right after the set-up: open jobs that fit, and one clear next step', asyn
 test('one of each: every item’s button opens its place, and Back comes back', async ({ page }) => {
   test.setTimeout(180_000);
   await show(page, toTodayFull);
-  await expect(page.getByRole('status').filter({ hasText: 'needs you' })).toHaveText(
-    /^1 application needs you: follow up with Acme today\.A résumé is ready for you to review\.I found 3 jobs that fit you\.$/,
+  await expect(
+    section(page, 'What’s new').getByText('Your résumé for Globex is ready to review'),
+  ).toBeVisible();
+  // The numbers: one sent, each opening Applications at its stage.
+  await expect(page.getByRole('link', { name: /^\d+ Applications: see them$/ })).toHaveAttribute(
+    'href',
+    '/applications',
   );
-  const review = section(page, 'For you to review');
   const found = section(page, 'New jobs that fit');
-  const waiting = section(page, 'Waiting');
   // Each item: one button, which names its job.
-  for (const list of [review, found, waiting]) {
+  for (const list of [await todo(page, 'Upcoming'), await todo(page), found]) {
     for (const item of await list.getByRole('listitem').all()) {
       await expect(item.getByRole('button')).toHaveCount(1);
       await expect(item.getByRole('button')).toHaveAccessibleName(/: .+ at .+$/);
     }
   }
+  const review = await todo(page);
   await expect(found.getByRole('listitem')).toHaveCount(3);
   await expectNoAccessibilityViolations(page);
 
@@ -128,6 +140,7 @@ test('one of each: every item’s button opens its place, and Back comes back', 
   await openToday(page);
 
   // One waiting: the day to follow up, at the follow-up.
+  const waiting = await todo(page, 'Upcoming');
   await waiting.getByRole('button', { name: /^Follow up on Dec \d+: Platform Engineer/ }).click();
   await expect(page.getByRole('dialog', { name: /^Platform Engineer/ })).toBeVisible();
   await expect(page).toHaveURL(/\/applications\/[^/]+#follow-up$/);
@@ -138,10 +151,12 @@ test('one of each: every item’s button opens its place, and Back comes back', 
 test('a draft saved while the app was closed shows on the first load (#889)', async ({ page }) => {
   test.setTimeout(120_000);
   await show(page, toToday, readBefore);
-  const review = section(page, 'For you to review');
+  const review = await todo(page);
   await expect(review.getByRole('listitem')).toHaveCount(1);
   await expect(review.getByText('Claude drafted your résumé', { exact: true })).toBeVisible();
-  await expect(page.getByText('A résumé is ready for you to review.')).toBeVisible();
+  await expect(
+    section(page, 'What’s new').getByText('Your résumé for Drafted is ready to review'),
+  ).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await review.getByRole('button', { name: `Review the draft: ${BACKEND} at Drafted` }).click();
@@ -200,7 +215,8 @@ test('jobs kept come first, and open ones wait while a search runs', async ({ pa
   ]);
   // One search at a time: said to be unavailable, and still in reach of the keyboard.
   await expect(buttons.last()).toHaveAttribute('aria-disabled', 'true');
-  await expect(section(page, 'Waiting').getByRole('listitem')).toHaveCount(0);
+  await expect((await todo(page, 'Upcoming')).getByRole('listitem')).toHaveCount(0);
+  await todo(page);
   await expectNoAccessibilityViolations(page);
   await press(buttons.first());
   await expect(page.getByRole('dialog', { name: BACKEND })).toBeVisible();
@@ -212,7 +228,8 @@ test('nothing for the person: says so, with one way on', async ({ page }) => {
   test.setTimeout(120_000);
   await show(page, toTodayNothing);
   await expect(page.getByText('Nothing needs you today.')).toBeVisible();
-  await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
+  await expect(section(page, 'New jobs that fit')).toHaveCount(0);
+  await expect(section(page, 'Recent activity')).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
   await page.getByRole('main').getByRole('link', { name: 'Find jobs' }).click();
   await expect(page).toHaveURL(/\/search$/);
@@ -222,7 +239,8 @@ test('the applications failing leaves the jobs, and says it may not be all', asy
   test.setTimeout(120_000);
   await show(page, toTodayFailed, applicationsDown);
   await expect(section(page, 'New jobs that fit').getByRole('listitem')).not.toHaveCount(0);
-  const waiting = section(page, 'Waiting');
+  // Said on the To-do's first tab, under whatever is there.
+  const waiting = await todo(page);
   await expect(waiting.getByRole('alert')).toHaveText('Your applications didn’t load.');
   await expect(
     page.getByText('Part of this page didn’t load, so there may be more.'),
@@ -231,8 +249,6 @@ test('the applications failing leaves the jobs, and says it may not be all', asy
   await page.evaluate(() => sessionStorage.removeItem('jobdeputy.fake-api.down'));
   // By keyboard: a click on it gives it no focus in Safari.
   await waiting.getByRole('button', { name: 'Try again' }).press('Enter');
-  await expect(waiting).toHaveCount(0);
+  await expect(waiting.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText(/^Part of this page/)).toHaveCount(0);
-  // The button went with its section: the page's title has the focus.
-  await expect(title(page)).toBeFocused();
 });

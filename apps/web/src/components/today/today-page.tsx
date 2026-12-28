@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { BriefcaseIcon, ClipboardIcon, DocumentIcon } from '@/components/icons.tsx';
 import { nextThing } from '@/components/jobs/application-next.ts';
 import { nextCoolingEnd, useRedrawAt } from '@/components/jobs/cooldown.ts';
 import { type Fact, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
@@ -16,9 +15,9 @@ import {
   SEARCH_TAB,
 } from '@/components/jobs/tabs.ts';
 import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
-import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
-import { briefing, greeting } from '@/components/today/briefing.ts';
+import { briefing } from '@/components/today/briefing.ts';
+import { Dashboard, isNewAccount, type Notice, weekLine } from '@/components/today/dashboard.tsx';
 import { OpenJobsCard } from '@/components/today/open-jobs-card.tsx';
 import { TodayItem } from '@/components/today/today-item.tsx';
 import {
@@ -38,7 +37,7 @@ import {
 } from '@/components/today/today-items.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
-import { copy, fill } from '@/copy/index.ts';
+import { copy, fill, plural } from '@/copy/index.ts';
 import { useSearchPreferences } from '@/lib/api/answers.ts';
 import { crawlName, crawlStage, isCrawling, isStalled, useLatestCrawl } from '@/lib/api/crawls.ts';
 import { draftedByName } from '@/lib/api/drafts.ts';
@@ -67,8 +66,9 @@ import { followLink, navigate } from '@/lib/router.ts';
 const text = copy.today;
 
 /**
- * #855: Today, where the app opens (HOME_PAGE): the deputy's briefing (`briefing`), then what needs
- * the person, new jobs that fit, and what waits, each item with one button that opens the place its
+ * #855, #1219: the dashboard, where the app opens (HOME_PAGE): a welcome and this week, the numbers,
+ * the To-do (what needs the person now, and what waits), what's new, new jobs that fit and the
+ * latest changes (components/today/dashboard.tsx), each item with one button that opens the place its
  * next step is taken. From what Jobs for you and Applications already read, by the rules in
  * today-items.ts: nothing is stored, nothing here applies for anyone or tailors a résumé.
  * Last, how many open jobs the saved search finds (#1025), when the API says.
@@ -143,290 +143,361 @@ export function TodayPage({
   });
   const failed = appsFailed || matchesFailed || reviewFailed || apps.restFailed || open.failed;
 
+  const nothing = read && say.length === 0 && !failed;
+  const week = weekLine(applications);
+  const notices = yourNotices({
+    found: fresh.length + openShown.length,
+    review,
+    applications,
+    waiting,
+  });
+
   return (
-    <div ref={root} className="grid w-full max-w-[880px] content-start gap-8">
-      {jobs.watching.map((companyKey) => (
-        <RunWatcher key={companyKey} companyKey={companyKey} onDone={jobs.unwatch} />
-      ))}
-      <Briefing name={firstName(profile)} sentences={read ? say : null} partly={failed} />
-
-      {(due.length + review.length + apply.length > 0 || reviewFailed) && (
-        <Section
-          id="today-review"
-          icon={<DocumentIcon className="size-[22px]" />}
-          title={text.review.title}
-        >
-          {due.length + review.length + apply.length > 0 && (
-            <Items>
-              {due.slice(0, MOST_SHOWN).map((job) => (
+    <Dashboard
+      root={root}
+      name={firstName(profile)}
+      isNew={isNewAccount(profile)}
+      status={
+        !read ? (
+          <p className="m-0">{text.checking}</p>
+        ) : (
+          <>
+            {nothing ? (
+              <p className="m-0">{text.nothing}</p>
+            ) : (
+              week && <p className="m-0">{week}</p>
+            )}
+            {failed && <p className="m-0">{text.partly}</p>}
+          </>
+        )
+      }
+      statusAfter={
+        nothing && (
+          <Button asChild className="mt-2 min-h-11">
+            <a href={SEARCH_TAB.path} onClick={(event) => followLink(event, SEARCH_TAB.path)}>
+              {text.toSearch}
+            </a>
+          </Button>
+        )
+      }
+      notices={notices}
+      applications={applications}
+      showNumbers={appsRead && !appsFailed && applications.length > 0}
+      today={{
+        count: due.length + review.length + apply.length,
+        rows: due.length + review.length + apply.length > 0 && (
+          <Items>
+            {due.slice(0, MOST_SHOWN).map((job) => (
+              <TodayItem
+                key={job.jobId}
+                title={job.title}
+                company={companyName(job)}
+                facts={applied(job)}
+                action={copy.applicationsPage.list.next.due}
+                main={isFirst()}
+                onAct={() => openApplication(job, FOLLOW_UP_HASH)}
+              />
+            ))}
+            {[...review, ...apply].map((item) => (
+              <TodayItem
+                key={item.job.jobId}
+                title={item.job.title}
+                company={companyName(item.job)}
+                {...toAct(item)}
+                main={isFirst()}
+                onAct={() => openJob(item.job)}
+              />
+            ))}
+          </Items>
+        ),
+        after: (reviewFailed || inAll !== undefined || due.length > MOST_SHOWN) && (
+          <>
+            {reviewFailed && (
+              <Failed query={toReview} message={text.review.failed} onRetry={toReview.refetch} />
+            )}
+            {inAll !== undefined && (
+              <More
+                shown={fill(text.shownReview, counts(review.length, inAll))}
+                path={MATCHES_TAB.path}
+                label={text.found.seeAll}
+              />
+            )}
+            {due.length > MOST_SHOWN && (
+              <More
+                shown={fill(text.shownDue, counts(MOST_SHOWN, due.length))}
+                path={APPLICATIONS_TAB.path}
+                label={text.review.seeDue}
+              />
+            )}
+          </>
+        ),
+      }}
+      upcoming={{
+        count: waiting.length,
+        rows: waiting.length > 0 && (
+          <Items>
+            {waiting.slice(0, MOST_SHOWN).map((job) => {
+              const next = nextThing(job);
+              const planned = next?.kind === 'planned';
+              return (
                 <TodayItem
                   key={job.jobId}
                   title={job.title}
                   company={companyName(job)}
-                  facts={applied(job)}
-                  action={copy.applicationsPage.list.next.due}
-                  main={isFirst()}
-                  onAct={() => openApplication(job, FOLLOW_UP_HASH)}
+                  facts={planned ? applied(job) : factOf('next', next?.words)}
+                  action={planned ? next.words : text.waiting.open}
+                  // Nothing waits for the person here, so it is never the filled one.
+                  main={false}
+                  onAct={() => openApplication(job, planned ? FOLLOW_UP_HASH : '')}
                 />
-              ))}
-              {[...review, ...apply].map((item) => (
-                <TodayItem
-                  key={item.job.jobId}
-                  title={item.job.title}
-                  company={companyName(item.job)}
-                  {...toAct(item)}
-                  main={isFirst()}
-                  onAct={() => openJob(item.job)}
-                />
-              ))}
-            </Items>
+              );
+            })}
+          </Items>
+        ),
+        after: waiting.length > 0 && (
+          <>
+            {waiting.length > 0 && (
+              <More
+                shown={
+                  waiting.length > MOST_SHOWN
+                    ? fill(text.shown, counts(MOST_SHOWN, waiting.length))
+                    : null
+                }
+                path={APPLICATIONS_TAB.path}
+                label={text.waiting.seeAll}
+              />
+            )}
+          </>
+        ),
+      }}
+      todoFoot={
+        (search || atWork.length > 0 || appsFailed || apps.restFailed) && (
+          <>
+            {(search || atWork.length > 0) && (
+              <div className="mt-3 grid gap-2 text-sm text-ink-soft [overflow-wrap:anywhere]">
+                {search && (
+                  <p className="m-0">
+                    {fill(copy.jobsPage.working[crawlStage(search)], { host: crawlName(search) })}
+                  </p>
+                )}
+                {atWork.map((company) => (
+                  <p key={company} className="m-0">
+                    {fill(text.waiting.tailoring, { company })}
+                  </p>
+                ))}
+              </div>
+            )}
+            {appsFailed && (
+              <Failed query={apps} message={text.waiting.failed} onRetry={apps.refetch} />
+            )}
+            {apps.restFailed && (
+              <Failed
+                query={apps}
+                message={copy.applicationsPage.list.restFailed}
+                onRetry={apps.retryRest}
+              />
+            )}
+          </>
+        )
+      }
+      found={
+        fresh.length + openShown.length > 0 || matchesFailed || open.failed
+          ? {
+              count: fresh.length + openShown.length,
+              rows: (
+                <>
+                  {matchesFailed && (
+                    <Failed
+                      query={matches}
+                      message={text.found.jobsFailed}
+                      onRetry={matches.refetch}
+                    />
+                  )}
+                  {fresh.length + openShown.length > 0 && (
+                    <Items>
+                      {fresh.slice(0, MOST_SHOWN).map((job) => (
+                        <TodayItem
+                          key={job.jobId}
+                          title={job.title}
+                          company={companyName(job)}
+                          facts={[...whereFacts(job), ...posted(job), ...picked(job)]}
+                          marks={
+                            <>
+                              {isFresh(job) && <Fresh />}
+                              <FitLabel fit={fitOf(job)} />
+                            </>
+                          }
+                          action={copy.matchesPage.next.start}
+                          main={isFirst()}
+                          onAct={() => openJob(job)}
+                        />
+                      ))}
+                      {openShown.map((job) => (
+                        <TodayItem
+                          key={job.jobUrl}
+                          title={job.title}
+                          company={job.companyName}
+                          href={job.jobUrl}
+                          facts={[
+                            ...whereFacts({
+                              locations: job.locations.map((place) => ({ text: place })),
+                              ...(job.workplace ? { workplace: job.workplace } : {}),
+                            }),
+                            ...posted(job),
+                          ]}
+                          marks={isFresh(job) && <Fresh />}
+                          credit={job.credit}
+                          action={firstText.add}
+                          opens={false}
+                          main={isFirst()}
+                          pending={keeping.sending === job.jobUrl}
+                          pendingLabel={firstText.adding}
+                          blocked={
+                            keeping.working ||
+                            (keeping.sending !== null && keeping.sending !== job.jobUrl)
+                          }
+                          note={<KeepNote keeping={keeping} job={job} />}
+                          onAct={() => void keeping.keep(job)}
+                        />
+                      ))}
+                    </Items>
+                  )}
+                </>
+              ),
+              after: (
+                <>
+                  {open.failed && (
+                    <Failed query={open} message={text.found.openFailed} onRetry={open.retry} />
+                  )}
+                  {!matchesFailed && (
+                    <More
+                      shown={
+                        fresh.length > MOST_SHOWN
+                          ? fill(text.shownJobs, counts(MOST_SHOWN, fresh.length))
+                          : null
+                      }
+                      path={MATCHES_TAB.path}
+                      label={text.found.seeAll}
+                    />
+                  )}
+                </>
+              ),
+            }
+          : null
+      }
+      after={
+        <>
+          {jobs.watching.map((companyKey) => (
+            <RunWatcher key={companyKey} companyKey={companyKey} onDone={jobs.unwatch} />
+          ))}
+          {/* Last: the dashboard is first about what needs the person. */}
+          <OpenJobsCard counts={open.counts} />
+          {/* What is still on its way, in the place it will take: after what is here already. */}
+          {apps.loadingRest && (
+            <p role="status" className="m-0 text-sm text-muted-foreground">
+              {copy.applicationsPage.list.loadingRest}
+            </p>
           )}
-          {reviewFailed && (
-            <Failed query={toReview} message={text.review.failed} onRetry={toReview.refetch} />
-          )}
-          {inAll !== undefined && (
-            <More
-              shown={fill(text.shownReview, counts(review.length, inAll))}
-              path={MATCHES_TAB.path}
-              label={text.found.seeAll}
-            />
-          )}
-          {due.length > MOST_SHOWN && (
-            <More
-              shown={fill(text.shownDue, counts(MOST_SHOWN, due.length))}
-              path={APPLICATIONS_TAB.path}
-              label={text.review.seeDue}
-            />
-          )}
-        </Section>
-      )}
-
-      {(fresh.length + openShown.length > 0 || matchesFailed || open.failed) && (
-        <Section
-          id="today-found"
-          icon={<BriefcaseIcon className="size-[22px]" />}
-          title={text.found.title}
-        >
-          {matchesFailed && (
-            <Failed query={matches} message={text.found.jobsFailed} onRetry={matches.refetch} />
-          )}
-          {fresh.length + openShown.length > 0 && (
-            <Items>
-              {fresh.slice(0, MOST_SHOWN).map((job) => (
-                <TodayItem
-                  key={job.jobId}
-                  title={job.title}
-                  company={companyName(job)}
-                  facts={[...whereFacts(job), ...posted(job), ...picked(job)]}
-                  marks={
-                    <>
-                      {isFresh(job) && <Fresh />}
-                      <FitLabel fit={fitOf(job)} />
-                    </>
-                  }
-                  action={copy.matchesPage.next.start}
-                  main={isFirst()}
-                  onAct={() => openJob(job)}
-                />
-              ))}
-              {openShown.map((job) => (
-                <TodayItem
-                  key={job.jobUrl}
-                  title={job.title}
-                  company={job.companyName}
-                  href={job.jobUrl}
-                  facts={[
-                    ...whereFacts({
-                      locations: job.locations.map((place) => ({ text: place })),
-                      ...(job.workplace ? { workplace: job.workplace } : {}),
-                    }),
-                    ...posted(job),
-                  ]}
-                  marks={isFresh(job) && <Fresh />}
-                  credit={job.credit}
-                  action={firstText.add}
-                  opens={false}
-                  main={isFirst()}
-                  pending={keeping.sending === job.jobUrl}
-                  pendingLabel={firstText.adding}
-                  blocked={
-                    keeping.working || (keeping.sending !== null && keeping.sending !== job.jobUrl)
-                  }
-                  note={<KeepNote keeping={keeping} job={job} />}
-                  onAct={() => void keeping.keep(job)}
-                />
-              ))}
-            </Items>
-          )}
-          {open.failed && (
-            <Failed query={open} message={text.found.openFailed} onRetry={open.retry} />
-          )}
-          {!matchesFailed && (
-            <More
-              shown={
-                fresh.length > MOST_SHOWN
-                  ? fill(text.shownJobs, counts(MOST_SHOWN, fresh.length))
-                  : null
-              }
-              path={MATCHES_TAB.path}
-              label={text.found.seeAll}
-            />
-          )}
-        </Section>
-      )}
-
-      {(waiting.length + atWork.length > 0 || search || appsFailed || apps.restFailed) && (
-        <Section
-          id="today-waiting"
-          icon={<ClipboardIcon className="size-[22px]" />}
-          title={text.waiting.title}
-        >
-          {(search || atWork.length > 0) && (
-            <div className="mt-5 grid gap-2 text-sm text-ink-soft [overflow-wrap:anywhere]">
-              {search && (
-                <p className="m-0">
-                  {fill(copy.jobsPage.working[crawlStage(search)], { host: crawlName(search) })}
-                </p>
-              )}
-              {atWork.map((company) => (
-                <p key={company} className="m-0">
-                  {fill(text.waiting.tailoring, { company })}
-                </p>
-              ))}
-            </div>
-          )}
-          {waiting.length > 0 && (
-            <Items>
-              {waiting.slice(0, MOST_SHOWN).map((job) => {
-                const next = nextThing(job);
-                const planned = next?.kind === 'planned';
-                return (
-                  <TodayItem
-                    key={job.jobId}
-                    title={job.title}
-                    company={companyName(job)}
-                    facts={planned ? applied(job) : factOf('next', next?.words)}
-                    action={planned ? next.words : text.waiting.open}
-                    // Nothing waits for the person here, so it is never the filled one.
-                    main={false}
-                    onAct={() => openApplication(job, planned ? FOLLOW_UP_HASH : '')}
-                  />
-                );
-              })}
-            </Items>
-          )}
-          {appsFailed && (
-            <Failed query={apps} message={text.waiting.failed} onRetry={apps.refetch} />
-          )}
-          {apps.restFailed && (
-            <Failed
-              query={apps}
-              message={copy.applicationsPage.list.restFailed}
-              onRetry={apps.retryRest}
-            />
-          )}
-          {waiting.length > 0 && (
-            <More
-              shown={
-                waiting.length > MOST_SHOWN
-                  ? fill(text.shown, counts(MOST_SHOWN, waiting.length))
-                  : null
-              }
-              path={APPLICATIONS_TAB.path}
-              label={text.waiting.seeAll}
-            />
-          )}
-        </Section>
-      )}
-
-      {/* Last: Today is first about what needs the person. */}
-      <OpenJobsCard counts={open.counts} />
-
-      {/* What is still on its way, in the place it will take: after what is here already. */}
-      {apps.loadingRest && (
-        <p role="status" className="m-0 text-sm text-muted-foreground">
-          {copy.applicationsPage.list.loadingRest}
-        </p>
-      )}
-      <QueryRegion
-        query={{
-          data: undefined,
-          isLoading: !read && !apps.loadingRest,
-          isPending: !read,
-          isFetching: !read,
-          isPaused: latest.isPaused || apps.isPaused || matches.isPaused || toReview.isPaused,
-          isError: false,
-        }}
-        skeleton={{ kind: 'rows', rows: 4 }}
-        label={text.loading}
-        error={null}
-      >
-        {() => null}
-      </QueryRegion>
-    </div>
+          <QueryRegion
+            query={{
+              data: undefined,
+              isLoading: !read && !apps.loadingRest,
+              isPending: !read,
+              isFetching: !read,
+              isPaused: latest.isPaused || apps.isPaused || matches.isPaused || toReview.isPaused,
+              isError: false,
+            }}
+            skeleton={{ kind: 'rows', rows: 4 }}
+            label={text.loading}
+            error={null}
+          >
+            {() => null}
+          </QueryRegion>
+        </>
+      }
+    />
   );
 }
+
+/**
+ * #1215: what the person should know, from their own data only: new jobs that fit, résumés ready
+ * to review, offers, and applications with no reply for 3 weeks. JobDeputy's own notices (to
+ * everyone) join these once they are stored.
+ */
+function yourNotices({
+  found,
+  review,
+  applications,
+  waiting,
+}: {
+  found: number;
+  review: StandingJob[];
+  applications: readonly JobSummary[];
+  waiting: readonly JobSummary[];
+}): Notice[] {
+  const words = copy.today.dashboard.notices;
+  const short = (at: string | undefined) => dayHere(at) ?? '';
+  const stalled = waiting.filter(
+    (job) =>
+      job.status === 'applied' &&
+      job.appliedAt !== undefined &&
+      Date.now() - Date.parse(job.appliedAt) > STALLED_MS,
+  );
+  return [
+    ...(found > 0
+      ? [
+          {
+            key: 'matches',
+            from: 'you' as const,
+            words: plural(words.matches, found),
+            when: '',
+            onOpen: () => navigate(MATCHES_TAB.path),
+          },
+        ]
+      : []),
+    ...review.map((item) => ({
+      key: `resume-${item.job.jobId}`,
+      from: 'you' as const,
+      words: fill(words.resume, { company: companyName(item.job) }),
+      when: '',
+      onOpen: () => openJob(item.job),
+    })),
+    ...applications
+      .filter((job) => job.status === 'offer')
+      .map((job) => ({
+        key: `offer-${job.jobId}`,
+        from: 'you' as const,
+        words: fill(words.offer, { company: companyName(job) }),
+        when: short(job.stageAt),
+        onOpen: () => openApplication(job, ''),
+      })),
+    ...(stalled.length > 0
+      ? [
+          {
+            key: 'stalled',
+            from: 'you' as const,
+            words: plural(words.stalled, stalled.length),
+            when: '',
+            onOpen: () => navigate(`${APPLICATIONS_TAB.path}?stage=awaiting`),
+          },
+        ]
+      : []),
+  ];
+}
+
+/** No reply for this long: said in What's new. */
+const STALLED_MS = 21 * 24 * 60 * 60 * 1000;
 
 const firstText = copy.matchesPage.firstJobs;
 
-/** The greeting and what is true now; `sentences` null while it is still being checked. */
-function Briefing({
-  name,
-  sentences,
-  partly,
-}: {
-  name: string | undefined;
-  sentences: string[] | null;
-  partly: boolean;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  // As every page's title: it takes the focus when the page comes on, so the change is announced.
-  useEffect(() => heading.current?.focus(), []);
-  const nothing = sentences?.length === 0 && !partly;
-  return (
-    <div className="grid justify-items-start gap-3">
-      <h1
-        id="today-title"
-        tabIndex={-1}
-        ref={heading}
-        className="m-0 font-display text-[clamp(2rem,7vw,2.75rem)] leading-[1.05] font-medium tracking-[-0.045em] text-balance outline-none [overflow-wrap:anywhere]"
-      >
-        {greeting(new Date().getHours(), name)}
-      </h1>
-      <div role="status" className="grid gap-1 text-lg leading-snug text-ink">
-        {sentences === null ? (
-          <p className="m-0 text-muted-foreground">{text.checking}</p>
-        ) : (
-          <>
-            {sentences.map((sentence) => (
-              <p key={sentence} className="m-0 [overflow-wrap:anywhere]">
-                {sentence}
-              </p>
-            ))}
-            {nothing && <p className="m-0">{text.nothing}</p>}
-            {partly && <p className="m-0 text-base text-muted-foreground">{text.partly}</p>}
-          </>
-        )}
-      </div>
-      {nothing && (
-        <Button asChild className="min-h-11">
-          <a href={SEARCH_TAB.path} onClick={(event) => followLink(event, SEARCH_TAB.path)}>
-            {text.toSearch}
-          </a>
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function Items({ children }: { children: ReactNode }) {
-  return <ul className="m-0 mt-5 grid list-none gap-0 p-0">{children}</ul>;
+  return <ul className="m-0 mt-2 grid list-none gap-0 p-0">{children}</ul>;
 }
 
 /** Under a list: how much of it shows, when not all, and the page with the rest. */
 function More({ shown, path, label }: { shown: string | null; path: string; label: string }) {
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2 text-sm">
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2 text-sm">
       {shown && <p className="m-0 text-muted-foreground">{shown}</p>}
       <a
         href={path}
@@ -449,7 +520,7 @@ function Failed({
   onRetry: () => unknown;
 }) {
   return (
-    <div className="mt-5">
+    <div className="mt-3">
       <LoadFailed
         error={query.error}
         message={message}
