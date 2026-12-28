@@ -29,7 +29,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). By contr
    ```
 
 3. Commit in small, focused steps. Imperative subject line, for example "Add crawl request endpoint".
-4. Before opening it, self-review the change (agents run `/code-review`; fix what it finds or say in the PR why not). Push and open a pull request into `main`. Fill in **every** section of the PR template, including test proof and the security review.
+4. Before opening it, self-review the change (agents run their tool's code review: `/code-review` in Claude Code, `/review` in Codex; fix what it finds or say in the PR why not). Push and open a pull request into `main`. Fill in **every** section of the PR template, including test proof and the security review.
 5. CI must pass. Resolve review comments.
 6. **Squash merge** into `main`, then delete the branch.
 

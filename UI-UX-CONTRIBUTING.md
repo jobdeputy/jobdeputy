@@ -58,7 +58,7 @@ Read this before any work labelled `ui/ux`: a new screen, a change to one, or a 
 
 ## 7. Review and hand-over
 
-- **Automatic review (required):** before asking for review, run an automatic review of the PR's changes against this file (an agent runs `/code-review` on the branch and checks every section here; a person asks an agent to). Fix everything it finds, or say in the PR why a finding doesn't apply. Run it again after big changes.
+- **Automatic review (required):** before asking for review, run an automatic review of the PR's changes against this file (an agent runs its tool's code review on the branch, such as `/code-review` in Claude Code or `/review` in Codex, and checks every section here; a person asks an agent to). Fix everything it finds, or say in the PR why a finding doesn't apply. Run it again after big changes.
 - A senior UI review against the prototype: spacing, type sizes, alignment, colours and wording consistent with the rest of the app. Fix what it finds before hand-over.
 - The PR shows the screens on phone, tablet and desktop, by day and night (the CI comment), and names the tests in *How it was tested*.
 - A PR is ready only when every check is green.
