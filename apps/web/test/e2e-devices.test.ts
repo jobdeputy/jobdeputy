@@ -10,7 +10,6 @@ import {
   PROOF_DEVICES,
   PROOF_FILES,
   projectsFor,
-  SCREENSHOT_FILES,
 } from '../e2e/devices.ts';
 
 // #622 (decision 0012, amended): a pull request's browser tests run on three of the seven
@@ -18,7 +17,7 @@ import {
 const names = (tier: 'all' | 'pr') => projectsFor(tier).map((project) => project.name);
 
 describe('the browser tests’ devices', () => {
-  it('are all seven (and the big phone’s screenshots) unless a pull request asks for fewer', () => {
+  it('are all seven unless a pull request asks for fewer', () => {
     expect(names('all')).toEqual([
       'desktop-chrome',
       'desktop-firefox',
@@ -27,13 +26,8 @@ describe('the browser tests’ devices', () => {
       'iphone',
       'pixel',
       'small-phone',
-      'big-phone',
     ]);
-    // Every test on the seven; the big phone (#1238) only the screenshot proof, even on main.
-    const all = projectsFor('all');
-    expect(all.filter((project) => project.testMatch === undefined)).toHaveLength(7);
-    expect(all.find((project) => project.name === 'big-phone')?.testMatch).toBe(SCREENSHOT_FILES);
-    expect(all.find((project) => project.name === 'big-phone')?.use?.viewport?.width).toBe(430);
+    expect(projectsFor('all').every((project) => project.testMatch === undefined)).toBe(true);
     expect(deviceTier(undefined)).toBe('all');
     expect(deviceTier('')).toBe('all');
     expect(deviceTier('all')).toBe('all');
@@ -69,11 +63,8 @@ describe('the browser tests’ devices', () => {
 
   it('on a pull request: the tablet takes only the screenshot proof and the look comparisons', () => {
     const proof = projectsFor('pr').filter((project) => project.testMatch !== undefined);
-    expect(proof.map((project) => project.name)).toEqual(['ipad', 'big-phone']);
+    expect(proof.map((project) => project.name)).toEqual(['ipad']);
     expect(proof[0]?.testMatch).toBe(PROOF_FILES);
-    // #1238: the big phone takes the screenshot proof only, not the look comparisons.
-    expect(proof[1]?.testMatch).toBe(SCREENSHOT_FILES);
-    expect(SCREENSHOT_FILES.test('/repo/apps/web/e2e/visual.spec.ts')).toBe(false);
     expect(PROOF_FILES.test('/repo/apps/web/e2e/screenshots.spec.ts')).toBe(true);
     expect(PROOF_FILES.test('/repo/apps/web/e2e/visual.spec.ts')).toBe(true);
     expect(PROOF_FILES.test('/repo/apps/web/e2e/landing.spec.ts')).toBe(false);

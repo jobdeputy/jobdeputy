@@ -78,13 +78,6 @@ esac
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('publish-ui-screenshots.sh', () => {
-  it('shows every device that takes the proof, the 430px big phone too (#1238)', () => {
-    post(1, 'ccccccc1', ['home--iphone.png', 'home--big-phone.png', 'home--ipad.png']);
-    const comment = readFileSync(join(dir, 'comment.md'), 'utf8');
-    for (const device of ['iphone', 'big-phone', 'ipad'])
-      expect(comment).toContain(`home--${device}.png`);
-  });
-
   it('starts the branch when there is none', () => {
     post(1, 'aaaaaaa1', ['home--iphone.png']);
     expect(files()).toEqual([expect.stringMatching(/^pr-1\/\d{14}-aaaaaaa\/home--iphone\.png$/)]);

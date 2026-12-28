@@ -15,7 +15,7 @@ ATTEMPTS=3
 # GitHub refuses a comment over 65,536 characters; the rest is for the list of screens left out.
 MAX_TABLES=50000
 # Phones and tablet in one row, desktops in the next; names match playwright.config.ts.
-SMALL=(small-phone iphone big-phone pixel ipad)
+SMALL=(small-phone iphone pixel ipad)
 LARGE=(desktop-chrome desktop-firefox desktop-safari)
 
 pr="$1"

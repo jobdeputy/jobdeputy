@@ -7,9 +7,6 @@ import {
 
 export type Device = Project<PlaywrightTestOptions, PlaywrightWorkerOptions>;
 
-/** The screenshot proof alone (#1238: the big phone's only test). */
-export const SCREENSHOT_FILES = /(^|[\\/])screenshots\.spec\.ts$/;
-
 /**
  * #650: Chrome redraws only the part of a tile that changed, and the edges it smooths where that
  * part ends come out differently from run to run (20 to 53 pixels of the panda's outline). Whole
@@ -20,8 +17,7 @@ const WHOLE_TILES = { launchOptions: { args: ['--disable-partial-raster'] } };
 /**
  * The devices the browser tests run on (decision 0012, amended in #622).
  *
- * - **all** (`pnpm test:e2e`; CI on `main`): every test on all seven; the big phone (#1238) takes
- *   only the screenshot proof.
+ * - **all** (`pnpm test:e2e`; CI on `main`): every test on all seven.
  * - **pr** (`pnpm test:e2e:pr`, `E2E_DEVICES=pr`; CI on a pull request): every test on
  *   PR_DEVICES, one of each kind that breaks differently: a desktop on Chromium, a phone on
  *   WebKit (the only engine an iPhone has), and the narrowest screen. PROOF_DEVICES run only the
@@ -41,15 +37,12 @@ export const ALL_DEVICES: Device[] = [
     name: 'small-phone',
     use: { ...devices['Pixel 7'], ...WHOLE_TILES, viewport: { width: 320, height: 640 } },
   },
-  // #1238: the biggest phones (430px, iPhone Pro Max and Plus), for the screenshot proof only:
-  // every test's fit is checked at 430px too, on the other devices (expectFits).
-  { name: 'big-phone', use: { ...devices['iPhone 15 Pro Max'] }, testMatch: SCREENSHOT_FILES },
 ];
 
 /** On a pull request: every test. */
 export const PR_DEVICES = ['desktop-chrome', 'iphone', 'small-phone'];
 /** On a pull request: only the files in PROOF_FILES (the tablet, for the PR's proof). */
-export const PROOF_DEVICES = ['ipad', 'big-phone'];
+export const PROOF_DEVICES = ['ipad'];
 /** The screenshot proof (screenshots.spec.ts) and the look comparisons (visual.spec.ts). */
 export const PROOF_FILES = /(^|[\\/])(screenshots|visual)\.spec\.ts$/;
 
@@ -68,8 +61,7 @@ export function projectsFor(tier: DeviceTier): Device[] {
   return ALL_DEVICES.flatMap((device) => {
     const name = device.name ?? '';
     if (PR_DEVICES.includes(name)) return [device];
-    if (PROOF_DEVICES.includes(name))
-      return [{ ...device, testMatch: device.testMatch ?? PROOF_FILES }];
+    if (PROOF_DEVICES.includes(name)) return [{ ...device, testMatch: PROOF_FILES }];
     return [];
   });
 }
