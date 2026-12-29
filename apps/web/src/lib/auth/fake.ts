@@ -56,6 +56,14 @@ export function createFakeAuth({
     }
   };
 
+  /** Forgets the session here, as `signOut` does, without leaving the page (#1249). */
+  const forget = () => {
+    storage.removeItem(SESSION_KEY);
+    storage.removeItem(PREMIUM_KEY);
+    premiumHere = false;
+    storage.removeItem(ADMIN_KEY);
+    adminHere = false;
+  };
   return {
     async currentUser() {
       return read(SESSION_KEY);
@@ -118,13 +126,10 @@ export function createFakeAuth({
       return { email, fresh: true };
     },
     async signOut() {
-      storage.removeItem(SESSION_KEY);
-      storage.removeItem(PREMIUM_KEY);
-      premiumHere = false;
-      storage.removeItem(ADMIN_KEY);
-      adminHere = false;
+      forget();
       go('/');
     },
+    forgetSession: forget,
   };
 }
 

@@ -3,6 +3,7 @@ import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx';
 import { HOME_PAGE } from '@/components/jobs/tabs.ts';
+import { AccountDeletedNote } from '@/components/landing/account-deleted-note.tsx';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
 import { FreeTools } from '@/components/landing/free-tools.tsx';
@@ -48,6 +49,7 @@ import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { accountJustDeleted, forgetAccountDeleted } from '@/lib/account-deleted.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import {
   AuthError,
@@ -260,6 +262,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     forgetConversations();
     onSignedOut();
   };
+  // #1249: signed in (another account, or again): the deleted account's note is past.
+  useEffect(() => forgetAccountDeleted(), []);
   // And when another account takes this app's place (never on a first render, nor on React's
   // dev double-mount).
   const shownFor = useRef(email);
@@ -410,7 +414,7 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 export function Landing({ failed }: { failed?: AuthErrorKind }) {
   // #408: Sign in and Get started free go straight to managed login (sign-in and sign-up). One
   // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
-  const { problem, auth, bar } = useSignInButtons(failed);
+  const { problem, auth, bar } = useSignInButtons(failed, { home: true });
   // #152: signed in to the extension more recently than signed out here: the site follows,
   // never while a failed sign-in is being said.
   useFollowExtensionSignIn(problem !== undefined);
@@ -472,7 +476,13 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
       <div className={FOOTER_FRAME}>
         <SiteFooter sections toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />} />
       </div>
-      {bar}
+      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too; only
+          while one shows, so the page keeps one day-or-night wrapper otherwise. */}
+      {bar ? (
+        <div data-mode={mode} className="contents">
+          {bar}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -481,7 +491,7 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
  * #408: Sign in and Get started free, on the landing and the public pages: straight to managed
  * login. One that can't start, or comes back unfinished, says why in a bar, with Try again.
  */
-function useSignInButtons(failed?: AuthErrorKind) {
+function useSignInButtons(failed?: AuthErrorKind, { home = false } = {}) {
   const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
   const authHere = useAuth();
   // #434: the handoff screen, from the click until the browser leaves (or the leaving fails).
@@ -504,6 +514,8 @@ function useSignInButtons(failed?: AuthErrorKind) {
   }, [authHere]);
   const go = (mode: SignInMode) => {
     if (leaving) return;
+    // #1249: anyone signing in or up here is past the deleted account's note.
+    forgetAccountDeleted();
     setLeaving(mode);
     rememberSignInMode(mode);
     authHere.signIn(mode).catch((error: unknown) => {
@@ -512,6 +524,9 @@ function useSignInButtons(failed?: AuthErrorKind) {
     });
   };
   const auth: AuthControl = { openAuth: go };
+  // #1249: just deleted here: the note, until dismissed or Create account pressed.
+  // Only on the signed-out home page.
+  const [deleted, setDeleted] = useState(() => home && accountJustDeleted());
   const bar = problem ? (
     <SignInProblem
       kind={problem}
@@ -523,6 +538,18 @@ function useSignInButtons(failed?: AuthErrorKind) {
     />
   ) : leaving ? (
     <SignInHandoff mode={leaving} />
+  ) : deleted ? (
+    <AccountDeletedNote
+      onCreate={() => {
+        forgetAccountDeleted();
+        setDeleted(false);
+        go('sign-up');
+      }}
+      onDismiss={() => {
+        forgetAccountDeleted();
+        setDeleted(false);
+      }}
+    />
   ) : null;
   return { problem, auth, bar };
 }
@@ -596,7 +623,13 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       >
         {body}
       </PublicLayout>
-      {bar}
+      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too; only
+          while one shows, so the page keeps one day-or-night wrapper otherwise. */}
+      {bar ? (
+        <div data-mode={mode} className="contents">
+          {bar}
+        </div>
+      ) : null}
     </>
   );
 }

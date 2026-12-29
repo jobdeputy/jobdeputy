@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DeleteAccount } from '../src/components/profile/delete-account.tsx';
+import { DeleteAccount, SIGN_OUT_WAIT_MS } from '../src/components/profile/delete-account.tsx';
+import { accountJustDeleted } from '../src/lib/account-deleted.ts';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
@@ -45,20 +46,76 @@ describe('DeleteAccount (#535)', () => {
     expect(confirmButton().getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('deletes, says so, then signs out', async () => {
-    const auth = createFakeAuth();
+  // #1249: on dev the page stayed signed in behind a "being deleted" sheet, the erased data still
+  // on every page, until a second button was pressed and managed login's /logout came back.
+  it('once deleted, signs out for real, then clears the app, with nothing more to press', async () => {
+    sessionStorage.clear();
+    const auth = createFakeAuth({ go: () => undefined });
     const signOut = vi.spyOn(auth, 'signOut');
+    const forget = vi.spyOn(auth, 'forgetSession');
     const { api, onSignedOut } = setup({ auth });
     const request = vi.spyOn(api, 'request');
     typeIt('delete my account');
     fireEvent.click(confirmButton());
-    expect(
-      await screen.findByRole('alertdialog', { name: 'Your account is being deleted' }),
-    ).toBeTruthy();
-    expect(request).toHaveBeenCalledWith('DELETE', '/me', { confirm: 'delete my account' });
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
-    expect(signOut).toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith('DELETE', '/me', { confirm: 'delete my account' });
+    // The session gone before the app is cleared: home can't sign the deleted account back in.
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(signOut.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      onSignedOut.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(forget).not.toHaveBeenCalled();
+    expect(accountJustDeleted()).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    sessionStorage.clear();
+  });
+
+  it('never waits on /logout longer than SIGN_OUT_WAIT_MS: forgets the session and clears the app', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const auth = createFakeAuth({ go: () => undefined });
+      vi.spyOn(auth, 'signOut').mockReturnValue(new Promise(() => undefined));
+      const forget = vi.spyOn(auth, 'forgetSession');
+      const { onSignedOut } = setup({ auth });
+      typeIt('delete my account');
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(screen.getByRole('button', { name: /Deleting/ })).toBeTruthy());
+      expect(onSignedOut).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
+      await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+      expect(forget).toHaveBeenCalledOnce();
+      expect(forget.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+        onSignedOut.mock.invocationCallOrder[0] ?? 0,
+      );
+    } finally {
+      vi.useRealTimers();
+      sessionStorage.clear();
+    }
+  });
+
+  it('still forgets the session here when /logout fails', async () => {
+    const auth = createFakeAuth({ go: () => undefined });
+    vi.spyOn(auth, 'signOut').mockRejectedValue(new Error('offline'));
+    const forget = vi.spyOn(auth, 'forgetSession');
+    const { onSignedOut } = setup({ auth });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+    expect(forget).toHaveBeenCalledOnce();
+    sessionStorage.clear();
+  });
+
+  it('keeps the session when the deletion fails', async () => {
+    const auth = createFakeAuth();
+    const forget = vi.spyOn(auth, 'forgetSession');
+    const api = createFakeApi({ delay: 0 });
+    vi.spyOn(api, 'request').mockRejectedValue(new ApiError('server', { status: 500 }));
+    setup({ api, auth });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    await screen.findByText('Your account couldn’t be deleted. Try again in a moment.');
+    expect(forget).not.toHaveBeenCalled();
+    expect(accountJustDeleted()).toBe(false);
   });
 
   it('asks for a new sign-in when the last one is too old', async () => {

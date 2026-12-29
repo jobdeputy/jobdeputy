@@ -78,6 +78,11 @@ export type Auth = {
    * the next sign-in asks again. The extension's own sign-in is not touched.
    */
   signOut(): Promise<void>;
+  /**
+   * #1249: forgets this browser's session at once, with no trip to managed login: once the account
+   * is deleted its login is already being removed, so there is nothing left to sign out of.
+   */
+  forgetSession(): void;
 };
 
 export type SignInMode = 'sign-in' | 'sign-up';

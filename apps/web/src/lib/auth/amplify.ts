@@ -237,6 +237,10 @@ export const amplifyAuth: Auth = {
       throw inOurTerms(error);
     }
   },
+  forgetSession() {
+    clearStoredSession();
+    clearInflight();
+  },
 };
 
 let finishing: Promise<FinishedSignIn> | undefined;

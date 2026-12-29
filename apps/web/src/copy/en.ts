@@ -32,6 +32,13 @@ export const en = {
     youApprove: 'You approve everything',
     /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
     signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
+    /** #1249: the home page's note after the account was deleted. */
+    accountDeleted: {
+      title: 'Your account was deleted.',
+      line: 'Everything in it is removed. You can start again whenever you like.',
+      create: 'Create account',
+      dismiss: 'Dismiss',
+    },
     /**
      * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
      * says, and his status; then the words drawn inside it (decorative: the label says it all).
@@ -4711,10 +4718,6 @@ export const en = {
       failed: 'Your account couldn’t be deleted. Try again in a moment.',
       reauth: 'For your security, sign in again, then delete your account.',
       signInAgain: 'Sign in again',
-      deletedTitle: 'Your account is being deleted',
-      deletedLine:
-        'You’re signed out on every device now. Your data is removed right away, and a final check runs within 15 minutes.',
-      signOut: 'Done',
     },
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
