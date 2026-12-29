@@ -593,7 +593,7 @@ function Fresh() {
 }
 
 /** What the person asks to be called, else their first name. */
-function firstName({ preferredName, firstName }: Profile): string | undefined {
+export function firstName({ preferredName, firstName }: Profile): string | undefined {
   return [preferredName, firstName].find(
     (name): name is string => typeof name === 'string' && name.trim() !== '',
   );

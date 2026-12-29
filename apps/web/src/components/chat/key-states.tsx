@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type MouseEvent, useId, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
+import { NoKey } from '@/components/chat/key-guide.tsx';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -47,7 +48,8 @@ export function chatKey(model: AiModel, now = Date.now()): ChatKey {
 
 type Open = (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 
-const BOX = 'grid justify-items-start gap-3 rounded-[18px] border border-line bg-surface p-[17px]';
+const BOX =
+  'mx-auto grid w-full max-w-[34rem] justify-items-start gap-3 rounded-[22px] border border-line-soft bg-surface p-5 shadow-panel';
 
 /** What stands between the person and the chat, in one line, with the one next step. */
 export function KeyState({
@@ -78,11 +80,6 @@ export function KeyState({
       onOpen={onOpen}
     />
   );
-}
-
-/** No key: the whole of what the chat says to someone without one. */
-function NoKey({ onOpen }: { onOpen: Open }) {
-  return <ToKeyPage {...copy.chat.noKey} onOpen={onOpen} />;
 }
 
 function ToKeyPage({ line, action, onOpen }: { line: string; action: string; onOpen: Open }) {
@@ -133,7 +130,7 @@ function Agreement({ provider, onAgreed }: { provider: OwnKeyProvider; onAgreed:
 
   return (
     <form noValidate onSubmit={agree} className={BOX}>
-      <h3 className="m-0 text-base font-[700]">{text.title}</h3>
+      <h2 className="m-0 text-base font-[700]">{text.title}</h2>
       <label className="flex cursor-pointer items-start gap-2.5 text-[0.9375rem]">
         <input
           type="checkbox"

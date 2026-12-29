@@ -113,7 +113,8 @@ describe('every signed-in address (#853)', () => {
   });
 
   it('are all listed above', () => {
-    const listed = ADDRESSES.map(([address]) => address);
+    // Ask deputy only opens where the site has the chat: Chat.test.tsx.
+    const listed = [...ADDRESSES.map(([address]) => address), '/ask'];
     expect(PAGES.map((page) => page.path).filter((path) => !listed.includes(path))).toEqual([]);
   });
 });

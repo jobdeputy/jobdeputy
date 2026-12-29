@@ -76,8 +76,7 @@ export function SignedInLayout({
         // 6px above and below), and stays while the page scrolls.
         report && '[--header-height:var(--app-header-height)]',
         // Under md the menu is a bar over the window's foot: the page ends above it (#853).
-        // #857: and beside the open chat, on a wide screen (components/chat/chat.tsx).
-        'grid min-h-dvh pe-[var(--chat-width,0px)] pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        'grid min-h-dvh pb-[var(--menu-bar-height,0px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
         themed && 'text-ink',
         // #1233: the app's pages on one background: the site's three soft colours across the top,
         // green, blue, orange (as the public header), fading slowly down the window and never quite

@@ -3,6 +3,9 @@ import { copy } from '@/copy/index.ts';
 /** #855: the deputy's briefing: what needs the person, new jobs that fit, and what waits. */
 export const TODAY_PAGE = { path: '/today', label: copy.nav.today } as const;
 
+/** #1217: Ask deputy, the in-app chat, where the site has one (components/chat/chat.tsx). */
+export const ASK_PAGE = { path: '/ask', label: copy.sideMenu.deputy } as const;
+
 /**
  * Where the app opens: after signing in, after the set-up, and at an address that is no page. The
  * one place that says so.

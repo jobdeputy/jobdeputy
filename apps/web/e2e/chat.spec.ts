@@ -13,9 +13,9 @@ import {
   showScreen,
   toChatAgreement,
   toChatCard,
-  toChatKey,
   toChatReady,
   toJobs,
+  toKeyGuide,
   turnChatOn,
 } from './screens.ts';
 import { press, settled } from './still.ts';
@@ -38,20 +38,24 @@ async function start(page: Page, steps: (page: Page) => Promise<void>, { on = tr
   });
 }
 
-/** Everything in the panel is inside it, and it is inside the window. */
+/** Everything on the page is inside it, and it is inside the window. */
 async function expectFits(page: Page) {
   await expectNoHorizontalScroll(page);
   const over = await chatPanel(page).evaluate((panel) => {
     const { left, right } = panel.getBoundingClientRect();
-    return [...panel.querySelectorAll('*')]
-      .filter((each) => !each.closest('.sr-only'))
-      .filter((each) => {
-        const box = each.getBoundingClientRect();
-        return box.width > 0 && (box.left < left - 1 || box.right > right + 1);
-      })
-      .map((each) => each.outerHTML.slice(0, 120));
+    return (
+      [...panel.querySelectorAll('*')]
+        .filter((each) => !each.closest('.sr-only'))
+        // Cut to its circle: what is outside it never shows.
+        .filter((each) => !each.parentElement?.closest('[data-cropped]'))
+        .filter((each) => {
+          const box = each.getBoundingClientRect();
+          return box.width > 0 && (box.left < left - 1 || box.right > right + 1);
+        })
+        .map((each) => each.outerHTML.slice(0, 120))
+    );
   });
-  expect(over, 'wider than the panel').toEqual([]);
+  expect(over, 'wider than the page').toEqual([]);
 }
 
 test('there is no chat where the site has none (prod)', async ({ page }) => {
@@ -68,23 +72,24 @@ test('without a key it says so, and its links open the app’s own pages', async
   await press(chatPanel(page).getByRole('link', { name: 'What is waiting on me?' }));
   await expect(page).toHaveURL(/\/today$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
-  if (!(await chatPanel(page).isVisible())) await openChat(page);
-  await press(chatPanel(page).getByRole('link', { name: 'Add your key' }));
+  await openChat(page);
+  await toKeyGuide(page);
+  await expect(chatPanel(page).getByRole('heading', { name: /How to get/ })).toBeFocused();
+  await expectFits(page);
+  await expectNoAccessibilityViolations(page);
+  await press(chatPanel(page).getByRole('link', { name: 'I have my key: add it' }));
   await expect(page).toHaveURL(/\/settings\/ai$/);
 });
 
-test('it is opened and closed by the keyboard, and the focus comes back', async ({ page }) => {
+test('it opens by the keyboard as every page does, its title first', async ({ page }) => {
   await start(page, toJobs);
-  const button = chatButton(page);
-  await button.focus();
+  await chatButton(page).focus();
   await page.keyboard.press('Enter');
-  await expect(chatPanel(page)).toBeVisible();
-  await expect(
-    chatPanel(page).getByRole('heading', { name: 'Ask deputy', exact: true }),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/ask$/);
+  await expect(chatButton(page)).toHaveAttribute('aria-current', 'page');
+  await expect(chatPanel(page).getByRole('heading', { level: 1 })).toBeFocused();
+  await page.goBack();
   await expect(chatPanel(page)).toHaveCount(0);
-  await expect(button).toBeFocused();
 });
 
 test('the menu has room for it at the narrowest, also in large text', async ({ page }) => {
@@ -124,8 +129,6 @@ test('it asks for the agreement, then answers; and forgets at sign-out', async (
       browser: Object.values(localStorage).filter((value) => value.includes('What should I')),
     }));
   expect(await kept()).toEqual({ tab: [true], browser: [] });
-  await press(panel.getByRole('button', { name: 'Close chat' }));
-  await expect(chatPanel(page)).toHaveCount(0);
   await openSettings(page);
   await press(page.getByRole('main').getByRole('button', { name: 'Sign out' }));
   await expect(page.getByRole('button', { name: 'Get started free' }).first()).toBeVisible();
@@ -154,9 +157,9 @@ test('an answer can be stopped, and one that breaks off asked again', async ({ p
   await answered(page);
   await expect(panel.getByText(/isn’t complete/)).toHaveCount(0);
 
-  await press(panel.getByRole('button', { name: 'New conversation' }));
+  await press(panel.getByRole('button', { name: 'New chat' }));
   await expect(panel.getByText('And now?')).toHaveCount(0);
-  await expect(panel.getByRole('link', { name: 'Tailor my résumé' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'What is waiting on me?' })).toBeVisible();
 });
 
 test('a message refused for the day says when to try again', async ({ page }) => {
@@ -245,27 +248,63 @@ test('a job’s own page opens beside the app, and no address like it does', asy
   await expectNoAccessibilityViolations(page);
 });
 
-test('a very long word stays inside the panel', async ({ page }) => {
+test('a very long word stays inside the page', async ({ page }) => {
   await start(page, toChatReady);
   await askChat(page, 'x'.repeat(600));
   await answered(page);
   await expectFits(page);
 });
 
-test('on a wide screen it stands beside the page, which stays in use', async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 0) < 1280, 'over the page there');
-  await start(page, toChatKey);
-  // #1204: from 768px its button is Ask deputy, in the side menu; the bar's Chat is a phone's.
-  await expect(chatButton(page)).toHaveText('Ask deputy');
-  await openChat(page);
-  const beside = await chatPanel(page).boundingBox();
-  const main = await page.getByRole('main').boundingBox();
-  if (!beside || !main) throw new Error('No box.');
-  expect(main.x + main.width).toBeLessThanOrEqual(beside.x + 1);
+test('it is in the middle of the app, and its box stays in reach (#1217)', async ({ page }) => {
+  await start(page, toChatReady);
+  const panel = chatPanel(page);
+  const box = panel.getByRole('textbox', { name: 'Your message' });
+  await expect(panel.getByRole('heading', { level: 1, name: /^What can I help/ })).toBeVisible();
+  // Every question is on the first screen, over a phone's menu bar.
+  await expect(panel.getByRole('button', { name: 'Change what I’m looking for' })).toBeInViewport({
+    ratio: 1,
+  });
+  await expectFits(page);
+  await expectNoAccessibilityViolations(page);
+  const middle = await panel.evaluate((chat) => {
+    const main = (chat.closest('main') as HTMLElement).getBoundingClientRect();
+    const own = chat.getBoundingClientRect();
+    return Math.abs(own.left - main.left - (main.right - own.right));
+  });
+  expect(middle, 'off the middle').toBeLessThanOrEqual(2);
+
+  await press(panel.getByRole('button', { name: 'What should I apply to today?' }));
+  await answered(page);
+  await askChat(page, 'And after that?');
+  await answered(page);
+  await askChat(page, 'And then?');
+  await answered(page);
+  await settled(page);
+  // The conversation scrolls, not the page: its end is on the screen, and so is the box.
+  await expect(box).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+    'the page scrolls too',
+  ).toBeLessThanOrEqual(1);
+
+  // Another page and back: the conversation is still there.
   await press(
     page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Résumés' }),
   );
   await expect(page).toHaveURL(/\/resumes$/);
-  await expect(chatPanel(page)).toBeVisible();
-  await expectNoHorizontalScroll(page);
+  await openChat(page);
+  await expect(panel.getByText('And then?')).toBeVisible();
+});
+
+test('at night, and in large text, it still fits (#1217)', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await start(page, toChatReady);
+  await askChat(page, 'What should I apply to?');
+  await answered(page);
+  await expectNoAccessibilityViolations(page);
+  await doubleText(page);
+  await settled(page);
+  await expectFits(page);
 });

@@ -27,7 +27,7 @@ export interface ChatState {
   send: (message: string) => void;
   /** Ends the answer on its way; what has arrived stays. */
   stop: () => void;
-  /** Asks the last message again, in place of its failed answer. */
+  /** Asks the last message again, in place of its answer (never one with a card: it may be made). */
   retry: () => void;
   /** New conversation: this one is forgotten. */
   clear: () => void;
@@ -171,7 +171,8 @@ export function useChat(
   );
   const retry = useCallback(() => {
     const last = current.current.at(-1);
-    if (running.current || last?.state !== 'failed') return;
+    const again = last?.state === 'failed' || (last?.state === 'done' && !last.cards?.length);
+    if (running.current || !last || !again) return;
     void ask(current.current.slice(0, -1), last.message);
   }, [ask]);
   const stop = useCallback(() => {

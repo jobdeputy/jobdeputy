@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeChat } from '../src/lib/api/fake-chat.ts';
@@ -83,7 +83,7 @@ describe('the app header (#1204)', () => {
     expect(header.getByRole('link', { name: 'JobDeputy' }).getAttribute('href')).toBe('/today');
     expect(header.queryByText('Your job search partner')).toBeNull();
     // The chat opens from the menu, not from here.
-    expect(await screen.findAllByRole('button', { name: 'Ask deputy' })).not.toHaveLength(0);
+    expect(await screen.findAllByRole('link', { name: 'Ask deputy' })).not.toHaveLength(0);
     expect(header.queryByRole('button', { name: /deputy/ })).toBeNull();
     // Settings, Report a problem and Sign out are in the account menu, not beside it.
     expect(header.queryByRole('link', { name: 'Settings' })).toBeNull();
@@ -371,19 +371,6 @@ describe('the app header (#1204)', () => {
     await openToday();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Notifications' }), { key: 'Enter' });
     expect(await screen.findByText('You’re all caught up.')).toBeTruthy();
-  });
-
-  it('gives the focus back to Ask deputy when the chat it opened closes', async () => {
-    await openToday({ chat: true });
-    // The side menu's (the phone's bar has one by the same name).
-    const [ask] = await screen.findAllByRole('button', { name: 'Ask deputy' });
-    if (!ask) throw new Error('no Ask deputy');
-    fireEvent.click(ask);
-    const panel = await screen.findByRole('dialog', { name: 'Ask deputy' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Close chat' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ask deputy' })).toBeNull());
-    await act(() => new Promise((done) => setTimeout(done, 0)));
-    expect(document.activeElement).toBe(ask);
   });
 
   it('the side menu closes to its icons, and the choice is kept (#1219)', async () => {

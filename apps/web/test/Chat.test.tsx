@@ -1,32 +1,18 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { problemWords } from '../src/components/chat/words.ts';
 import { copy } from '../src/copy/index.ts';
 import { setChatConsent } from '../src/lib/api/ai.ts';
 import type { ApiClient } from '../src/lib/api/client.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ANSWER_LIMIT_MS } from '../src/lib/chat/use-chat.ts';
+import { navigate } from '../src/lib/router.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import {
-  ask,
-  barChat,
-  box,
-  KEPT,
-  KEY,
-  menuChat,
-  openChat,
-  panel,
-  wide,
-  withKey,
-} from './open-chat.tsx';
+import { ask, barChat, box, KEPT, KEY, menuChat, openChat, panel, withKey } from './open-chat.tsx';
 import { renderApp } from './render-app.tsx';
 
-/** #857: the in-app chat's button, its panel and each of its states (docs/flows/chat.md). */
+/** #857: the in-app chat's place in the menu, its page and each of its states (docs/flows/chat.md). */
 
-beforeEach(() => {
-  // The panel over the page, as on a phone; `wide` puts it beside.
-  wide(false);
-});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -40,27 +26,43 @@ const sent = (fetch: ReturnType<typeof vi.fn>, call: number) =>
   JSON.parse(fetch.mock.calls[call]?.[1].body);
 
 describe('where the chat is', () => {
-  it('is nowhere on a site without it (prod)', async () => {
+  it('is nowhere on a site without it (prod), and its address opens the first page', async () => {
     const { auth } = await openChat({ chat: null, open: false });
     const asked = vi.spyOn(auth, 'userId');
     await act(async () => {});
-    expect(screen.queryByRole('button', { name: 'Ask deputy' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ask deputy' })).toBeNull();
+    act(() => navigate('/ask'));
+    await waitFor(() => expect(window.location.pathname).toBe('/today'));
+    expect(screen.queryByRole('region', { name: 'Ask deputy' })).toBeNull();
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('opens from the menu over the page, and gives the focus back', async () => {
+  it('is a page of the app, marked in the menu, where writing starts at once (#1217)', async () => {
     await openChat();
-    // #1204: on a phone, Chat in the menu's bar (from 768px, Ask deputy in the side menu).
-    // The chat over the page hides the page from the accessibility tree, the menu too.
-    const button = barChat(true);
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    // Straight to the box, once the key is known to work.
+    expect(window.location.pathname).toBe('/ask');
+    expect(document.title).toBe('Ask deputy · JobDeputy');
+    expect(barChat().getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const title = await screen.findByRole('heading', { level: 1, name: /What can I help/ });
+    expect(title.textContent).toBe('What can I help you with, Alex?');
     const field = await box();
     await waitFor(() => expect(document.activeElement).toBe(field));
-    fireEvent.keyDown(field, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(button));
-    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('link', { name: 'Résumés' }));
+    expect(barChat().getAttribute('aria-current')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Ask deputy' })).toBeNull();
+  });
+
+  it('keeps what is written, and an answer on its way, while another page is open', async () => {
+    const { how } = await openChat({ answer: 'slow' });
+    await ask('Hello');
+    fireEvent.change(await box(), { target: { value: 'And then' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Résumés' }));
+    how.answer = null;
+    await waitFor(() => expect(sessionStorage.getItem(KEPT)).toContain('Senior Backend Engineer'));
+    fireEvent.click(barChat());
+    expect(((await box()) as HTMLTextAreaElement).value).toBe('And then');
+    expect(within(panel()).getByText('Senior Backend Engineer')).toBeTruthy();
+    expect(within(panel()).getByRole('button', { name: 'Stop' })).toBeTruthy();
   });
 
   it('is named Ask deputy everywhere; a small phone’s bar shows Ask alone (the app walk)', async () => {
@@ -72,26 +74,11 @@ describe('where the chat is', () => {
     expect(rest.className).toContain('max-[379px]:sr-only');
     expect(within(bar).getByText('Ask').className).not.toContain('max-[379px]:sr-only');
   });
-
-  it('stands beside the page on a wide screen, which makes room for it', async () => {
-    wide(true);
-    await openChat();
-    const beside = screen.getByRole('complementary', { name: 'Ask deputy' });
-    const room = () => document.documentElement.style.getPropertyValue('--chat-width');
-    expect(room()).toBe('400px');
-    // The page stays in use.
-    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
-    await within(beside).findByRole('textbox');
-    fireEvent.keyDown(within(beside).getByRole('textbox'), { key: 'Escape' });
-    expect(screen.queryByRole('complementary', { name: 'Ask deputy' })).toBeNull();
-    expect(room()).toBe('');
-    expect(document.activeElement).toBe(barChat());
-  });
 });
 
 describe('before a key can answer', () => {
   it.each([
-    ['no key', async () => {}, 'Add your own AI key to chat.', 'Add your key'],
+    ['no key', async () => {}, copy.chat.noKey.line, 'I already have a key'],
     [
       'a key that isn’t chosen',
       (api: ApiClient) => withKey(api, { choose: false }),
@@ -124,8 +111,30 @@ describe('before a key can answer', () => {
     ]);
     fireEvent.click(within(panel()).getByRole('link', { name: action }));
     await waitFor(() => expect(window.location.pathname).toBe('/settings/ai'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Ask deputy' })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('with no key, shows how to get one, for each AI service (#1217)', async () => {
+    await openChat({ setUp: async () => {} });
+    await screen.findByRole('heading', { level: 1, name: 'Add your AI key to use your deputy' });
+    // The services are named only in the guide.
+    expect(panel().textContent).not.toMatch(/OpenAI|Anthropic/);
+    const show = within(panel()).getByRole('button', { name: 'Show me how to get a key' });
+    fireEvent.click(show);
+    expect(document.activeElement?.textContent).toBe('How to get your AI key');
+    const keyPage = () => within(panel()).getByRole('link', { name: /^Open the key page/ });
+    expect(keyPage().getAttribute('href')).toBe('https://platform.openai.com/api-keys');
+    expect(keyPage().getAttribute('rel')).toBe('noopener noreferrer');
+    const anthropic = within(panel()).getByRole('button', { name: /^Anthropic/ });
+    fireEvent.click(anthropic);
+    expect(anthropic.getAttribute('aria-pressed')).toBe('true');
+    expect(keyPage().getAttribute('href')).toBe('https://platform.claude.com/keys/api-keys');
+    expect(within(panel()).getByText('Choose Create key')).toBeTruthy();
+    const add = within(panel()).getByRole('link', { name: 'I have my key: add it' });
+    expect(add.getAttribute('href')).toBe('/settings/ai');
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Back' }));
+    expect(document.activeElement?.textContent).toBe('Show me how to get a key');
   });
 
   it('waits for a key that is being checked', async () => {
@@ -183,7 +192,7 @@ describe('a conversation', () => {
     expect(sent(fetch, 0)).toEqual({ message: 'What should I apply to?', conversation: [] });
     await waitFor(() =>
       expect(
-        within(panel())
+        screen
           .getAllByRole('status')
           .some((status) =>
             status.textContent?.includes('today:\n1. Senior Backend Engineer at Acme'),
@@ -197,6 +206,35 @@ describe('a conversation', () => {
       { role: 'user', text: 'What should I apply to?' },
       { role: 'assistant', text: expect.stringContaining('Two jobs fit you best today:') },
     ]);
+  });
+
+  it('starts from a question pressed (#1217)', async () => {
+    const { fetch } = await openChat();
+    await box();
+    const starters = within(panel()).getByRole('list', { name: 'Try asking' });
+    expect(within(starters).getAllByRole('button')).toHaveLength(4);
+    fireEvent.click(within(starters).getByRole('button', { name: 'What is waiting on me?' }));
+    await within(panel()).findByRole('link', { name: 'Jobs for you' });
+    expect(sent(fetch, 0)).toEqual({ message: 'What is waiting on me?', conversation: [] });
+    expect(within(panel()).queryByRole('list', { name: 'Try asking' })).toBeNull();
+  });
+
+  it('copies an answer, says when it can’t, and asks again in its place (#1217)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText }, onLine: true });
+    const { fetch } = await openChat();
+    await ask('Hello');
+    const copyIt = await within(panel()).findByRole('button', { name: 'Copy this answer' });
+    fireEvent.click(copyIt);
+    await within(panel()).findByText('Copied.');
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('1. Senior Backend Engineer'));
+    writeText.mockRejectedValue(new Error('refused'));
+    fireEvent.click(copyIt);
+    await within(panel()).findByText('That didn’t copy. Select the text instead.');
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(sent(fetch, 1)).toEqual({ message: 'Hello', conversation: [] });
+    expect(within(panel()).getAllByText('Hello')).toHaveLength(1);
   });
 
   it('stops where it is told to, and goes on from there', async () => {
@@ -310,7 +348,7 @@ describe('a conversation', () => {
 });
 
 describe('where the conversation lives', () => {
-  it('is this tab, for this person: it comes back after a reload, and goes with New conversation', async () => {
+  it('is this tab, for this person: it comes back after a reload, and goes with New chat', async () => {
     const { unmount } = await openChat();
     await ask('Remember me');
     await within(panel()).findByRole('link', { name: 'Jobs for you' });
@@ -321,9 +359,9 @@ describe('where the conversation lives', () => {
     await openChat();
     expect(within(panel()).getByText('Remember me')).toBeTruthy();
     expect(sessionStorage.getItem('jobdeputy.chat:someone-else')).toBeNull();
-    fireEvent.click(within(panel()).getByRole('button', { name: 'New conversation' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'New chat' }));
     expect(within(panel()).queryByText('Remember me')).toBeNull();
-    expect(within(panel()).getByText(copy.chat.greeting)).toBeTruthy();
+    expect(await within(panel()).findByRole('list', { name: 'Try asking' })).toBeTruthy();
     expect(sessionStorage.getItem(KEPT)).toBeNull();
   });
 
@@ -332,10 +370,8 @@ describe('where the conversation lives', () => {
     await ask('Remember me');
     await within(panel()).findByText('Senior Backend Engineer');
     expect(sessionStorage.getItem(KEPT)).toContain('Remember me');
-    fireEvent.click(within(panel()).getByRole('button', { name: 'Close chat' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await chooseFromAccountMenu('Sign out');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Ask deputy' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Ask deputy' })).toBeNull());
     expect(sessionStorage.getItem(KEPT)).toBeNull();
     await act(() => new Promise((done) => setTimeout(done, 20)));
     expect(sessionStorage.getItem(KEPT)).toBeNull();

@@ -13,7 +13,7 @@ import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
 import { SettingsPage } from '@/components/settings/settings-page.tsx';
 import { GetStarted } from '@/components/setup/get-started.tsx';
-import { TodayPage } from '@/components/today/today-page.tsx';
+import { firstName, TodayPage } from '@/components/today/today-page.tsx';
 import type { Profile } from '@/lib/api/profile.ts';
 
 interface Shown {
@@ -25,6 +25,8 @@ interface Shown {
 /** Each page, by its address: one added to `PAGES` without its page here is a type error. */
 const PAGE_AT: Record<AppPagePath, (shown: Shown) => ReactNode> = {
   '/today': ({ profile }) => <TodayPage profile={profile} />,
+  // #1217: `Chat`, below, shows it: its conversation goes on while another page is open.
+  '/ask': () => null,
   '/matches': () => <MatchesPage />,
   '/search': () => <SearchPage />,
   '/applications': () => <ApplicationsPage />,
@@ -68,7 +70,7 @@ export function SignedInPage({
     <div className="grid w-full max-w-(--app-content-max) grid-cols-[minmax(0,1fr)] content-start gap-8">
       {place?.tabs && <PlaceTabs label={place.label} tabs={place.pages} path={page.path} />}
       {PAGE_AT[page.path]({ email, profile, onSignedOut })}
-      <Chat key={email} email={email} />
+      <Chat key={email} email={email} path={page.path} name={firstName(profile)} />
     </div>
   );
 }

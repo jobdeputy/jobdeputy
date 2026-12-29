@@ -32,5 +32,10 @@ export function useChatEndpoint(): ChatEndpoint | null | undefined {
   const read = useMemo(() => provided ?? readChat(auth), [provided, auth]);
   // Public: the same for everyone, so it is read once for the page. A failed read is "no chat"
   // until the page asks again (a focus, a reconnect).
-  return useQuery({ queryKey: ['chat-endpoint'], queryFn: read, staleTime: Infinity }).data;
+  const { data, isError } = useQuery({
+    queryKey: ['chat-endpoint'],
+    queryFn: read,
+    staleTime: Infinity,
+  });
+  return isError ? null : data;
 }
