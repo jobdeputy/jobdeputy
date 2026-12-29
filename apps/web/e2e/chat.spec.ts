@@ -79,7 +79,9 @@ test('it is opened and closed by the keyboard, and the focus comes back', async 
   await button.focus();
   await page.keyboard.press('Enter');
   await expect(chatPanel(page)).toBeVisible();
-  await expect(chatPanel(page).getByRole('heading', { name: 'Chat', exact: true })).toBeFocused();
+  await expect(
+    chatPanel(page).getByRole('heading', { name: 'Ask deputy', exact: true }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(chatPanel(page)).toHaveCount(0);
   await expect(button).toBeFocused();

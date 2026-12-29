@@ -148,9 +148,12 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
     'aria-current',
     'page',
   );
-  // #548: not an empty screen: what the deputy looks for comes first, its job titles editable.
-  const lookingFor = page.getByRole('region', { name: 'What you are looking for' });
-  await expect(lookingFor.getByRole('button', { name: 'Edit Job titles' })).toBeVisible();
+  // #548: not an empty screen: what the deputy looks for comes first, changed in Profile.
+  const lookingFor = page.getByRole('region', { name: 'What your deputy looks for' });
+  await expect(lookingFor.getByRole('link', { name: 'Change in Profile' })).toHaveAttribute(
+    'href',
+    '/profile#preferences-roles',
+  );
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('link', { name: 'Go to Find jobs' }).click();
@@ -279,18 +282,20 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   const saving = page.waitForEvent('download');
   await library.getByRole('button', { name: 'Download Alex_Morgan_Resume' }).click();
   expect((await saving).suggestedFilename()).toBe('Alex_Morgan_Resume.pdf');
-  // Rename: a sheet with the name selected (typing replaces it); focus goes back to Rename.
-  const renameButton = library.getByRole('button', { name: 'Rename Alex_Morgan_Resume' });
-  await renameButton.click();
+  // Rename, from the row's ⋯ menu (#1022): a sheet with the name selected (typing replaces it);
+  // focus goes back to the ⋯ button.
+  await library.getByRole('button', { name: 'More for Alex_Morgan_Resume' }).click();
+  await page.getByRole('menuitem', { name: 'Rename Alex_Morgan_Resume' }).click();
   const renameSheet = page.getByRole('dialog', { name: 'Rename résumé' });
   await expect(renameSheet.getByRole('textbox', { name: 'Name' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await page.keyboard.type('Alex Morgan, design');
   await renameSheet.getByRole('button', { name: 'Save name' }).click();
   await expect(renameSheet).toBeHidden();
-  const renamed = library.getByRole('button', { name: 'Rename Alex Morgan, design' });
+  const renamed = library.getByRole('button', { name: 'More for Alex Morgan, design' });
   await expect(renamed).toBeFocused();
-  await library.getByRole('button', { name: 'Delete Alex Morgan, design' }).click();
+  await renamed.click();
+  await page.getByRole('menuitem', { name: 'Delete Alex Morgan, design' }).click();
   const question = page.getByRole('alertdialog', { name: 'Delete Alex Morgan, design?' });
   await expect(question.getByRole('button', { name: 'Keep it' })).toBeFocused();
   await expectNoAccessibilityViolations(page);

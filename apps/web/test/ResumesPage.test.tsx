@@ -57,22 +57,37 @@ const rowItems = () =>
     { hidden: true },
   );
 
-/** The rows' text, and Delete (the one action every row has): what each row says. */
+/** The rows' text, without their buttons and the page drawing: what each row says. */
 const rows = () =>
   rowItems().map((row) => {
     const copy = row.cloneNode(true) as HTMLElement;
-    for (const action of copy.querySelectorAll('[data-action]:not([data-action="delete"])')) {
-      action.remove();
-    }
+    for (const part of copy.querySelectorAll('button, [aria-hidden="true"]')) part.remove();
     return copy.textContent;
   });
+
+/** The default's own line, under its name (#1022). */
+const LINE = 'Every tailored résumé starts from this one.';
+
+/** A row's text, found by the name it starts with (the default is listed first, #1022). */
+const rowOf = (title: string) => rows().find((row) => row?.startsWith(title));
+const rowItemOf = (title: string) =>
+  rowItems()[rows().findIndex((row) => row?.startsWith(title))] as HTMLElement;
+
+/** #1022: a row's ⋯ menu, which holds its Rename and Delete. */
+const moreFor = (title: string) => screen.getByRole('button', { name: `More for ${title}` });
+
+/** Opens the row's ⋯ menu and gives its Rename or Delete ("Delete Second"). */
+async function menuAction(name: string) {
+  fireEvent.keyDown(moreFor(name.replace(/^(Rename|Delete) /, '')), { key: 'Enter' });
+  return screen.findByRole('menuitem', { name });
+}
 
 /** Each row's actions, by their names. */
 const actions = () =>
   rowItems().map((row) =>
     within(row)
       .getAllByRole('button', { hidden: true })
-      .map((button) => button.textContent),
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent),
   );
 
 const statusText = () =>
@@ -86,15 +101,12 @@ async function documents(api: FakeApi) {
 }
 
 describe('ResumesPage', () => {
-  it('lists every résumé newest first, the default marked, and how many of 10 are used', async () => {
+  it('lists the default first, marked, then the rest newest first, and how many of 10 are used', async () => {
     await renderPage();
     expect(
       screen.getByRole('heading', { level: 1, name: 'The résumés your deputy tailors from.' }),
     ).toBeTruthy();
-    expect(rows()).toEqual([
-      'SecondPDF · 180 kBDelete Second',
-      'FirstDefaultPDF · 180 kBDelete First',
-    ]);
+    expect(rows()).toEqual([`FirstDefault${LINE}PDF · 180 kB`, 'SecondPDF · 180 kB']);
     expect(screen.getByText('2 of 10')).toBeTruthy();
   });
 
@@ -124,16 +136,16 @@ describe('ResumesPage', () => {
     );
     await screen.findByRole('list', { name: 'Your résumés' });
     expect(rows()).toEqual([
-      'ElsewhereNot ready yetDelete Elsewhere',
-      'malwareDefaultCouldn’t be usedThis file failed the malware scan and was deleted.Delete malware',
+      'malwareDefaultCouldn’t be usedThis file failed the malware scan and was deleted.',
+      'ElsewhereNot ready yet',
     ]);
   });
 
   it('asks before deleting; Keep it deletes nothing and goes back to its Delete', async () => {
     const api = await renderPage();
     // Not focused first: Safari doesn't focus a clicked button.
-    const remove = screen.getByRole('button', { name: 'Delete Second' });
-    fireEvent.click(remove);
+    const remove = moreFor('Second');
+    fireEvent.click(await menuAction('Delete Second'));
     const sheet = await screen.findByRole('alertdialog', { name: 'Delete Second?' });
     expect(sheet.textContent).toContain('The file is deleted for good. This can’t be undone.');
     // The safe answer has focus.
@@ -146,7 +158,7 @@ describe('ResumesPage', () => {
 
   it('deletes the default, says which one is the default now, and moves focus to the library', async () => {
     const api = await renderPage(['First.pdf', 'Second.pdf', 'Third.pdf']);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete First' }));
+    fireEvent.click(await menuAction('Delete First'));
     const sheet = await screen.findByRole('alertdialog', { name: 'Delete First?' });
     expect(sheet.textContent).toContain('Your newest ready résumé becomes your default.');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
@@ -154,10 +166,7 @@ describe('ResumesPage', () => {
     await waitFor(() =>
       expect(statusText()).toContain('First deleted. Third is your default now.'),
     );
-    expect(rows()).toEqual([
-      'ThirdDefaultPDF · 180 kBDelete Third',
-      'SecondPDF · 180 kBDelete Second',
-    ]);
+    expect(rows()).toEqual([`ThirdDefault${LINE}PDF · 180 kB`, 'SecondPDF · 180 kB']);
     expect(screen.getByText('2 of 10')).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Library' })),
@@ -167,13 +176,13 @@ describe('ResumesPage', () => {
 
   it('says only that it is deleted when it wasn’t the default, and when no default is left', async () => {
     await renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Second' }));
+    fireEvent.click(await menuAction('Delete Second'));
     let sheet = await screen.findByRole('alertdialog');
     expect(sheet.textContent).not.toContain('becomes your default');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     await waitFor(() => expect(statusText()).toContain('Second deleted.'));
     expect(statusText()).not.toContain('default');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete First' }));
+    fireEvent.click(await menuAction('Delete First'));
     sheet = await screen.findByRole('alertdialog');
     expect(sheet.textContent).not.toContain('default');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
@@ -185,7 +194,7 @@ describe('ResumesPage', () => {
 
   it('promises no new default when the others couldn’t be used', async () => {
     await renderPage(['Good.pdf', 'malware.pdf']);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Good' }));
+    fireEvent.click(await menuAction('Delete Good'));
     const sheet = await screen.findByRole('alertdialog');
     expect(screen.getByText('The file is deleted for good. This can’t be undone.')).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
@@ -202,7 +211,7 @@ describe('ResumesPage', () => {
         ? Promise.reject(new ApiError('offline', { status: 0 }))
         : request(method, path, body),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Second' }));
+    fireEvent.click(await menuAction('Delete Second'));
     const sheet = await screen.findByRole('alertdialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     expect(
@@ -218,7 +227,7 @@ describe('ResumesPage', () => {
     vi.spyOn(api, 'request').mockImplementation((method, path, body) =>
       method === 'DELETE' ? new Promise(() => undefined) : request(method, path, body),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Second' }));
+    fireEvent.click(await menuAction('Delete Second'));
     const sheet = await screen.findByRole('alertdialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     fireEvent.keyDown(sheet, { key: 'Escape' });
@@ -246,7 +255,7 @@ describe('ResumesPage', () => {
     // A re-read on its way (as the 2 s beat starts one).
     const reread = api.queries.refetchQueries({ queryKey: ['documents'] });
     expect(held).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Third' }));
+    fireEvent.click(await menuAction('Delete Third'));
     const sheet = await screen.findByRole('alertdialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -266,22 +275,34 @@ describe('ResumesPage', () => {
     const api = await renderPage();
     const [second] = await documents(api);
     await api.request('DELETE', `/me/documents/${second?.documentId}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Second' }));
+    fireEvent.click(await menuAction('Delete Second'));
     const sheet = await screen.findByRole('alertdialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     await waitFor(() => expect(statusText()).toContain('Second deleted.'));
-    expect(rows()).toEqual(['FirstDefaultPDF · 180 kBDelete First']);
+    expect(rows()).toEqual([`FirstDefault${LINE}PDF · 180 kB`]);
   });
 });
 
 describe('a résumé’s actions on the Résumés page', () => {
-  it('offers Make default and Download on a ready one, Edit on the default, Rename and Delete on every one', async () => {
+  it('offers Make default and Download on a ready one, Edit on the default, and Rename and Delete in every row’s ⋯ menu (#1022)', async () => {
     await renderPage(['First.pdf', 'Second.pdf', 'malware.pdf']);
+    // The default first, then the rest newest first.
     expect(actions()).toEqual([
-      ['Rename malware', 'Delete malware'],
-      ['Make default Second', 'Download Second', 'Rename Second', 'Delete Second'],
-      ['Edit First', 'Download First', 'Rename First', 'Delete First'],
+      ['Edit First', 'Download First', 'More for First'],
+      ['More for malware'],
+      ['Make default Second', 'Download Second', 'More for Second'],
     ]);
+    for (const title of ['malware', 'Second', 'First']) {
+      fireEvent.keyDown(moreFor(title), { key: 'Enter' });
+      const menu = await screen.findByRole('menu');
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent),
+      ).toEqual([`Rename ${title}`, `Delete ${title}`]);
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    }
   });
 
   it('makes one the default, says so, and moves focus to its Download', async () => {
@@ -290,10 +311,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     await waitFor(() =>
       expect(statusText()).toContain('Second is your default now. Your deputy tailors from it.'),
     );
-    expect(rows()).toEqual([
-      'SecondDefaultPDF · 180 kBDelete Second',
-      'FirstPDF · 180 kBDelete First',
-    ]);
+    expect(rows()).toEqual([`SecondDefault${LINE}PDF · 180 kB`, 'FirstPDF · 180 kB']);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Download Second' })),
     );
@@ -314,14 +332,14 @@ describe('a résumé’s actions on the Résumés page', () => {
     expect(
       await screen.findByText('Your résumés changed elsewhere. Look again, then try again.'),
     ).toBeTruthy();
-    expect(rows()[0]).toContain('Second, renamed');
+    expect(rowOf('Second, renamed')).toBeTruthy();
     // Make default stays aria-disabled (one at a time) until the failed one ends, a step
     // after its message shows: wait for it to be pressable rather than press it once (under
     // load the press came in that step and was ignored).
     const again = () => screen.getByRole('button', { name: 'Make default Second, renamed' });
     await waitFor(() => expect(again().getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(again());
-    await waitFor(() => expect(rows()[0]).toContain('Default'));
+    await waitFor(() => expect(rowOf('Second, renamed')).toContain('Default'));
     expect(
       screen.queryByText('Your résumés changed elsewhere. Look again, then try again.'),
     ).toBeNull();
@@ -335,7 +353,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     await waitFor(() =>
       expect(statusText()).toContain('Second is gone. It was deleted elsewhere.'),
     );
-    expect(rows()).toEqual(['FirstDefaultPDF · 180 kBDelete First']);
+    expect(rows()).toEqual([`FirstDefault${LINE}PDF · 180 kB`]);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Library' })),
     );
@@ -351,9 +369,9 @@ describe('a résumé’s actions on the Résumés page', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Make default Second' }));
     const why = 'That didn’t change your default. Check your connection, then try again.';
-    expect(await within(rowItems()[0] as HTMLElement).findByText(why)).toBeTruthy();
+    expect(await within(rowItemOf('Second')).findByText(why)).toBeTruthy();
     await waitFor(() => expect(statusText()).toContain(why));
-    expect(rows()[1]).toContain('Default');
+    expect(rowOf('First')).toContain('Default');
   });
 
   it('takes one Make default at a time', async () => {
@@ -373,7 +391,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     fireEvent.click(other);
     expect(put.mock.calls.filter(([method]) => method === 'PUT')).toHaveLength(1);
     answer();
-    await waitFor(() => expect(rows()[0]).toBe('ThirdDefaultPDF · 180 kBDelete Third'));
+    await waitFor(() => expect(rows()[0]).toBe(`ThirdDefault${LINE}PDF · 180 kB`));
     expect(other.getAttribute('aria-disabled')).toBeNull();
     await waitFor(() => expect(statusText()).toContain('Third is your default now.'));
   });
@@ -389,7 +407,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     await waitFor(() =>
       expect(statusText()).toContain('Second is your default now. Your deputy tailors from it.'),
     );
-    expect(rows()[0]).toBe('SecondDefaultPDF · 180 kBDelete Second');
+    expect(rows()[0]).toBe(`SecondDefault${LINE}PDF · 180 kB`);
     expect(
       screen.queryByText('Your résumés changed elsewhere. Look again, then try again.'),
     ).toBeNull();
@@ -407,7 +425,7 @@ describe('a résumé’s actions on the Résumés page', () => {
         : request(method, path, body),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Make default Second' }));
-    const elsewhere = screen.getByRole('button', { name: 'Rename First' });
+    const elsewhere = moreFor('First');
     elsewhere.focus();
     answer();
     await waitFor(() => expect(statusText()).toContain('Second is your default now.'));
@@ -426,7 +444,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Make default Second' }));
     const why = 'That didn’t change your default. Check your connection, then try again.';
-    expect(await within(rowItems()[0] as HTMLElement).findByText(why)).toBeTruthy();
+    expect(await within(rowItemOf('Second')).findByText(why)).toBeTruthy();
     expect(statusText()).not.toContain('is gone');
     expect(rows()).toHaveLength(2);
   });
@@ -448,7 +466,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Download First' }));
     expect(
-      await within(rowItems()[1] as HTMLElement).findByText(
+      await within(rowItemOf('First')).findByText(
         'That didn’t download. Check your connection, then try again.',
       ),
     ).toBeTruthy();
@@ -457,8 +475,8 @@ describe('a résumé’s actions on the Résumés page', () => {
 
   it('renames one: the name selected, an empty one refused, focus back to its Rename', async () => {
     const api = await renderPage();
-    const opener = screen.getByRole('button', { name: 'Rename Second' });
-    fireEvent.click(opener);
+    const opener = moreFor('Second');
+    fireEvent.click(await menuAction('Rename Second'));
     const sheet = await screen.findByRole('dialog', { name: 'Rename résumé' });
     const field = within(sheet).getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
     await waitFor(() => expect(document.activeElement).toBe(field));
@@ -475,7 +493,7 @@ describe('a résumé’s actions on the Résumés page', () => {
     await waitFor(() =>
       expect(statusText()).toContain('Renamed Second to Second, for design roles.'),
     );
-    expect(rows()[0]).toBe('Second, for design rolesPDF · 180 kBDelete Second, for design roles');
+    expect(rowOf('Second')).toBe('Second, for design rolesPDF · 180 kB');
     await waitFor(() => expect(document.activeElement).toBe(opener));
     expect((await documents(api))[0]?.title).toBe('Second, for design roles');
   });
@@ -483,23 +501,23 @@ describe('a résumé’s actions on the Résumés page', () => {
   it('sends nothing when the name is unchanged, and Cancel keeps it', async () => {
     const api = await renderPage();
     const put = vi.spyOn(api, 'request');
-    fireEvent.click(screen.getByRole('button', { name: 'Rename First' }));
+    fireEvent.click(await menuAction('Rename First'));
     let sheet = await screen.findByRole('dialog', { name: 'Rename résumé' });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save name' }));
     await waitFor(() => expect(statusText()).toContain('First kept its name.'));
-    fireEvent.click(screen.getByRole('button', { name: 'Rename First' }));
+    fireEvent.click(await menuAction('Rename First'));
     sheet = await screen.findByRole('dialog', { name: 'Rename résumé' });
     fireEvent.change(within(sheet).getByRole('textbox'), { target: { value: 'Other' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(put.mock.calls.filter(([method]) => method === 'PUT')).toEqual([]);
-    expect(rows()[1]).toContain('First');
+    expect(rowOf('First')).toBeTruthy();
   });
 
   it('keeps the sheet open when the name changed elsewhere; saving again uses the typed name', async () => {
     const api = await renderPage();
     const [second] = await documents(api);
-    fireEvent.click(screen.getByRole('button', { name: 'Rename Second' }));
+    fireEvent.click(await menuAction('Rename Second'));
     const sheet = await screen.findByRole('dialog', { name: 'Rename résumé' });
     await api.request('PUT', `/me/documents/${second?.documentId}`, {
       version: second?.version,
@@ -526,7 +544,7 @@ describe('a résumé’s actions on the Résumés page', () => {
         ? Promise.reject(new ApiError('offline', { status: 0 }))
         : request(method, path, body),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Rename First' }));
+    fireEvent.click(await menuAction('Rename First'));
     const sheet = await screen.findByRole('dialog', { name: 'Rename résumé' });
     fireEvent.change(within(sheet).getByRole('textbox'), { target: { value: 'Other' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save name' }));
@@ -564,11 +582,11 @@ describe('adding résumés on the Résumés page', { timeout: 30_000 }, () => {
     expect(adding().getByRole('button', { name: 'Cancel Second.pdf' })).toBeTruthy();
     await waitFor(() => expect(statusText()).toContain('Second.pdf is uploaded.'));
     expect(screen.queryByRole('list', { name: 'Files you are adding' })).toBeNull();
-    expect(rows()[0]).toBe('SecondChecking it for malware · step 2 of 3Delete Second');
+    expect(rowOf('Second')).toBe('SecondChecking it for malware · step 2 of 3');
     expect(screen.getByText('2 of 10')).toBeTruthy();
     t += 200;
     await waitFor(() => expect(statusText()).toContain('Second is ready.'));
-    expect(rows()[0]).toBe('SecondPDF · 180 kBDelete Second');
+    expect(rowOf('Second')).toBe('SecondPDF · 180 kB');
   });
 
   it('takes several files at once', async () => {
@@ -676,13 +694,13 @@ describe('adding résumés on the Résumés page', { timeout: 30_000 }, () => {
     expect(request).not.toHaveBeenCalled();
     request.mockRestore();
     // With room again, the file that didn't fit goes in on Try again.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Resume 0' }));
+    fireEvent.click(await menuAction('Delete Resume 0'));
     const sheet = await screen.findByRole('alertdialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete résumé' }));
     await waitFor(() => expect(screen.getByText('9 of 10')).toBeTruthy());
     fireEvent.click(adding().getByRole('button', { name: 'Try again Eleventh.pdf' }));
     await waitFor(() => expect(screen.getByText('10 of 10')).toBeTruthy());
-    expect(rows()[0]).toContain('Eleventh');
+    expect(rowOf('Eleventh')).toBeTruthy();
   });
 });
 
@@ -745,5 +763,109 @@ describe('editing a résumé’s sections (#124)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await dialog.findByText('Nothing changed, so there’s nothing to save.');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+/** #1022 (the app walk): the page's own parts, under the Library. */
+describe('the Résumés page’s parts (#1022)', () => {
+  it('lists its parts at the top, each a link to its section', async () => {
+    await renderPage(['First.pdf']);
+    const parts = within(screen.getByRole('navigation', { name: 'On this page' }));
+    expect(
+      parts.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['Library', '#library'],
+      // Once a résumé is in, its readiness check.
+      ['Readiness', '#check'],
+      ['Drafts', '#drafts'],
+      ['Templates', '#designs'],
+    ]);
+    for (const id of ['library', 'check', 'drafts', 'designs']) {
+      expect(document.getElementById(id)).toBeTruthy();
+    }
+  });
+
+  it('shows the drafts tailored for applications, each opening its application', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path.startsWith('/me/applications?')) {
+        return {
+          jobs: [
+            {
+              jobId: 'j1',
+              title: 'Staff engineer',
+              companyKey: 'greenhouse:globex',
+              companyName: 'Globex',
+              status: 'interviewing',
+              match: { score: 86.4, resumeDocumentId: 'd1' },
+              materials: { coverLetterDocumentId: 'c1' },
+            },
+            // Applied to with no tailored résumé: not a draft.
+            { jobId: 'j2', title: 'Engineer', companyKey: 'greenhouse:acme', status: 'applied' },
+          ],
+        } as never;
+      }
+      return request(method, path, body);
+    });
+    await renderPage(['First.pdf'], api);
+    const drafts = within(screen.getByRole('region', { name: 'Drafts your deputy prepared' }));
+    const list = await drafts.findByRole('list', { name: 'Tailored drafts' });
+    const [row] = within(list).getAllByRole('listitem');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(row?.textContent).toContain('Staff engineer');
+    expect(row?.textContent).toContain('Tailored résumé');
+    expect(row?.textContent).toContain('Cover letter');
+    expect(row?.textContent).toContain('86% match');
+    fireEvent.click(
+      within(row as HTMLElement).getByRole('button', { name: 'Open Staff engineer at Globex' }),
+    );
+    expect(window.location.pathname).toMatch(/^\/applications\b/);
+  });
+
+  it('says plainly when there are no drafts yet', async () => {
+    await renderPage(['First.pdf']);
+    const drafts = within(screen.getByRole('region', { name: 'Drafts your deputy prepared' }));
+    expect(await drafts.findByText('No drafts yet')).toBeTruthy();
+  });
+
+  it('previews the six designs, one at a time, and promises nothing it doesn’t keep yet', async () => {
+    await renderPage(['First.pdf']);
+    const designs = within(screen.getByRole('region', { name: 'How your drafts look' }));
+    const items = within(designs.getByRole('list', { name: 'Résumé designs' })).getAllByRole(
+      'listitem',
+    );
+    expect(items).toHaveLength(6);
+    const buttons = designs.getAllByRole('button', { name: /^Preview(ing)? / });
+    expect(buttons).toHaveLength(6);
+    const pressed = () => buttons.filter((each) => each.getAttribute('aria-pressed') === 'true');
+    expect(pressed().map((each) => each.textContent)).toEqual(['✓Previewing Proven']);
+    // The review: the choice isn't saved yet, so the page says so.
+    expect(designs.getByText(/^Coming soon: your drafts in the design you choose\./)).toBeTruthy();
+    const other = buttons[1] as HTMLElement;
+    const name = (other.textContent ?? '').replace(/^Preview /, '');
+    other.focus();
+    fireEvent.click(other);
+    await waitFor(() => expect(statusText()).toContain(`${name} chosen for this preview.`));
+    expect(pressed()).toEqual([other]);
+    // The button stays, so the focus does too.
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('puts Add another résumé after the list, on screen and in the reading order (the review)', async () => {
+    await renderPage(['First.pdf']);
+    const list = screen.getByRole('list', { name: 'Your résumés' });
+    const add = screen.getByText('Add another résumé');
+    expect(list.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('gives the sheet the focus when Delete is chosen from the ⋯ menu (the review)', async () => {
+    await renderPage(['First.pdf']);
+    fireEvent.click(await menuAction('Delete First'));
+    const sheet = await screen.findByRole('alertdialog', { name: 'Delete First?' });
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+    // And keeps it: the closing menu doesn't take it back to the ⋯ behind the sheet.
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(sheet.contains(document.activeElement)).toBe(true);
   });
 });

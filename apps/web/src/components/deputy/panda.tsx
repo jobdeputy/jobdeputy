@@ -105,6 +105,7 @@ export function Panda({
   pose = 'setup',
   alive = false,
   look: lookAt,
+  wave = false,
 }: {
   className?: string;
   pose?: PandaPose;
@@ -112,6 +113,9 @@ export function Panda({
   alive?: boolean;
   /** Where the eyes look, in px, instead of the pose's own (#408: towards the question). */
   look?: [number, number];
+  /** #1219: on the Dashboard: his paws move now and then, the prop's one waving it (CSS `rotate`,
+   * added to the pose's own turn), so he never stands quite still. Still under reduced motion. */
+  wave?: boolean;
 }) {
   // Unique per instance: a second panda on the page must not borrow this one's clip paths.
   const id = useId();
@@ -290,22 +294,32 @@ export function Panda({
           />
         </g>
         {/* The left arm rests in every pose; the right one holds the pose's prop. */}
-        <g transform="rotate(14 162.7 261.16)">
-          <ellipse
-            className="fill-ink"
-            cx="153"
-            cy="295"
-            rx="28"
-            ry="44"
-            transform="rotate(16 153 295)"
-          />
-          <ellipse className="fill-ink" cx="141" cy="330" rx="25" ry="23" />
+        {/* Its sway is on an outer group: a transform origin on the inner one would move the
+            attribute's own turn, so the paw would leave his side. */}
+        <g
+          className={cn(
+            wave &&
+              'origin-[162.7px_261.16px] [transform-box:view-box] motion-safe:animate-deputy-paw',
+          )}
+        >
+          <g transform="rotate(14 162.7 261.16)">
+            <ellipse
+              className="fill-ink"
+              cx="153"
+              cy="295"
+              rx="28"
+              ry="44"
+              transform="rotate(16 153 295)"
+            />
+            <ellipse className="fill-ink" cx="141" cy="330" rx="25" ry="23" />
+          </g>
         </g>
         <g
           className={cn(
             MOVES,
             'origin-[257.3px_261.16px] motion-reduce:animate-none',
             current.armFlourish,
+            wave && 'motion-safe:animate-deputy-wave',
           )}
           style={{ transform: `rotate(${current.arm}deg)` }}
         >

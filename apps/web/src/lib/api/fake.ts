@@ -222,6 +222,9 @@ export function createFakeApi({
   };
   const roles = new Map<string, Record<string, unknown>[]>();
   const documents = new Map<string, FakeDocument[]>();
+  /** `?demo`: the people whose sample data is in (once each). */
+  const demoSeeded = new Set<string>();
+  let seeding = false;
   /** #479: résumés read on upload (their suggestions asked for), so they have a copy. */
   const readOnUpload = new Set<string>();
   const crawls = new Map<string, FakeCrawl[]>();
@@ -454,6 +457,97 @@ export function createFakeApi({
   }
 
   /** A résumé as the API shows it now: its status moves on with time once its file is in. */
+  /**
+   * `?demo` (local design previews only, never in tests): Alex's profile about 90% filled in (only
+   * expected pay and a start date missing), a ready résumé, three companies' jobs, and applications
+   * at each stage, made through the fake's own routes so every page behaves as usual.
+   */
+  async function seedDemo(
+    me: string,
+    api: { request<T>(method: string, path: string, body?: unknown): Promise<T> },
+  ) {
+    const day = 24 * 60 * 60 * 1000;
+    profiles.set(me, {
+      ...readyProfile(me),
+      preferredName: 'Alex',
+      phone: { countryCode: '+1', number: '2065550100' },
+      location: { city: 'Seattle', region: 'WA', country: 'US', postalCode: '98101' },
+      summary:
+        'Staff engineer who builds reliable platforms and the teams behind them. Nine years across payments, search and developer tools.',
+      links: { linkedin: 'https://www.linkedin.com/in/alex-morgan-example', other: [] },
+      languages: [
+        { name: 'English', level: 'native' },
+        { name: 'Spanish', level: 'conversational' },
+      ],
+    });
+    try {
+      await api.request('POST', '/me/roles', { title: 'Staff software engineer' });
+      await api.request('POST', '/me/roles', { title: 'Senior software engineer' });
+      await api.request('PUT', '/me/applicant', {
+        version: 0,
+        workAuthorization: [{ country: 'US', authorized: true, needsSponsorship: false }],
+        workSetups: ['remote', 'hybrid'],
+        willingToRelocate: false,
+      });
+      await api.request('PUT', '/me/preferences/search', {
+        version: 0,
+        locations: [{ city: 'Seattle', country: 'US' }],
+        workplace: ['remote', 'hybrid'],
+        employmentTypes: [],
+        seniority: ['senior', 'lead'],
+        excludeKeywords: [],
+        minSalary: { amount: 180000, currency: 'USD', period: 'year' },
+      });
+      // A résumé, already checked and read.
+      await api.request('POST', '/me/documents', {
+        fileName: 'Alex_Morgan_Resume.pdf',
+        contentType: 'application/pdf',
+      });
+      for (const doc of documents.get(me) ?? []) doc.uploadedAt = now() - 10 * checkMs;
+      // Three companies read long enough ago to be done.
+      for (const slug of ['northwind', 'globex', 'initech']) {
+        await api.request('POST', '/me/crawls', { url: `https://boards.greenhouse.io/${slug}` });
+        for (const crawl of crawls.get(me) ?? []) crawl.startedAt = now() - 20 * crawlMs;
+      }
+      const { jobs } = await api.request<{ jobs: Record<string, unknown>[] }>('GET', '/me/matches');
+      // A tailored résumé for two companies, ready.
+      const keys = [...new Set(jobs.map((job) => String(job.companyKey)))].slice(0, 2);
+      for (const companyKey of keys) {
+        await api.request('POST', '/me/tailorings', { companyKey }).catch(() => undefined);
+      }
+      for (const t of tailorings.get(me) ?? []) t.startedAt = now() - 20 * crawlMs;
+      // Applications: applied, then some further along, on different days.
+      const plan: [number, string[]][] = [
+        [1, []],
+        [3, ['interviewing']],
+        [6, ['interviewing']],
+        [9, []],
+        [12, ['interviewing', 'offer']],
+        [15, ['rejected']],
+        [20, []],
+      ];
+      const picked = jobs.slice(0, plan.length);
+      for (const [at, job] of picked.entries()) {
+        const id = String(job.jobId);
+        const [daysAgo, later] = plan[at] ?? [1, []];
+        await api.request('PUT', `/me/jobs/${id}/stage`, { stage: 'applied', from: 'new' });
+        let from = 'applied';
+        for (const stage of later) {
+          await api.request('PUT', `/me/jobs/${id}/stage`, { stage, from });
+          from = stage;
+        }
+        const entry = stages.get(me)?.get(id);
+        if (entry) {
+          entry.appliedAt = new Date(now() - daysAgo * day).toISOString();
+          entry.stageAt = new Date(now() - Math.max(0, daysAgo - 2) * day).toISOString();
+        }
+      }
+    } catch (error) {
+      // Sample data only: whatever went in stays; the page works with less.
+      console.warn('demo data stopped:', error);
+    }
+  }
+
   function documentView({ view, uploadedAt }: FakeDocument): Record<string, unknown> {
     if (uploadedAt === undefined) return view;
     const since = now() - uploadedAt;
@@ -590,12 +684,24 @@ export function createFakeApi({
       onProgress?.(1);
     },
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      // `?demo`'s own requests, while it puts the sample data in, don't wait as a network would.
+      if (!seeding) await new Promise((resolve) => setTimeout(resolve, delay));
       const me = await user();
       if (!me) throw new ApiError('signed-out', { status: 401 });
       if (isDown(path)) throw new ApiError('server', { status: 503 });
       // Local trying-out only: `?ready` in the address starts with the set-up already done.
       if (startReady() && !profiles.has(me)) profiles.set(me, readyProfile(me));
+      // Local design previews only: `?demo` adds a nearly complete profile, a résumé, jobs and
+      // applications at each stage, so every page can be seen with something in it.
+      if (startDemo() && !demoSeeded.has(me)) {
+        demoSeeded.add(me);
+        seeding = true;
+        try {
+          await seedDemo(me, this);
+        } finally {
+          seeding = false;
+        }
+      }
       const saved = profiles.get(me);
       // #473: a sample of what a résumé gives (the real route comes with the résumé reading).
       if (path === '/me/profile/suggestions' && method === 'GET') {
@@ -2278,7 +2384,21 @@ function startReady(): boolean {
   return storage.getItem(READY_KEY) === '1';
 }
 
+/** `?demo` (kept for the tab): `?ready`, plus sample data on every page (see `seedDemo`). */
+const DEMO_KEY = 'jobdeputy.fake-api.demo';
+function startDemo(): boolean {
+  const storage = globalThis.sessionStorage;
+  if (!storage) return false;
+  if (new URLSearchParams(globalThis.location?.search ?? '').has('demo')) {
+    storage.setItem(DEMO_KEY, '1');
+    storage.setItem(READY_KEY, '1');
+    storage.setItem('jobdeputy.fake-chat.on', '1');
+  }
+  return storage.getItem(DEMO_KEY) === '1';
+}
+
 // Read as the test build loads, so `?ready` on the first page is kept through the sign-in.
+startDemo();
 startReady();
 previewPlaces();
 

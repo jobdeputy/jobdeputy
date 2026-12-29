@@ -183,10 +183,13 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       }
 
       // A long page's end: its last control is above the bar, and takes a click. #1211: no footer
-      // in the app; Settings ends with Help and legal's last link.
+      // in the app; Settings ends with Delete account (the app walk: Help and legal is in the
+      // account menu).
       await goTo(page, '/settings', 'Settings');
       await expect(page.getByRole('contentinfo')).toHaveCount(0);
-      const last = page.getByRole('link', { name: /^Terms of Service/ });
+      const last = page
+        .getByRole('region', { name: 'Delete account' })
+        .getByRole('button', { name: 'Delete account' });
       await expect(async () => {
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         expect((await boxOf(last)).bottom).toBeLessThanOrEqual((await boxOf(bar)).y + PIXEL);
@@ -269,7 +272,7 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Dashboard' })
     .click();
-  await page.getByRole('heading', { level: 1, name: /^Welcome/ }).waitFor();
+  await page.getByRole('heading', { level: 1, name: TODAY_TITLE }).waitFor();
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   const [bar, header] = await Promise.all([boxOf(menu(page)), boxOf(page.getByRole('banner'))]);
@@ -281,7 +284,7 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
     'aria-current',
     'page',
   );
-  await expect(menu(page).getByRole('button', { name: 'Chat' })).toBeHidden();
+  await expect(menu(page).getByRole('button', { name: 'Ask deputy' })).toBeHidden();
   const [places, main] = await Promise.all([
     boxOf(menu(page).getByRole('link', { name: 'Résumés' })),
     boxOf(page.getByRole('main')),
@@ -292,10 +295,10 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--menu-bar-height')),
   ).toBe('');
-  // Delete account is at the end of Settings (#1241): its link lands on it, with the focus.
-  await page.getByRole('link', { name: 'Delete your account' }).click();
+  // Delete account is at the end of Settings (#1241), said once (the app walk: no link to it).
+  await expect(page.getByRole('link', { name: 'Delete your account' })).toHaveCount(0);
   const remove = page.getByRole('region', { name: 'Delete account' });
-  await expect(remove).toBeFocused();
+  await remove.scrollIntoViewIfNeeded();
   await expect(remove.getByRole('button', { name: 'Delete account' })).toBeInViewport({ ratio: 1 });
 });
 
@@ -328,7 +331,10 @@ test('the header and the side menu stay while the page scrolls, and Report a pro
   const [side, top] = await Promise.all([boxOf(menu(page)), boxOf(header)]);
   expect(Math.abs(side.y - top.bottom)).toBeLessThanOrEqual(PIXEL);
   expect(side.bottom).toBeLessThanOrEqual(600 + PIXEL);
-  await expect(menu(page).locator('img')).toBeVisible();
+  // The app walk: no panda at the menu's foot (the Dashboard's deputy is the one who talks); its
+  // last row is in reach.
+  await expect(menu(page).locator('img')).toHaveCount(0);
+  await expect(menu(page).getByRole('button', { name: 'Report a problem' })).toBeInViewport();
   await menu(page).getByRole('button', { name: 'Report a problem' }).click();
   await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
   await expectNoAccessibilityViolations(page);

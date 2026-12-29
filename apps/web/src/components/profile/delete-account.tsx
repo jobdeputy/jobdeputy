@@ -2,6 +2,7 @@ import { DELETE_CONFIRMATION } from '@jobdeputy/shared/auth';
 import { useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { AlertIcon } from '@/components/icons.tsx';
+import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { copy } from '@/copy/index.ts';
@@ -11,7 +12,6 @@ import { useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
-import { ProfileSection } from './profile-section.tsx';
 
 /**
  * #535: deleting the account, at the end of the Profile page (the round 7 prototype's drawer).
@@ -92,7 +92,7 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
   };
 
   return (
-    <ProfileSection
+    <Section
       id="delete-account"
       icon={<AlertIcon className="size-[22px] text-danger-ink" />}
       title={text.title}
@@ -154,6 +154,6 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
           onChange={(event) => setTyped(event.currentTarget.value)}
         />
       </ConfirmSheet>
-    </ProfileSection>
+    </Section>
   );
 }

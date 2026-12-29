@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FirstJobs } from '@/components/jobs/first-jobs.tsx';
 import { useListVersion, useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
-import { LookingFor } from '@/components/jobs/looking-for.tsx';
+import { LookingForLine } from '@/components/jobs/looking-for.tsx';
 import { MatchesList } from '@/components/jobs/matches-list.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { copy } from '@/copy/index.ts';
@@ -14,7 +14,7 @@ const text = copy.matchesPage;
  * The Matches tab (#52): the jobs not applied to yet (MatchesList), read
  * again whenever a crawl's work ends, and in place as a list run's companies are read, so a link
  * given in Search shows here as it is read. #548: while it has no jobs (as right after the set-up),
- * "What you are looking for" (LookingFor) comes first, then a few open jobs that fit (FirstJobs).
+ * What the deputy looks for, in one line (LookingForLine), comes first, then a few open jobs that fit (FirstJobs).
  * #1037: once a job was put aside here they come after the list, so the line in the job's place, with
  * its Undo, is not pushed out of sight when the last job goes.
  */
@@ -30,7 +30,7 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
   const whileEmpty = empty && (
     // The intro's measure: a few facts and tags, not a table.
     <div className="grid max-w-[880px] gap-8">
-      <LookingFor />
+      <LookingForLine />
       <FirstJobs latest={crawl} upToDate={matches.isSuccess && !matches.isFetching} />
     </div>
   );

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LookingFor, lookingForFacts } from '../src/components/jobs/looking-for.tsx';
+import { LookingForLine, lookingForFacts } from '../src/components/jobs/looking-for.tsx';
 import { MatchesPage } from '../src/components/jobs/matches-page.tsx';
+import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 
@@ -36,7 +37,8 @@ function renderWith(api: FakeApi, children: React.ReactNode) {
   );
 }
 
-const card = () => within(screen.getByRole('region', { name: 'What you are looking for' }));
+/** The walk's fix: on an empty Jobs for you, what the deputy looks for, in one line. */
+const line = () => screen.getByRole('region', { name: 'What your deputy looks for' });
 
 describe('the level and country (#548)', () => {
   it('names the set-up’s level and the profile’s country', () => {
@@ -79,8 +81,8 @@ describe('the level and country (#548)', () => {
   });
 });
 
-describe('What you are looking for (#548)', () => {
-  it('shows the chosen job titles, level and country', async () => {
+describe('What your deputy looks for, in one line (the app walk)', () => {
+  it('says the job titles, level and country, and leads to Profile to change them', async () => {
     const api = apiIn('US');
     await api.request('POST', '/me/roles', { title: 'Backend engineer' });
     await api.request('POST', '/me/roles', { title: 'Platform engineer' });
@@ -92,39 +94,58 @@ describe('What you are looking for (#548)', () => {
       seniority: ['senior'],
       excludeKeywords: [],
     });
-    renderWith(api, <LookingFor />);
-    const titles = await card().findByRole('list', { name: 'Job titles' });
-    expect(
-      within(titles)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Backend engineer', 'Platform engineer']);
-    expect(await card().findByText('Senior')).toBeTruthy();
-    expect(card().getByText('United States')).toBeTruthy();
+    renderWith(api, <LookingForLine />);
+    await waitFor(() =>
+      expect(line().textContent).toBe(
+        'Backend engineer, Platform engineer · Senior · United StatesChange in Profile',
+      ),
+    );
+    // Changed in one place: Profile's job titles, not a second copy of them here.
+    const change = within(line()).getByRole('link', { name: 'Change in Profile' });
+    expect(change.getAttribute('href')).toBe('/profile#preferences-roles');
+    expect(within(line()).queryByRole('button')).toBeNull();
   });
 
   it('says when no job titles are added yet', async () => {
-    renderWith(apiIn(), <LookingFor />);
-    expect(
-      await card().findByText('None yet. Add the job titles your deputy should look for.'),
-    ).toBeTruthy();
-    expect(await card().findByText('Any level')).toBeTruthy();
+    renderWith(apiIn(), <LookingForLine />);
+    await waitFor(() => expect(line().textContent).toContain('No job titles yet · Any level'));
   });
 
-  it('edits the job titles in place, and shows them saved', async () => {
-    const api = apiIn('US');
-    renderWith(api, <LookingFor />);
-    fireEvent.click(await card().findByRole('button', { name: 'Edit Job titles' }));
-    fireEvent.click(card().getByRole('checkbox', { name: 'Backend engineer' }));
-    fireEvent.click(card().getByRole('button', { name: 'Save' }));
-    const titles = await card().findByRole('list', { name: 'Job titles' });
-    expect(within(titles).getByText('Backend engineer')).toBeTruthy();
-    await waitFor(() =>
-      expect(document.activeElement).toBe(card().getByRole('button', { name: 'Edit Job titles' })),
-    );
-    expect(await api.request('GET', '/me/roles')).toMatchObject({
-      roles: [{ title: 'Backend engineer' }],
+  it('never says No job titles yet before they are read, nor when they failed (the review)', async () => {
+    // Not apiIn: one spy on the request, so its own answer is the fake's.
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    await api.request('POST', '/me/roles', { title: 'Backend engineer' });
+    const request = api.request.bind(api);
+    let answer: () => Promise<unknown> = () => new Promise(() => {});
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path === '/me/roles') return answer() as never;
+      return request(method, path, body);
     });
+    renderWith(api, <LookingForLine />);
+    // Still reading: said as loading, with no titles claimed.
+    expect(await within(line()).findByText('Loading what your deputy looks for')).toBeTruthy();
+    expect(line().getAttribute('aria-busy')).toBe('true');
+    expect(line().textContent).not.toContain('No job titles yet');
+    cleanup();
+    let calls = 0;
+    answer = async () => {
+      calls += 1;
+      if (calls === 1) throw new ApiError('server', { status: 503 });
+      return request('GET', '/me/roles');
+    };
+    renderWith(api, <LookingForLine />);
+    expect(await within(line()).findByText('What your deputy looks for didn’t load.')).toBeTruthy();
+    expect(line().textContent).not.toContain('No job titles yet');
+    fireEvent.click(within(line()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(line().textContent).toContain('Backend engineer · Any level'));
+  });
+
+  it('opens Profile’s job titles in the app, with no page reload (the review)', async () => {
+    renderWith(apiIn(), <LookingForLine />);
+    const change = await within(line()).findByRole('link', { name: 'Change in Profile' });
+    // Handled in the app: the browser's own navigation is stopped.
+    expect(fireEvent.click(change)).toBe(false);
+    expect(window.location.pathname + window.location.hash).toBe('/profile#preferences-roles');
   });
 });
 
@@ -132,7 +153,7 @@ describe('Matches with and without jobs (#548)', () => {
   it('opens on the card while there are no matches, and drops it once there are', async () => {
     const api = apiIn('US');
     renderWith(api, <MatchesPage checkEvery={20} />);
-    expect(await screen.findByRole('region', { name: 'What you are looking for' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'What your deputy looks for' })).toBeTruthy();
     // The way matches come in today stays under it.
     expect(screen.getByText('No jobs yet')).toBeTruthy();
     cleanup();
@@ -141,6 +162,6 @@ describe('Matches with and without jobs (#548)', () => {
     await found.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
     renderWith(found, <MatchesPage checkEvery={20} />);
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
-    expect(screen.queryByRole('region', { name: 'What you are looking for' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What your deputy looks for' })).toBeNull();
   });
 });
