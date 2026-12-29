@@ -212,7 +212,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     const asked = (start: string) =>
       vi.mocked(api.request).mock.calls.some(([, path]) => path.startsWith(start));
     await waitFor(() => expect(asked('/me/applications?')).toBe(true));
-    await screen.findByRole('list', { name: 'Job titles' });
+    await screen.findByRole('region', { name: 'What your deputy looks for' });
     expect(asked('/me/first-jobs')).toBe(false);
   });
 
@@ -281,7 +281,7 @@ describe('Open jobs that fit, on an empty Matches (#548)', () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     const request = vi.spyOn(api, 'request');
     open(api);
-    await screen.findByText('None yet. Add the job titles your deputy should look for.');
+    await screen.findByText('No job titles yet');
     expect(request.mock.calls.some(([, path]) => path === '/me/first-jobs')).toBe(false);
   });
 });

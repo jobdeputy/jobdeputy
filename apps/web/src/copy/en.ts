@@ -1545,9 +1545,12 @@ export const en = {
    * reason there is no answer is the web's own words for the endpoint's `code` (docs/flows/chat.md).
    */
   chat: {
-    /** In the menu: opens and closes the panel. */
-    open: 'Chat',
-    title: 'Chat',
+    /** In the menu: opens and closes the panel (one name everywhere: the side menu's too). */
+    open: 'Ask deputy',
+    /** The phone bar's: "Ask", then "deputy" (hidden on the narrowest phones, still read out). */
+    openShort: 'Ask',
+    openRest: 'deputy',
+    title: 'Ask deputy',
     close: 'Close chat',
     clear: 'New conversation',
     cleared: 'New conversation started.',
@@ -1939,6 +1942,13 @@ export const en = {
       action: 'Add it',
       more: '{count} more details you can add.',
       open: 'Open your Profile',
+      /** The walk's fix: what the profile misses, as one row of the To-do, not one row each. */
+      title: 'Finish your profile',
+      needed: { one: '1 detail needed to apply', other: '{count} details needed to apply' },
+      helps: { one: '1 more finds better jobs', other: '{count} more find better jobs' },
+      /** The details forms need, by name: "Phone number, Where you can work". */
+      missing: 'Missing: {names}',
+      finish: 'Finish it',
       status: {
         one: 'Your profile needs one detail before your deputy can do its best.',
         other: 'Your profile needs {count} details before your deputy can do its best.',
@@ -1954,11 +1964,17 @@ export const en = {
         interviewing: 'Interviewing',
         offer: 'Offers',
         closed: 'Closed',
+        /** On phones, where the five share one line: the same, shorter (each full name read out). */
+        short: {
+          total: 'All',
+          awaiting: 'Waiting',
+          interviewing: 'Interview',
+          offer: 'Offers',
+          closed: 'Closed',
+        },
         /** Under Applications: sent since Monday. */
         thisWeek: '+{count} this week',
         none: 'None this week',
-        /** The small line beside Applications, read out. */
-        trend: 'Applications sent each week, the last 8 weeks',
       },
       insight: {
         up: 'You sent {percent}% more applications this week than last week.',
@@ -1968,6 +1984,36 @@ export const en = {
         quiet: 'No applications sent this week or last. Your deputy keeps finding jobs that fit.',
       },
       welcome: 'Welcome back, {name}.',
+      /** By the time of day, once the account isn't new. */
+      greeting: {
+        morning: 'Good morning, {name}.',
+        afternoon: 'Good afternoon, {name}.',
+        evening: 'Good evening, {name}.',
+        morningUnnamed: 'Good morning.',
+        afternoonUnnamed: 'Good afternoon.',
+        eveningUnnamed: 'Good evening.',
+      },
+      /**
+       * The panda's note beside the greeting: the most pleasing true thing first, from the person's
+       * own data only (never made up). One of these, by priority.
+       */
+      thought: {
+        label: 'Your deputy says',
+        offer: '{company} made you an offer. Congratulations!',
+        offers: '{count} offers are waiting for your reply. Well done!',
+        found: 'I found {count} new jobs that fit you. Take a look when you have your coffee.',
+        foundOne: 'I found a new job that fits you. Take a look when you have your coffee.',
+        interviewing: 'You have {count} interviews going. You’ve got this.',
+        interviewingOne: 'You have an interview going at {company}. You’ve got this.',
+        followUps: '{count} follow-ups are due today. I put them first on your list.',
+        followUpOne: 'One follow-up is due today. I put it first on your list.',
+        profile: 'Add {detail} and I can fill in applications for you.',
+        sent: {
+          one: 'You’ve sent your first application. I’m keeping an eye on it.',
+          other: 'You’ve sent {count} applications so far. I’m keeping an eye on every one.',
+        },
+        quiet: 'All quiet for now. I’ll keep looking while you get on with your day.',
+      },
       welcomeUnnamed: 'Welcome back.',
       /** A new account (made in the last day): a first welcome, not a "back". */
       welcomeNew: 'Welcome, {name}.',
@@ -2124,15 +2170,16 @@ export const en = {
      * screens and on the Profile page.
      */
     lookingFor: {
-      title: 'What you are looking for',
-      line: 'Jobs land here as soon as your deputy finds ones like these.',
       level: 'Level',
       anyLevel: 'Any level',
       country: 'Country',
-      roles: 'Job titles',
-      loadFailed: 'What you are looking for didn’t load.',
+      /** The app walk: one line, changed in one place (Profile), instead of a card of its own. */
+      lineName: 'What your deputy looks for',
+      noTitles: 'No job titles yet',
+      change: 'Change in Profile',
+      loading: 'Loading what your deputy looks for',
+      loadFailed: 'What your deputy looks for didn’t load.',
       retry: 'Try again',
-      loading: 'Loading what you are looking for',
     },
     /** #548: under it, open jobs JobDeputy already holds that fit the job titles. */
     firstJobs: {
@@ -4266,7 +4313,7 @@ export const en = {
      * person's own résumé: plain and specific, never a judgement of the person, and no score.
      */
     check: {
-      title: 'Check',
+      title: 'Readiness',
       line: 'What to look at in {title}, your default résumé. This reads its words and dates, not how the file looks.',
       loading: 'Checking your résumé',
       loadFailed: 'Your résumé didn’t load, so it isn’t checked yet.',
@@ -4405,7 +4452,54 @@ export const en = {
     },
     eyebrow: 'Résumés',
     title: 'The résumés your deputy tailors from.',
-    intro: 'Your deputy tailors each role from your default. Your originals never change.',
+    intro:
+      'Your default, the drafts tailored from it, and how they look. Your originals never change.',
+    /** #1022 (design preview): the page's parts, as links. */
+    onThisPage: {
+      name: 'On this page',
+      library: 'Library',
+      drafts: 'Drafts',
+      check: 'Readiness',
+      designs: 'Templates',
+    },
+    /** #1022 (design preview): the résumés tailored for applications, from the applications list. */
+    drafts: {
+      title: 'Drafts your deputy prepared',
+      line: 'A tailored résumé, and a cover letter where you asked for one, for each role you chose. Nothing is sent without you.',
+      listName: 'Tailored drafts',
+      loading: 'Loading your drafts',
+      loadFailed: 'Your drafts didn’t load.',
+      retry: 'Try again',
+      emptyTitle: 'No drafts yet',
+      emptyLine: 'Choose Apply on a job you like, and your deputy tailors a résumé for it here.',
+      resume: 'Tailored résumé',
+      letter: 'Cover letter',
+      /** "Google · Applied" */
+      meta: '{company} · {stage}',
+      /** "86% match" */
+      match: '{score}% match',
+      open: 'Open',
+      /** For everyone who hears the button alone. */
+      openNamed: 'Open {title} at {company}',
+      /** Fewer shown at first. */
+      more: 'Show all {count}',
+      fewer: 'Show fewer',
+    },
+    /** #1022 (design preview): how tailored résumés look, the six designs. */
+    designs: {
+      title: 'How your drafts look',
+      line: 'Every tailored résumé is laid into one design. All six stay readable by applicant tracking systems.',
+      listName: 'Résumé designs',
+      /** With the design's name after it, for everyone who hears the button alone. */
+      use: 'Preview',
+      /** The one shown (pressed). */
+      inUse: 'Previewing',
+      /** Said when one is chosen. */
+      chosen: '{name} chosen for this preview.',
+      score: 'ATS check {score}',
+      /** #1022: the choice isn't saved yet, so the page says so instead of promising it. */
+      note: 'Coming soon: your drafts in the design you choose. Until then they use Proven. The design changes the look only: your words, sections and facts stay the same.',
+    },
     library: {
       title: 'Library',
       line: 'One is your default. Keep up to {max}.',
@@ -4414,12 +4508,20 @@ export const en = {
       countName: 'Résumés in your library',
       listName: 'Your résumés',
       default: 'Default',
+      /** #1022 (design preview): under the default's name. */
+      defaultLine: 'Every tailored résumé starts from this one.',
+      /** The other résumés, under the default. */
+      othersName: 'Your other résumés',
+      /** A row's ⋯ menu: "More for First_Draft". */
+      more: 'More for {title}',
       emptyTitle: 'No résumés yet',
       emptyLine: 'Add a résumé so your deputy has something to tailor from.',
     },
     /** The Library's upload zone, and the files on their way in. */
     upload: {
       dropTitle: 'Drop résumés here',
+      /** #1022 (design preview): the slim row under the list once there is one. */
+      addTitle: 'Add another résumé',
       dropMeta: 'PDF or DOCX, up to 5 MB each, kept in your United States home Region.',
       choose: 'Choose files',
       fullTitle: 'Your library is full',
@@ -4522,34 +4624,72 @@ export const en = {
       onThisPage: 'On this page',
       missing: 'Required details to add',
       menuMissing: 'required details to add',
+      /** Each detail: `short`, its name in a sentence ("Missing: a phone number"). */
       details: {
-        name: { add: 'Add your name', why: 'Every application starts with it.' },
-        phone: { add: 'Add a phone number', why: 'Most forms ask for one.' },
-        city: { add: 'Add your city', why: 'Your deputy finds jobs near you.' },
-        roles: { add: 'Add a job title', why: 'Your deputy finds jobs by it.' },
+        name: {
+          short: 'your name',
+          add: 'Add your name',
+          why: 'Every application starts with it.',
+        },
+        phone: {
+          short: 'a phone number',
+          add: 'Add a phone number',
+          why: 'Most forms ask for one.',
+        },
+        city: { short: 'your city', add: 'Add your city', why: 'Your deputy finds jobs near you.' },
+        roles: {
+          short: 'a job title',
+          add: 'Add a job title',
+          why: 'Your deputy finds jobs by it.',
+        },
         workAuthorization: {
+          short: 'where you can work',
           add: 'Add where you can work',
           why: 'Every form asks, and your deputy never guesses.',
         },
         expectedPay: {
+          short: 'your expected pay',
           add: 'Add expected pay',
           why: 'Most forms ask for it, and your deputy never guesses pay.',
         },
         preferredName: {
+          short: 'a preferred name',
           add: 'Add a preferred name',
           why: 'What your deputy calls you in drafts.',
         },
-        headline: { add: 'Add a headline', why: 'A one-line summary for your drafts.' },
-        years: { add: 'Add years of experience', why: 'Helps rank jobs at your level.' },
-        skills: { add: 'Add skills', why: 'Your deputy matches jobs on them.' },
-        linkedin: { add: 'Add LinkedIn', why: 'Many forms ask for it.' },
-        levels: { add: 'Add the levels you want', why: 'Leaves out jobs too junior or senior.' },
+        headline: {
+          short: 'a headline',
+          add: 'Add a headline',
+          why: 'A one-line summary for your drafts.',
+        },
+        years: {
+          short: 'your years of experience',
+          add: 'Add years of experience',
+          why: 'Helps rank jobs at your level.',
+        },
+        skills: {
+          short: 'your skills',
+          add: 'Add skills',
+          why: 'Your deputy matches jobs on them.',
+        },
+        linkedin: { short: 'your LinkedIn', add: 'Add LinkedIn', why: 'Many forms ask for it.' },
+        levels: {
+          short: 'the levels you want',
+          add: 'Add the levels you want',
+          why: 'Leaves out jobs too junior or senior.',
+        },
         workplace: {
+          short: 'remote, hybrid or on-site',
           add: 'Add remote, hybrid or on-site',
           why: 'Leaves out jobs that won’t work for you.',
         },
-        minPay: { add: 'Add a lowest pay', why: 'Leaves out jobs that pay less.' },
+        minPay: {
+          short: 'a lowest pay',
+          add: 'Add a lowest pay',
+          why: 'Leaves out jobs that pay less.',
+        },
         start: {
+          short: 'when you can start',
           add: 'Add when you can start',
           why: 'Forms ask for a notice period or start date.',
         },
@@ -7492,9 +7632,9 @@ export const en = {
       profile: 'Profile',
       settings: 'Settings',
       /** The prototype's row for the AI the deputy uses; the line under it says which. */
-      aiRow: 'AI & credits',
-      help: 'Help & support',
-      report: 'Send feedback',
+      aiRow: 'Your own AI key',
+      help: 'Help',
+      report: 'Report a problem',
       toNight: 'Night mode',
       toDay: 'Day mode',
       signOut: 'Sign out',

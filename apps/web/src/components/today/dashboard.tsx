@@ -1,8 +1,11 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import { Panda } from '@/components/deputy/panda.tsx';
+import { useGaze } from '@/components/deputy/use-gaze.ts';
 import { BriefcaseIcon, DocumentIcon, SparkIcon } from '@/components/icons.tsx';
+import { followUpDue } from '@/components/jobs/follow-up-section.tsx';
 import { insightLine, StatRow, TILE, TileTitle } from '@/components/today/dashboard-numbers.tsx';
 import { stageCounts, thisWeekByDay, weeklySent } from '@/components/today/dashboard-stats.ts';
-import { copy, fill } from '@/copy/index.ts';
+import { copy, fill, plural } from '@/copy/index.ts';
 import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -38,7 +41,6 @@ export interface ToDoTab {
 export function Dashboard({
   root,
   name,
-  isNew = false,
   status,
   statusAfter,
   notices,
@@ -49,12 +51,11 @@ export function Dashboard({
   todoFoot,
   found,
   after,
+  profileGap,
   now = new Date(),
 }: {
   root?: Ref<HTMLDivElement>;
   name: string | undefined;
-  /** A new account: "Welcome", not "Welcome back" (`isNewAccount`). */
-  isNew?: boolean;
   /** Under the welcome: what is true now, or that it is still being checked. */
   status: ReactNode;
   statusAfter?: ReactNode;
@@ -70,37 +71,49 @@ export function Dashboard({
   found: ToDoTab | null;
   /** Last: what the page adds under the panels (open jobs, what is still loading). */
   after?: ReactNode;
+  /** The first missing detail the profile needs (its short name), for the panda's note. */
+  profileGap?: string | undefined;
   now?: Date;
 }) {
-  const weekly = weeklySent(applications, now);
   const sentThisWeek = thisWeekByDay(applications, now).reduce((sum, day) => sum + day, 0);
   const banners = notices.filter((notice) => notice.banner);
+  const news = notices.filter((notice) => !notice.banner);
   const showActivity = applications.length > 0;
   return (
     <div
       ref={root}
       className="@container grid w-full max-w-(--app-content-max) content-start gap-4"
     >
-      <Header name={name} isNew={isNew} status={status} after={statusAfter} />
+      <Header
+        name={name}
+        status={status}
+        after={statusAfter}
+        now={now}
+        thought={deputyThought({ applications, found: found?.count ?? 0, profileGap })}
+      />
       {banners.map((notice) => (
         <Banner key={notice.key} notice={notice} />
       ))}
-      {showNumbers && (
-        <StatRow counts={stageCounts(applications)} weekly={weekly} recent={sentThisWeek} />
-      )}
+      {showNumbers && <StatRow counts={stageCounts(applications)} recent={sentThisWeek} />}
 
       {/* Side by side once the page is wide enough (an open foldable, a tablet, a laptop). */}
-      <div className="grid items-start gap-3 @min-[36rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <div
+        className={cn(
+          'grid items-start gap-3',
+          news.length > 0 && '@min-[36rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]',
+        )}
+      >
         <ToDo today={today} upcoming={upcoming} foot={todoFoot} />
-        {/* A notice in the banner isn't said again here. */}
-        <WhatsNew notices={notices.filter((notice) => !notice.banner)} />
+        {/* A notice in the banner isn't said again here; with nothing new, the To-do has the
+            room (the bell still says "You're all caught up"). */}
+        {news.length > 0 && <WhatsNew notices={news} />}
       </div>
 
       {(found || showActivity) && (
         <div
           className={cn(
             'grid items-start gap-3',
-            found && showActivity && '@min-[36rem]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]',
+            found && showActivity && '@min-[36rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]',
           )}
         >
           {found && (
@@ -137,48 +150,118 @@ export function weekLine(applications: readonly JobSummary[], now = new Date()):
     : null;
 }
 
+/**
+ * The panda's note: the most pleasing true thing, from the person's own data only: an offer,
+ * new jobs that fit, interviews, follow-ups due, a detail the profile needs, then how many sent.
+ */
+export function deputyThought({
+  applications,
+  found,
+  profileGap,
+}: {
+  applications: readonly JobSummary[];
+  found: number;
+  profileGap?: string | undefined;
+}): string {
+  const t = text.thought;
+  const offers = applications.filter((job) => job.status === 'offer');
+  const first = offers[0];
+  if (offers.length === 1 && first) return fill(t.offer, { company: companyName(first) });
+  if (offers.length > 1) return fill(t.offers, { count: String(offers.length) });
+  if (found === 1) return t.foundOne;
+  if (found > 1) return fill(t.found, { count: String(found) });
+  const talks = applications.filter((job) => job.status === 'interviewing');
+  const talk = talks[0];
+  if (talks.length === 1 && talk) return fill(t.interviewingOne, { company: companyName(talk) });
+  if (talks.length > 1) return fill(t.interviewing, { count: String(talks.length) });
+  const due = applications.filter(followUpDue).length;
+  if (due === 1) return t.followUpOne;
+  if (due > 1) return fill(t.followUps, { count: String(due) });
+  if (profileGap) return fill(t.profile, { detail: profileGap });
+  const sent = applications.filter((job) => job.appliedAt).length;
+  if (sent > 0) return plural(t.sent, sent);
+  return t.quiet;
+}
+
+/** Morning before 12, afternoon before 17, then evening. */
+function greeting(name: string | undefined, now: Date): string {
+  const hour = now.getHours();
+  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
+  return name ? fill(text.greeting[part], { name }) : text.greeting[`${part}Unnamed`];
+}
+
 function Header({
   name,
-  isNew,
   status,
   after,
+  thought,
+  now = new Date(),
 }: {
   name: string | undefined;
-  isNew: boolean;
   status: ReactNode;
   after?: ReactNode;
+  thought: string;
+  now?: Date;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  // His eyes follow the pointer (a mouse or pen).
+  const deputy = useRef<HTMLDivElement>(null);
+  // Drawn mirrored (the wand towards his note, the bamboo on his other side), so his +x is the
+  // screen's left.
+  const gaze = useGaze(deputy, { mirrored: true });
   // As every page's title: it takes the focus when the page comes on, so the change is announced.
   useEffect(() => heading.current?.focus(), []);
   return (
-    <div className="grid justify-items-start gap-1.5">
-      <p className="m-0 flex items-center gap-2.5 text-xs font-[750] tracking-[0.08em] text-green-ink uppercase">
-        <span aria-hidden="true" className="h-0.5 w-6 rounded-full bg-green" />
-        {new Date().toLocaleDateString(copy.locale, {
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric',
-        })}
-      </p>
-      <h1
-        id="today-title"
-        tabIndex={-1}
-        ref={heading}
-        className="m-0 font-display text-[clamp(1.75rem,5vw,2rem)] leading-[1.1] font-medium tracking-[-0.04em] text-balance outline-none [overflow-wrap:anywhere]"
-      >
-        {isNew
-          ? name
-            ? fill(text.welcomeNew, { name })
-            : text.welcomeNewUnnamed
-          : name
-            ? fill(text.welcome, { name })
-            : text.welcomeUnnamed}
-      </h1>
-      <div role="status" className="grid gap-1 text-[0.9375rem] text-ink-soft">
-        {status}
+    // The deputy, small, beside the welcome (for the eye only; from md up, where there is room).
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[44rem]:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid justify-items-start gap-1">
+        {/* The date, small, above the greeting. */}
+        <p className="m-0 text-xs font-[650] tracking-[0.08em] text-muted-foreground uppercase">
+          {now.toLocaleDateString(copy.locale, {
+            weekday: 'long',
+            month: 'long',
+            day: 'numeric',
+          })}
+        </p>
+        <h1
+          id="today-title"
+          tabIndex={-1}
+          ref={heading}
+          className="m-0 font-display text-[1.75rem] leading-tight font-medium tracking-[-0.04em] text-balance outline-none [overflow-wrap:anywhere]"
+        >
+          {/* By the time of day, by name. */}
+          {greeting(name, now)}
+        </h1>
+        <div role="status" className="grid gap-1 text-sm text-ink-soft">
+          {status}
+        </div>
+        {after}
       </div>
-      {after}
+      {/* The deputy and his note: a speech bubble pointing at him. */}
+      <figure className="m-0 flex max-w-full min-w-0 flex-wrap items-center gap-1 justify-self-start @min-[44rem]:-my-3 @min-[44rem]:flex-nowrap @min-[44rem]:justify-self-end">
+        {/* With very large text on a small phone, the panda goes under what he says. */}
+        <figcaption className="relative max-w-[19rem] min-w-0 motion-safe:animate-fade-in rounded-2xl rounded-br-sm border border-line bg-surface px-4 py-3 shadow-[0_8px_24px_-16px_rgb(0_0_0/0.35)]">
+          <span className="sr-only">{text.thought.label}: </span>
+          <span className="font-display text-[0.9375rem] leading-snug text-ink italic">
+            {thought}
+          </span>
+        </figcaption>
+        {/* Alive: he breathes, blinks now and then, and bobs gently (still under reduced
+            motion). At night a thin light edge traces him (no background), so his black never
+            melts into the dark. */}
+        <div
+          ref={deputy}
+          className="shrink-0 motion-safe:animate-ats-bob in-data-[mode=night]:[filter:drop-shadow(0_0_1px_rgb(243_239_230/0.95))_drop-shadow(0_0_1px_rgb(243_239_230/0.95))_drop-shadow(0_0_6px_rgb(243_239_230/0.18))]"
+        >
+          <Panda
+            pose="magic"
+            alive
+            wave
+            {...(gaze ? { look: gaze } : {})}
+            className="size-28 -scale-x-100 @min-[44rem]:size-36"
+          />
+        </div>
+      </figure>
     </div>
   );
 }
@@ -378,10 +461,4 @@ function capitalise(words: string): string {
 
 function startOfDay(at: Date): number {
   return new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-}
-
-/** Made in the last day: the account is new (the profile's `createdAt`, set by the server). */
-export function isNewAccount(profile: Record<string, unknown>, now = Date.now()): boolean {
-  const made = typeof profile.createdAt === 'string' ? Date.parse(profile.createdAt) : Number.NaN;
-  return !Number.isNaN(made) && now - made < 24 * 60 * 60 * 1000;
 }

@@ -39,7 +39,7 @@ test('a finding opens the editor at its place, and the saved edit clears it', as
 
   await expect(dialog).toBeHidden();
   await expect(finding).toHaveCount(0);
-  await expect(check.getByRole('heading', { name: 'Check', exact: true })).toBeFocused();
+  await expect(check.getByRole('heading', { name: 'Readiness', exact: true })).toBeFocused();
 });
 
 test('a contact finding and a dates finding are each fixed in the app', async ({ page }) => {

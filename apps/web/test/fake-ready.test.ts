@@ -26,3 +26,31 @@ describe('the test build’s ready start', () => {
     expect((await api.request<Profile>('GET', '/me/profile')).version).toBe(0);
   });
 });
+
+/** The app walk: `?demo`, sample data on every page, for design previews by hand. */
+describe('the test build’s demo start', () => {
+  it('fills the account once: a nearly complete profile, a résumé and applications at each stage', async () => {
+    sessionStorage.setItem('jobdeputy.fake-api.demo', '1');
+    const api = createFakeApi({ delay: 0, user: async () => 'you@example.com' });
+    const profile = await api.request<Profile>('GET', '/me/profile');
+    expect(profile.firstName).toBe('Alex');
+    expect(profile.phone).toBeTruthy();
+    const { jobs: items } = await api.request<{ jobs: { status: string }[] }>(
+      'GET',
+      '/me/applications?limit=50',
+    );
+    expect(items).toHaveLength(7);
+    expect(new Set(items.map((job) => job.status))).toEqual(
+      new Set(['applied', 'interviewing', 'offer', 'rejected']),
+    );
+    // Seeded once: asking again adds nothing.
+    const again = await api.request<{ jobs: unknown[] }>('GET', '/me/applications?limit=50');
+    expect(again.jobs).toHaveLength(7);
+  });
+
+  it('adds nothing without it', async () => {
+    const api = createFakeApi({ delay: 0, user: async () => 'you@example.com' });
+    const { jobs } = await api.request<{ jobs: unknown[] }>('GET', '/me/applications?limit=50');
+    expect(jobs).toHaveLength(0);
+  });
+});

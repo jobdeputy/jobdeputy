@@ -492,7 +492,7 @@ function renderPage(api: FakeApi) {
   );
 }
 
-const check = async () => within(await screen.findByRole('region', { name: 'Check' }));
+const check = async () => within(await screen.findByRole('region', { name: 'Readiness' }));
 
 describe('the check on the Résumés page', () => {
   async function withSections() {
@@ -521,7 +521,7 @@ describe('the check on the Résumés page', () => {
     expect(section.queryByText(/The only point under Software Engineer at Sample Bank/)).toBeNull();
     // Its button is gone with it: the focus goes to the check's title.
     await waitFor(() =>
-      expect(document.activeElement).toBe(section.getByRole('heading', { name: 'Check' })),
+      expect(document.activeElement).toBe(section.getByRole('heading', { name: 'Readiness' })),
     );
   });
 
@@ -588,7 +588,7 @@ describe('the check on the Résumés page', () => {
     await upload(api, 'malware.pdf');
     renderPage(api);
     await screen.findByRole('list', { name: 'Your résumés' });
-    expect(screen.queryByRole('region', { name: 'Check' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Readiness' })).toBeNull();
   });
 
   it('says when the sections didn’t load, and tries again', async () => {

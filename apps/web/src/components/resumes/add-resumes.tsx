@@ -173,62 +173,89 @@ export function AddResumes({
     say(fill(text.said.dismissed, { name: entry.name }));
   }
 
+  // #1022 (design preview): once the library holds one, the list comes first and the zone is a
+  // slim row under it; empty, the zone is the big way in.
+  const compact = count > 0;
+  const zoneBlock = (
+    <div className="@container">
+      {/* The zone takes dropped files; its button (and the hidden picker) is the way in for
+            everyone else, so the zone itself is not a control. */}
+      <div
+        ref={zone}
+        data-dragging={(drop.dragging && !full) || undefined}
+        {...drop.handlers}
+        // With room, the parts go on one line (icon, words, button), so the zone is only as tall
+        // as its words; narrower, a centred stack.
+        className={cn(
+          "group grid justify-items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[21px] text-center transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:p-[34px] @min-[640px]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[640px]:gap-x-[21px] @min-[640px]:gap-y-1 @min-[640px]:justify-items-start @min-[640px]:text-start @min-[640px]:[grid-template-areas:'icon_title_action'_'icon_meta_action']",
+          compact &&
+            "grid-cols-[auto_minmax(0,1fr)] justify-items-start gap-x-[13px] gap-y-0.5 rounded-[16px] p-[13px] text-start [grid-template-areas:'icon_title'_'icon_meta'_'action_action'] sm:p-[13px] @min-[480px]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[480px]:[grid-template-areas:'icon_title_action'_'icon_meta_action'] @min-[640px]:gap-x-[13px] @min-[640px]:gap-y-0.5",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mb-1 grid size-[55px] place-items-center rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink @min-[640px]:mb-0 @min-[640px]:[grid-area:icon]',
+            compact && 'mb-0 size-10 [grid-area:icon] [&_svg]:size-5',
+          )}
+        >
+          <UploadIcon />
+        </span>
+        <p
+          className={cn(
+            'm-0 text-[0.9375rem] font-[700] @min-[640px]:self-end @min-[640px]:[grid-area:title]',
+            compact && 'self-end text-sm [grid-area:title]',
+          )}
+        >
+          {full ? text.fullTitle : compact ? text.addTitle : text.dropTitle}
+        </p>
+        <p
+          id="library-drop-meta"
+          className={cn(
+            'm-0 max-w-[440px] text-xs text-muted-foreground group-data-dragging:text-ink-soft @min-[640px]:self-start @min-[640px]:[grid-area:meta]',
+            compact && 'self-start [grid-area:meta]',
+          )}
+        >
+          {full ? fill(text.fullMeta, { max: String(MAX_DOCUMENTS) }) : text.dropMeta}
+        </p>
+        <Button
+          ref={choose}
+          variant={compact ? 'outline' : 'default'}
+          className={cn(
+            'mt-2 @min-[640px]:mt-0 @min-[640px]:[grid-area:action]',
+            compact && 'mt-2 [grid-area:action] @min-[480px]:mt-0',
+          )}
+          aria-describedby="library-drop-meta"
+          // Full: presses are ignored, and the words it is described by say why (aria-disabled,
+          // so focus stays on it).
+          aria-disabled={full || undefined}
+          onClick={() => picker.current?.click()}
+        >
+          {text.choose}
+        </Button>
+        <input
+          ref={picker}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          tabIndex={-1}
+          aria-hidden="true"
+          className="hidden"
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            // Cleared, so choosing the same file again still counts.
+            event.target.value = '';
+            addAll(files);
+          }}
+        />
+      </div>
+    </div>
+  );
   return (
     <div className="grid gap-6">
-      <div className="@container">
-        {/* The zone takes dropped files; its button (and the hidden picker) is the way in for
-            everyone else, so the zone itself is not a control. */}
-        <div
-          ref={zone}
-          data-dragging={(drop.dragging && !full) || undefined}
-          {...drop.handlers}
-          // With room, the parts go on one line (icon, words, button), so the zone is only as tall
-          // as its words; narrower, a centred stack.
-          className="group grid justify-items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[21px] text-center transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:p-[34px] @min-[640px]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[640px]:gap-x-[21px] @min-[640px]:gap-y-1 @min-[640px]:justify-items-start @min-[640px]:text-start @min-[640px]:[grid-template-areas:'icon_title_action'_'icon_meta_action']"
-        >
-          <span
-            aria-hidden="true"
-            className="mb-1 grid size-[55px] place-items-center rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink @min-[640px]:mb-0 @min-[640px]:[grid-area:icon]"
-          >
-            <UploadIcon />
-          </span>
-          <p className="m-0 text-[0.9375rem] font-[700] @min-[640px]:self-end @min-[640px]:[grid-area:title]">
-            {full ? text.fullTitle : text.dropTitle}
-          </p>
-          <p
-            id="library-drop-meta"
-            className="m-0 max-w-[440px] text-xs text-muted-foreground group-data-dragging:text-ink-soft @min-[640px]:self-start @min-[640px]:[grid-area:meta]"
-          >
-            {full ? fill(text.fullMeta, { max: String(MAX_DOCUMENTS) }) : text.dropMeta}
-          </p>
-          <Button
-            ref={choose}
-            className="mt-2 @min-[640px]:mt-0 @min-[640px]:[grid-area:action]"
-            aria-describedby="library-drop-meta"
-            // Full: presses are ignored, and the words it is described by say why (aria-disabled,
-            // so focus stays on it).
-            aria-disabled={full || undefined}
-            onClick={() => picker.current?.click()}
-          >
-            {text.choose}
-          </Button>
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            multiple
-            tabIndex={-1}
-            aria-hidden="true"
-            className="hidden"
-            onChange={(event) => {
-              const files = [...(event.target.files ?? [])];
-              // Cleared, so choosing the same file again still counts.
-              event.target.value = '';
-              addAll(files);
-            }}
-          />
-        </div>
-      </div>
+      {/* With résumés in, the slim Add another row comes after the list, on screen and in the
+          reading order alike (the review: not moved by CSS alone). */}
+      {!compact && zoneBlock}
       <div className="grid gap-[13px]">
         {adding.length > 0 && (
           <ol aria-label={text.listName} className="@container m-0 grid list-none gap-2 p-0">
@@ -301,6 +328,7 @@ export function AddResumes({
         )}
         {children}
       </div>
+      {compact && zoneBlock}
     </div>
   );
 }

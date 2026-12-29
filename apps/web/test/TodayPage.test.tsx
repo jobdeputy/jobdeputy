@@ -495,38 +495,33 @@ async function jobsOf(api: FakeApi) {
 
 /** #1241: what the profile still misses is on the To-do, and opens the form that fills it in. */
 describe('Today: the profile’s To-do items', () => {
-  it('lists the required details first, then two that help, and says how many more', async () => {
+  it('is one row, Finish your profile, naming the details needed to apply (the app walk)', async () => {
     const { api } = await account([], { complete: false, title: 'Lighthouse keeper' });
     await open(api);
     await settled();
-    const rows = within(screen.getByRole('tabpanel')).getAllByRole('heading', { level: 3 });
-    expect(rows.map((each) => each.textContent)).toEqual([
-      'Add a phone number',
-      'Add your city',
-      'Add where you can work',
-      'Add expected pay',
-      'Add the levels you want',
-      'Add remote, hybrid or on-site',
-    ]);
-    expect(screen.getAllByText(/Needed to apply/)).toHaveLength(4);
-    expect(screen.getAllByText(/Finds better jobs/)).toHaveLength(2);
-    expect(screen.getByText('7 more details you can add.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open your Profile' }).getAttribute('href')).toBe(
-      '/profile',
+    const panel = within(screen.getByRole('tabpanel'));
+    const rows = panel.getAllByRole('heading', { level: 3 });
+    expect(rows.map((each) => each.textContent)).toEqual(['Finish your profile']);
+    const row = rows[0]?.closest('li') as HTMLElement;
+    expect(row.textContent).toContain('4 details needed to apply');
+    expect(row.textContent).toContain(
+      'Missing: a phone number, your city, where you can work, your expected pay',
     );
-    // The welcome line says the profile needs them, not that nothing does.
-    expect(said()).toEqual(['Your profile needs 6 details before your deputy can do its best.']);
-    // The first is the To-do's filled button.
-    expect(filled()).toContain('Add it');
+    // Not one row per detail, nor "Needed to apply" said again for each.
+    expect(screen.queryByText(/^Needed to apply$/)).toBeNull();
+    // The welcome line counts the details needed to apply.
+    expect(said()).toEqual(['Your profile needs 4 details before your deputy can do its best.']);
+    expect(filled()).toContain('Finish it');
   });
 
-  it('opens the detail’s own form on the Profile page', async () => {
+  it('opens the first missing detail’s own form on the Profile page', async () => {
     const { api } = await account([], { complete: false, title: 'Lighthouse keeper' });
     await open(api);
     await settled();
-    const phone = screen.getByRole('heading', { level: 3, name: 'Add a phone number' });
-    const row = phone.closest('li') as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: /^Add it/ }));
+    const row = screen
+      .getByRole('heading', { level: 3, name: 'Finish your profile' })
+      .closest('li') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /^Finish it/ }));
     await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
     expect(window.location.pathname + window.location.hash).toBe('/profile#about-contact');
     expect(await screen.findByLabelText('Phone number')).toBeTruthy();

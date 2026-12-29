@@ -207,3 +207,20 @@ describe('Panda, alive', () => {
     expect(eyes(container)).toBe(0);
   });
 });
+
+/** The app walk: the Dashboard's deputy waves his wand and sways his other paw. */
+describe('Panda wave', () => {
+  it('moves both paws when asked, only with motion on', () => {
+    const { container } = render(<Panda pose="magic" wave />);
+    expect(container.querySelector('.motion-safe\\:animate-deputy-wave')).toBeTruthy();
+    // The other paw turns about its shoulder, from a group of its own (so it stays at his side).
+    const paw = container.querySelector('.motion-safe\\:animate-deputy-paw');
+    expect(paw?.getAttribute('class')).toContain('origin-[162.7px_261.16px]');
+    expect(paw?.firstElementChild?.getAttribute('transform')).toBe('rotate(14 162.7 261.16)');
+  });
+
+  it('keeps both paws still otherwise', () => {
+    const { container } = render(<Panda pose="magic" />);
+    expect(container.querySelector('[class*="animate-deputy"]')).toBeNull();
+  });
+});

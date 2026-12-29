@@ -28,7 +28,7 @@ async function signedIn() {
 }
 
 const open = async () => {
-  await chooseFromAccountMenu('Send feedback');
+  await chooseFromAccountMenu('Report a problem');
   return within(await screen.findByRole('dialog', { name: 'Report a problem' }));
 };
 
