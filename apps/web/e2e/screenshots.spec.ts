@@ -29,7 +29,10 @@ for (const screen of SCREENS) {
         ? document.documentElement.scrollHeight
         : 0,
     );
-    const height = sheet || (screen.windowOnly ? 0 : barred);
+    const whole = sheet || (screen.windowOnly ? 0 : barred);
+    // #1251: WebKit doesn't lay the page out again for a window exactly as tall as the phone's
+    // own screen (852px on the iPhone), and on Linux sends no resize event: a pixel more, then.
+    const height = whole === (await page.evaluate(() => window.screen.height)) ? whole + 1 : whole;
     const size = page.viewportSize();
     if (size && height > size.height) {
       // #217: an open menu places itself again for the taller window; shot before that, it
@@ -42,6 +45,8 @@ for (const screen of SCREENS) {
       });
       await page.setViewportSize({ ...size, height });
       await menusSettled(page);
+      // The page has the taller window too, not only the browser.
+      expect(await page.evaluate(() => document.documentElement.clientHeight)).toBe(height);
     }
     const clip = screen.part ? await partOf(page, screen.part) : undefined;
     await page.screenshot({
