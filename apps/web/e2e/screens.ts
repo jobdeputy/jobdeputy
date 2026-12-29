@@ -2316,8 +2316,8 @@ export async function resumeAction(page: Page, name: string) {
 async function toLookingForEdit(page: Page) {
   await toJobs(page);
   await press(page.getByRole('link', { name: 'Change in Profile' }));
+  // #1241: the link's address opens the form by itself, so there is no Edit to press.
   const card = page.locator('#preferences-roles');
-  await press(card.getByRole('button', { name: 'Edit Target roles' }));
   await card.getByRole('button', { name: 'Save' }).waitFor();
 }
 
