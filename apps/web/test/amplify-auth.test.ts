@@ -416,6 +416,24 @@ describe('amplifyAuth', () => {
     await expect(auth.signOut()).rejects.toMatchObject({ kind: 'unknown' });
   });
 
+  // #1249: after the account is deleted, this browser's session goes at once, with no network.
+  it('forgets the session here only, with no trip to managed login', async () => {
+    const auth = await load();
+    const prefix = 'CognitoIdentityServiceProvider.client';
+    localStorage.setItem(`${prefix}.LastAuthUser`, 'abc');
+    localStorage.setItem(`${prefix}.abc.refreshToken`, 'theirs');
+    localStorage.setItem(`${prefix}.abc.idToken`, 'theirs');
+    localStorage.setItem('jobdeputy.other', 'kept');
+    auth.forgetSession();
+    expect(localStorage.getItem(`${prefix}.LastAuthUser`)).toBeNull();
+    expect(localStorage.getItem(`${prefix}.abc.refreshToken`)).toBeNull();
+    expect(localStorage.getItem(`${prefix}.abc.idToken`)).toBeNull();
+    expect(localStorage.getItem('jobdeputy.other')).toBe('kept');
+    expect(amplify.signOut).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    localStorage.removeItem('jobdeputy.other');
+  });
+
   it('gives up on a config that does not come in 8 s', async () => {
     const auth = await load();
     amplify.signInWithRedirect.mockResolvedValue(undefined);

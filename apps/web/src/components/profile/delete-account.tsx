@@ -5,9 +5,11 @@ import { AlertIcon } from '@/components/icons.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { copy } from '@/copy/index.ts';
+import { markAccountDeleted } from '@/lib/account-deleted.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import { useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
+import { useExtensionLink } from '@/lib/extension.ts';
 import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
 import { ProfileSection } from './profile-section.tsx';
 
@@ -17,35 +19,44 @@ import { ProfileSection } from './profile-section.tsx';
  * (older: Sign in again, then confirm once more). Once it is accepted, the deletion runs on its
  * own (docs/runbooks/account-deletion.md): the person reads that it started, then is signed out.
  */
+/** #1249: how long a deletion waits for the sign-out to leave the page before clearing it anyway. */
+export const SIGN_OUT_WAIT_MS = 3_000;
+
 export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
   const text = copy.profilePage.deleteAccount;
   const api = useApi();
   const auth = useAuth();
+  const extension = useExtensionLink();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
-  const [deleted, setDeleted] = useState(false);
   const confirmed = typed.trim().toLowerCase() === DELETE_CONFIRMATION;
 
-  const signOut = async () => {
-    // The login is already being removed: signing out here only forgets this browser's session.
-    try {
-      await auth.signOut();
-    } catch {
-      // Nothing to keep: the account is going either way.
-    }
+  // #1249: deleted, so signed out for real: the extension told, then managed login's /logout (its
+  // own session could otherwise sign the deleted account back in), which leaves the page. The sheet
+  // says Deleting meanwhile (nothing else can be pressed), for SIGN_OUT_WAIT_MS at most: never
+  // waiting on /logout with the erased data in view. Then the session is forgotten here anyway,
+  // and the app cleared. Home then says it was deleted, with Create account (sign-up straight away
+  // could refuse the address while the login is removed).
+  const leave = async () => {
+    markAccountDeleted();
+    await extension.tell('site-signed-out').catch(() => undefined);
+    const signedOut = await Promise.race([
+      auth.signOut().then(
+        () => true,
+        () => false,
+      ),
+      new Promise<false>((done) => setTimeout(() => done(false), SIGN_OUT_WAIT_MS)),
+    ]);
+    if (!signedOut) auth.forgetSession();
     forgetSignedIn();
     onSignedOut();
   };
 
   const remove = async () => {
     if (pending) return;
-    if (deleted) {
-      await signOut();
-      return;
-    }
     if (!confirmed) {
       setError(text.typeIt);
       return;
@@ -54,7 +65,6 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
     setError(null);
     try {
       await api.request('DELETE', '/me', { confirm: DELETE_CONFIRMATION });
-      setDeleted(true);
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === 'reauthentication-required') {
         setOpen(false);
@@ -62,9 +72,10 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
       } else {
         setError(text.failed);
       }
-    } finally {
       setPending(false);
+      return;
     }
+    await leave();
   };
 
   const signInAgain = async () => {
@@ -116,40 +127,32 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       <ConfirmSheet
         open={open}
-        onOpenChange={(next) => {
-          // Started: closing it signs out too (the account can't be used any more).
-          if (!next && deleted) void signOut();
-          else setOpen(next);
-        }}
+        onOpenChange={setOpen}
         eyebrow={text.eyebrow}
-        title={deleted ? text.deletedTitle : text.sheetTitle}
-        description={deleted ? text.deletedLine : text.sheetLine}
-        confirm={deleted ? text.signOut : text.confirm}
+        title={text.sheetTitle}
+        description={text.sheetLine}
+        confirm={text.confirm}
         pendingLabel={text.deleting}
         keep={text.keep}
         pending={pending}
         error={error}
-        danger={!deleted}
-        confirmDisabled={!deleted && !confirmed}
+        danger
+        confirmDisabled={!confirmed}
         onConfirm={() => void remove()}
       >
-        {deleted ? null : (
-          <>
-            <ul className="m-0 grid gap-1 ps-5 text-sm text-muted-foreground">
-              {text.removes.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-            <Field
-              label={text.typeLabel}
-              hint={text.typeHint}
-              value={typed}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setTyped(event.currentTarget.value)}
-            />
-          </>
-        )}
+        <ul className="m-0 grid gap-1 ps-5 text-sm text-muted-foreground">
+          {text.removes.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <Field
+          label={text.typeLabel}
+          hint={text.typeHint}
+          value={typed}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setTyped(event.currentTarget.value)}
+        />
       </ConfirmSheet>
     </ProfileSection>
   );

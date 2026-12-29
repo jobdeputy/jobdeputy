@@ -61,6 +61,15 @@ async function chooseNight(page: Page) {
  * #1205: the header's Free tools menu, where the header has it (from laptops up). By keyboard: opened by
  * the cursor, it would close again once the cursor is moved away for the shot.
  */
+/** #1249: this tab's account just deleted (as Delete account leaves it), home read again. */
+async function markDeleted(page: Page) {
+  await page.evaluate(() =>
+    sessionStorage.setItem('jobdeputy.account-deleted', String(Date.now())),
+  );
+  await page.reload();
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
+}
+
 async function openFreeTools(page: Page) {
   // #1221: after a reload (the night one) the boot loader is back, and the page under it takes no
   // focus: Enter went to the body, and the menu never opened.
@@ -138,6 +147,30 @@ export const SCREENS: Screen[] = [
       await chooseNight(page);
       await page.reload();
       await openFreeTools(page);
+    },
+  },
+  // #1249: home after the account was deleted: its note, with Create account; by day and night.
+  {
+    name: 'home-account-deleted',
+    path: '/',
+    firstStep: true,
+    still: true,
+    windowOnly: true,
+    steps: async (page) => {
+      await markDeleted(page);
+      await page.getByRole('button', { name: 'Create account' }).waitFor();
+    },
+  },
+  {
+    name: 'home-account-deleted-night',
+    path: '/',
+    firstStep: true,
+    still: true,
+    windowOnly: true,
+    steps: async (page) => {
+      await chooseNight(page);
+      await markDeleted(page);
+      await page.getByRole('button', { name: 'Create account' }).waitFor();
     },
   },
   // #304: the public pages, the same signed in or not.
