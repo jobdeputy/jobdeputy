@@ -234,7 +234,7 @@ export function menuItemClass({
 } = {}): string {
   return cn(
     'flex items-center rounded-[11px] border border-transparent font-[650] whitespace-nowrap text-ink-soft no-underline outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
-    'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px] max-md:@max-[12.5rem]:[&_svg]:size-6',
+    'max-md:min-h-[52px] max-md:flex-col max-md:justify-center max-md:gap-[2px] max-md:border-b-3 max-md:px-[6px] max-[359px]:px-[2px]! max-md:py-[4px] max-md:text-xs/tight max-md:focus-visible:-outline-offset-2 max-md:[&_svg]:size-[22px] max-md:@max-[12.5rem]:[&_svg]:size-6',
     'md:min-h-12 md:[@media(max-height:819px)]:min-h-10 md:gap-[13px] md:px-[13px] md:text-sm/tight md:focus-visible:outline-offset-2',
     // From md up it stands on the colour fields: darker, so it reads on them.
     quiet && 'font-[550] text-muted-foreground md:text-ink-soft',

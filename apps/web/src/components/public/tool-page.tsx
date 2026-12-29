@@ -494,7 +494,7 @@ const PAGE_PX = 8.5 * 96;
  * the page). The scale is a CSS variable set through the CSSOM, which the CSP allows (it refuses
  * only style="" attributes); until it is measured, document-designs.css's default applies.
  */
-function PageThumb({ children }: { children: ReactNode }) {
+export function PageThumb({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;

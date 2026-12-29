@@ -83,7 +83,7 @@ describe('the app header (#1204)', () => {
     expect(header.getByRole('link', { name: 'JobDeputy' }).getAttribute('href')).toBe('/today');
     expect(header.queryByText('Your job search partner')).toBeNull();
     // The chat opens from the menu, not from here.
-    expect(await screen.findByRole('button', { name: 'Ask deputy' })).toBeTruthy();
+    expect(await screen.findAllByRole('button', { name: 'Ask deputy' })).not.toHaveLength(0);
     expect(header.queryByRole('button', { name: /deputy/ })).toBeNull();
     // Settings, Report a problem and Sign out are in the account menu, not beside it.
     expect(header.queryByRole('link', { name: 'Settings' })).toBeNull();
@@ -142,16 +142,17 @@ describe('the app header (#1204)', () => {
     ).toEqual([
       'Profile',
       'Settings',
-      'AI & credits',
-      'Help & support (opens in a new tab)',
-      'Send feedback',
+      // #1219 (the app walk): the same names as the side menu and Settings.
+      'Your own AI key',
+      'Help (opens in a new tab)',
+      'Report a problem',
       'Night mode',
       'Sign out',
       // #1211: what the app's footer held, quiet under Sign out.
       'Privacy policy (opens in a new tab)',
       'Terms (opens in a new tab)',
     ]);
-    const help = within(menu).getByRole('menuitem', { name: /^Help & support/ });
+    const help = within(menu).getByRole('menuitem', { name: /^Help/ });
     expect(help.getAttribute('href')).toBe('/help');
     expect(help.getAttribute('target')).toBe('_blank');
     for (const [name, href] of [
@@ -201,26 +202,16 @@ describe('the app header (#1204)', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/profile'));
   });
 
-  it('has no footer on an app page: its links are in the menu and Settings (#1211)', async () => {
+  it('has no footer on an app page: its links are in the account menu (#1211, #1219)', async () => {
     await openToday();
     expect(screen.queryByRole('contentinfo')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Help and privacy' })).toBeNull();
     await chooseFromAccountMenu('Settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(screen.queryByRole('contentinfo')).toBeNull();
-    const legal = within(
-      screen.getByRole('heading', { name: 'Help and legal' }).closest('section') as HTMLElement,
-    );
-    expect(
-      legal
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')]),
-    ).toEqual([
-      ['Help (opens in a new tab)', '/help', '_blank'],
-      ['Contact us', 'mailto:support@jobdeputy.com', null],
-      ['Privacy policy (opens in a new tab)', '/privacy', '_blank'],
-      ['Terms of Service (opens in a new tab)', '/terms', '_blank'],
-    ]);
+    // #1219 (the app walk): Help and the legal pages are in the account menu, not said again here.
+    expect(screen.queryByRole('heading', { name: 'Help and legal' })).toBeNull();
+    expect(within(screen.getByRole('main')).queryByRole('link', { name: /^Help/ })).toBeNull();
   });
 
   it('gives the focus to the page opened from the account menu, not back to its button', async () => {
@@ -232,9 +223,9 @@ describe('the app header (#1204)', () => {
     expect(document.activeElement).toBe(title);
   });
 
-  it('opens Report a problem from Send feedback', async () => {
+  it('opens Report a problem from the account menu', async () => {
     await openToday();
-    await chooseFromAccountMenu('Send feedback');
+    await chooseFromAccountMenu('Report a problem');
     expect(await screen.findByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
   });
 
@@ -384,11 +375,13 @@ describe('the app header (#1204)', () => {
 
   it('gives the focus back to Ask deputy when the chat it opened closes', async () => {
     await openToday({ chat: true });
-    const ask = await screen.findByRole('button', { name: 'Ask deputy' });
+    // The side menu's (the phone's bar has one by the same name).
+    const [ask] = await screen.findAllByRole('button', { name: 'Ask deputy' });
+    if (!ask) throw new Error('no Ask deputy');
     fireEvent.click(ask);
-    const panel = await screen.findByRole('dialog', { name: 'Chat' });
+    const panel = await screen.findByRole('dialog', { name: 'Ask deputy' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Close chat' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chat' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ask deputy' })).toBeNull());
     await act(() => new Promise((done) => setTimeout(done, 0)));
     expect(document.activeElement).toBe(ask);
   });

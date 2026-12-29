@@ -119,7 +119,7 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is four places, Dashboard first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
+  it('is its places, Dashboard first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
@@ -129,7 +129,7 @@ describe('the menu (#853)', () => {
       ['Résumés', '/resumes'],
       // #1241: the profile finds the jobs and fills the forms, so it is one click away.
       ['Profile! required details to add', '/profile'],
-      ['Ready when you are.Ready', '/search'],
+      // The app walk: no panda card at the foot (the Dashboard's deputy says what he is doing).
       ['Settings', '/settings'],
       ['Help (opens in a new tab)', '/help'],
     ]);
@@ -161,22 +161,11 @@ describe('the menu (#853)', () => {
     expect(page.scrollTop).toBe(900);
   });
 
-  it('says how many jobs came today, and opens them', async () => {
-    const { api, nav } = await openAt('/settings');
-    expect(nav.queryByText(/new today/)).toBeNull();
-    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
-    cleanup();
-    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' }), {}, api);
-    expect(await screen.findByText(/^Finding jobs…/)).toBeTruthy();
-    const card = await screen.findByRole(
-      'link',
-      { name: /what I found.*\d+ new today$/ },
-      { timeout: 12_000 },
-    );
-    expect(card.getAttribute('href')).toBe('/matches');
-    // He holds up what he found.
-    expect(card.querySelector('img')?.getAttribute('src')).toBe('/deputy/report.svg');
-  }, 20_000);
+  it('has no panda at its foot: the Dashboard’s deputy is the one who talks (the app walk)', async () => {
+    const { nav } = await openAt('/settings');
+    expect(nav.queryByRole('img')).toBeNull();
+    expect(nav.queryByText(/Ready when you are|Finding jobs|new today/)).toBeNull();
+  });
 });
 
 describe('Settings (#853)', () => {
@@ -214,12 +203,9 @@ describe('Settings (#853)', () => {
 
   it('leads to Delete account, at the end of Settings (#1241: moved from Profile)', async () => {
     await openAt('/settings');
-    const section = await screen.findByRole('region', { name: 'Delete account' });
-    const scrolled = vi.fn();
-    section.scrollIntoView = scrolled;
-    fireEvent.click(screen.getByRole('link', { name: 'Delete your account' }));
-    expect(scrolled).toHaveBeenCalled();
-    expect(document.activeElement).toBe(section);
+    // Said once, as its own section (the app walk: no second link to it in Account).
+    expect(await screen.findByRole('region', { name: 'Delete account' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Delete your account' })).toBeNull();
     // Profile no longer has it: one line there leads here.
     act(() => navigate('/profile'));
     await screen.findByRole('heading', { level: 1, name: PROFILE });

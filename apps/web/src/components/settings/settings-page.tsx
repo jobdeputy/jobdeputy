@@ -1,17 +1,9 @@
 import { type ReactNode, useEffect } from 'react';
 import { AI_MODEL_PATH, type AppPagePath } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
-import {
-  ChevronDownIcon,
-  DocumentIcon,
-  KeyIcon,
-  LinkIcon,
-  PersonIcon,
-  ShieldIcon,
-} from '@/components/icons.tsx';
+import { ChevronDownIcon, KeyIcon, LinkIcon, PersonIcon, ShieldIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { DeleteAccount } from '@/components/profile/delete-account.tsx';
-import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { CARD_CLASS, Section } from '@/components/section.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useIsAdmin } from '@/lib/api/admin.ts';
@@ -62,47 +54,10 @@ export function SettingsPage({ email, onSignedOut }: { email: string; onSignedOu
         title={text.account.title}
         line={fill(text.account.signedInAs, { email })}
       >
+        {/* Help, feedback and the policies are in the account menu; Delete account is below. */}
         <div className="mt-[21px] grid justify-items-start gap-4">
           <SignOutButton onSignedOut={onSignedOut} className="min-h-11" />
-          <a
-            href={DELETE_ACCOUNT_PATH}
-            onClick={(event) => {
-              event.preventDefault();
-              goToDeleteAccount();
-            }}
-            className="inline-flex min-h-11 items-center rounded-sm text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
-          >
-            {text.account.delete}
-          </a>
         </div>
-      </Section>
-      {/* #1211: the links the app's footer held. Help and the policies open in a new tab, so
-          Settings stays where it was. */}
-      <Section
-        id="help-and-legal"
-        icon={<DocumentIcon className="size-[22px]" />}
-        title={text.helpAndLegal.title}
-        line={text.helpAndLegal.line}
-      >
-        <ul className="m-0 mt-[21px] grid list-none justify-items-start gap-1 p-0">
-          {[
-            { href: HELP_PATH, name: text.helpAndLegal.help, tab: true },
-            { href: `mailto:${copy.support.email}`, name: text.helpAndLegal.contact, tab: false },
-            { href: PRIVACY_PATH, name: text.helpAndLegal.privacy, tab: true },
-            { href: TERMS_PATH, name: text.helpAndLegal.terms, tab: true },
-          ].map(({ href, name, tab }) => (
-            <li key={href}>
-              <a
-                href={href}
-                {...(tab ? { target: '_blank', rel: 'noopener' } : {})}
-                className="inline-flex min-h-11 items-center rounded-sm text-sm text-ink underline underline-offset-4 outline-none hover:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
-              >
-                {name}
-                {tab && <span className="sr-only"> {copy.footer.newTabHint}</span>}
-              </a>
-            </li>
-          ))}
-        </ul>
       </Section>
       <DeleteAccount onSignedOut={onSignedOut} />
     </div>

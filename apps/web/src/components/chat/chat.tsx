@@ -179,7 +179,12 @@ function ChatOf({ endpoint, userId }: { endpoint: ChatEndpoint; userId: string }
           )}
         >
           <ChatIcon />
-          <span className={MENU_WORD_CLASS}>{text.open}</span>
+          {/* One name everywhere ("Ask deputy"); on the narrowest phones the bar has room for
+              "Ask" only, the rest still read out. */}
+          <span className={MENU_WORD_CLASS}>
+            {text.openShort}
+            <span className="max-[379px]:sr-only"> {text.openRest}</span>
+          </span>
         </button>
       </MenuEnd>
       {beside ? (

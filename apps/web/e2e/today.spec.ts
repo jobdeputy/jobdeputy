@@ -79,8 +79,8 @@ async function expectFits(page: Page, width: number) {
 test('right after the set-up: open jobs that fit, and one clear next step', async ({ page }) => {
   test.setTimeout(120_000);
   await show(page, toToday);
-  // Just signed up: welcomed, not welcomed back.
-  await expect(title(page)).toHaveText('Welcome, Alex.');
+  // The app walk: greeted by the time of day.
+  await expect(title(page)).toHaveText(/^Good (morning|afternoon|evening), Alex\.$/);
   await expect(page).toHaveURL(/\/today$/);
   await expect(section(page, 'What’s new').getByText('3 new jobs fit your profile')).toBeVisible();
   await expect(section(page, 'New jobs that fit').getByRole('button')).toHaveCount(3);
@@ -181,6 +181,35 @@ test('Today fits every phone, and nothing hides behind the bar', async ({ page }
     await doubleText(page);
     await expectNoHorizontalScroll(page);
   });
+});
+
+test('the five numbers stay in one line on every screen, beside the deputy’s one thing (the app walk)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await show(page, toTodayFull);
+  const numbers = page.getByRole('link', { name: /: see them$/ });
+  await expect(numbers).toHaveCount(5);
+  for (const width of [320, 390, 1280]) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoHorizontalScroll(page);
+      const tops = await numbers.evaluateAll((all) =>
+        all.map((each) => Math.round(each.getBoundingClientRect().top)),
+      );
+      expect(new Set(tops).size).toBe(1);
+      // No words broken in two: each tile's name is on one line.
+      const broken = await numbers.evaluateAll(
+        (all) => all.filter((each) => each.scrollWidth > each.clientWidth + 1).length,
+      );
+      expect(broken).toBe(0);
+      // The deputy, with what he says, under the header and in view.
+      const deputy = page.getByRole('figure');
+      await expect(deputy).toBeInViewport();
+      await expect(deputy).toContainText('Your deputy says:');
+    });
+  }
+  await expectNoAccessibilityViolations(page);
 });
 
 test('the app’s sizes: a 56px header, the page under it, and two panels on an open foldable (#1238)', async ({

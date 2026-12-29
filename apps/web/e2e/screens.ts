@@ -350,7 +350,7 @@ export const SCREENS: Screen[] = [
   // #52: Matches (empty, pointing to Search; #548: what the deputy looks for above it), and Search
   // before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
-  // #548: the empty Matches leads with what the deputy looks for; its job titles edited in place.
+  // #548, the app walk: the job titles, edited on Profile from the empty Matches' line.
   {
     name: 'matches-looking-for-edit',
     path: '/',
@@ -1282,7 +1282,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toResumes(page);
-      await page.getByRole('button', { name: 'Delete Alex_Morgan_Resume' }).click();
+      await resumeAction(page, 'Delete Alex_Morgan_Resume');
       await page.getByRole('button', { name: 'Keep it' }).waitFor();
     },
   },
@@ -1293,7 +1293,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toResumes(page);
-      await page.getByRole('button', { name: 'Rename Alex_Morgan_Resume' }).click();
+      await resumeAction(page, 'Rename Alex_Morgan_Resume');
       await page.getByRole('button', { name: 'Save name' }).waitFor();
     },
   },
@@ -1827,7 +1827,7 @@ export async function answerWith(page: Page, how: string | null) {
 
 /** The chat, beside the page or over it. */
 export function chatPanel(page: Page): Locator {
-  const name = 'Chat';
+  const name = 'Ask deputy';
   return page
     .getByRole('dialog', { name, exact: true })
     .or(page.getByRole('complementary', { name, exact: true }));
@@ -1941,7 +1941,8 @@ export async function toResumes(page: Page) {
 }
 
 /** #1022: the check, under the Library. */
-export const resumeCheck = (page: Page) => page.getByRole('region', { name: 'Check', exact: true });
+export const resumeCheck = (page: Page) =>
+  page.getByRole('region', { name: 'Readiness', exact: true });
 
 /** #1022: a second résumé added on Résumés and made the default. */
 export async function toOtherDefault(page: Page, name: string) {
@@ -2298,17 +2299,25 @@ export async function toJobs(page: Page) {
   await openPlace(page, 'Jobs');
   await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page.getByRole('link', { name: 'Go to Find jobs' }).waitFor();
-  // #548: what the deputy looks for, read: its level, and its job titles' Edit.
-  const card = page.getByRole('region', { name: 'What you are looking for' });
-  await card.getByText('Level', { exact: true }).waitFor();
-  await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
+  // #548, the app walk: what the deputy looks for, in one line, changed in Profile.
+  const line = page.getByRole('region', { name: 'What your deputy looks for' });
+  await line.getByText(/ · /).first().waitFor();
+  await line.getByRole('link', { name: 'Change in Profile' }).waitFor();
 }
 
-/** #548: the empty Matches' job titles open for editing, in place. */
+/** The app walk: a résumé's Rename or Delete, from its row's ⋯ menu (#1022). */
+export async function resumeAction(page: Page, name: string) {
+  const title = name.replace(/^(Rename|Delete) /, '');
+  await press(page.getByRole('button', { name: `More for ${title}` }));
+  await press(page.getByRole('menuitem', { name }));
+}
+
+/** The app walk: the job titles opened for editing on Profile, from Jobs for you's line. */
 async function toLookingForEdit(page: Page) {
   await toJobs(page);
-  const card = page.getByRole('region', { name: 'What you are looking for' });
-  await press(card.getByRole('button', { name: 'Edit Job titles' }));
+  await press(page.getByRole('link', { name: 'Change in Profile' }));
+  // #1241: the link's address opens the form by itself, so there is no Edit to press.
+  const card = page.locator('#preferences-roles');
   await card.getByRole('button', { name: 'Save' }).waitFor();
 }
 
@@ -2355,10 +2364,10 @@ export async function openSettings(page: Page) {
   await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
 }
 
-/** #164: Report a problem's sheet, from the account menu's Send feedback (#1204). */
+/** #164: Report a problem's sheet, from the account menu (#1204). */
 export async function openReportProblem(page: Page) {
   await openAccountMenu(page);
-  await page.getByRole('menuitem', { name: 'Send feedback', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Report a problem', exact: true }).click();
   await page.getByRole('dialog', { name: 'Report a problem' }).waitFor();
 }
 
@@ -2723,13 +2732,14 @@ async function toRoleCorrected(page: Page) {
 /** #919: words that name no kind of work, with more target roles saved than the line names. */
 async function toRoleSavedRoles(page: Page) {
   await toLookingForEdit(page);
-  const card = page.getByRole('region', { name: 'What you are looking for' });
+  const card = page.locator('#preferences-roles');
   for (const title of ['Data engineer', 'Platform engineer', 'Site reliability engineer']) {
     await card.getByRole('combobox', { name: 'Job title' }).fill(title);
     await press(card.getByRole('button', { name: 'Add', exact: true }));
   }
   await press(card.getByRole('button', { name: 'Save' }));
-  await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
+  await card.getByRole('button', { name: 'Edit Target roles' }).waitFor();
+  await openPlace(page, 'Jobs');
   await openTab(page, 'Find jobs');
   await searchShown(page);
   await findBox(page).fill('remote jobs');

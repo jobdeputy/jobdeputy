@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
+import { useGaze } from '@/components/deputy/use-gaze.ts';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
 import type { GivenRoles } from '@/components/profile/roles-form.tsx';
 import {
@@ -269,33 +270,8 @@ export function GetStarted({
   useEffect(() => () => window.clearTimeout(lookAway.current), []);
   // With a mouse or pen, his eyes follow the pointer, up, down and sideways (eased by the panda).
   const deputy = useRef<HTMLDivElement>(null);
-  const [gaze, setGaze] = useState<[number, number] | undefined>(undefined);
-  useEffect(() => {
-    let frame = 0;
-    const onMove = (event: PointerEvent) => {
-      if (event.pointerType === 'touch') return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const box = deputy.current?.getBoundingClientRect();
-        if (!box || box.width === 0) return;
-        // From his eyes, about a third of the way down the art.
-        const dx = event.clientX - (box.left + box.width / 2);
-        const dy = event.clientY - (box.top + box.height * 0.32);
-        const reach = Math.max(1, Math.hypot(dx, dy));
-        const pull = Math.min(1, reach / 240);
-        // Mirrored art: a pointer on the screen's left is +x for him.
-        setGaze([(-dx / reach) * 12 * pull, (dy / reach) * 7 * pull]);
-      });
-    };
-    const onLeave = () => setGaze(undefined);
-    window.addEventListener('pointermove', onMove);
-    document.documentElement.addEventListener('pointerleave', onLeave);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('pointermove', onMove);
-      document.documentElement.removeEventListener('pointerleave', onLeave);
-    };
-  }, []);
+  // Mirrored art: a pointer on the screen's left is +x for him.
+  const gaze = useGaze(deputy, { mirrored: true });
   const update = (change: Partial<GetStartedAnswers>) => {
     setWatching(true);
     window.clearTimeout(lookAway.current);
