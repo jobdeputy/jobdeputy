@@ -52,7 +52,7 @@ function KeyGuide({ onBack, onOpen }: { onBack: () => void; onOpen: Open }) {
   const [provider, setProvider] = useState<OwnKeyProvider>('openai');
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const { signIn, create, copy: copyIt, paste } = text.steps;
+  const { signIn, create, copy: copyIt, paste, choose } = text.steps;
   return (
     <div className={CARD}>
       <button
@@ -106,6 +106,9 @@ function KeyGuide({ onBack, onOpen }: { onBack: () => void; onOpen: Open }) {
         </Step>
         <Step number={4} title={paste.title}>
           {paste.line}
+        </Step>
+        <Step number={5} title={choose.title}>
+          {choose.line}
         </Step>
       </ol>
       {[text.cost, text.private].map(({ title, line }) => (

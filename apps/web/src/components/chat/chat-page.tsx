@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils.ts';
 /** How near the end of the conversation still counts as reading its newest words. */
 const NEAR_END_PX = 80;
 
+const byFinger = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
 /**
  * #1217: Ask deputy, a page of the app (`/ask`), as people know an AI chat: a greeting, the box in
  * the middle and questions to start with; once something is asked, the conversation down the
@@ -50,8 +52,6 @@ export function ChatPage({
   const heading = useRef<HTMLHeadingElement>(null);
   const { exchanges, answering } = chat;
   const talking = exchanges.length > 0;
-  // Without the box (the key needs something), the page is as long as what it says.
-  const boxed = talking && ready;
 
   // As every page: its title takes the focus as it opens.
   useEffect(() => heading.current?.focus(), []);
@@ -60,16 +60,18 @@ export function ChatPage({
   useEffect(() => {
     const at = document.activeElement;
     const waiting = at === null || at === document.body || at === heading.current;
-    if (ready && waiting && !window.matchMedia?.('(pointer: coarse)').matches) {
+    if (ready && waiting && !byFinger()) {
       field.current?.focus();
     }
   }, [ready]);
 
-  const { scroller, onScroll, follow } = useFollowEnd(exchanges, boxed);
+  const { scroller, onScroll, follow } = useFollowEnd(exchanges, found?.state);
   const ask = (message: string) => {
     follow();
     chat.send(message);
   };
+  /** To the box; by finger to the title, as the keyboard would cover the answer to come. */
+  const toWriteOrRead = () => (byFinger() ? heading : field).current?.focus();
   const title =
     talking || !found
       ? text.title
@@ -79,6 +81,37 @@ export function ChatPage({
           ? fill(text.welcome, { name })
           : text.welcomeNoName;
 
+  const keyState = (
+    <QueryRegion
+      // Read again quietly: the page asks each time it opens.
+      query={{ ...model, isFetching: model.isFetching && !model.data }}
+      skeleton={{ kind: 'block', rows: 2 }}
+      label={text.loading}
+      // Nothing to show once the key is ready: the box is below.
+      className={ready ? 'hidden' : 'mt-6 shrink-0 first:mt-0'}
+      error={
+        <LoadFailed
+          error={model.error}
+          message={text.loadFailed}
+          retry={text.retry}
+          onRetry={() => model.refetch()}
+          retrying={model.isFetching}
+        />
+      }
+    >
+      {(data) => (
+        <KeyState
+          found={chatKey(data)}
+          onOpen={onOpen}
+          onAgreed={() => {
+            say(text.agreement.agreed);
+            heading.current?.focus();
+          }}
+        />
+      )}
+    </QueryRegion>
+  );
+
   return (
     <section
       aria-label={text.title}
@@ -87,7 +120,7 @@ export function ChatPage({
         '-mb-8 mx-auto flex w-full max-w-[46rem] min-w-0 flex-col gap-3 pb-2 sm:gap-4 sm:pb-4',
         // As tall as the window under the header, over a phone's menu bar. A conversation scrolls
         // inside it; in a very short window, or very large text, the page itself scrolls too.
-        boxed
+        talking
           ? 'h-[max(26rem,calc(100dvh-var(--header-offset,var(--header-height))-var(--menu-bar-height,0px)-var(--app-top)))]'
           : 'min-h-[calc(100dvh-var(--header-offset,var(--header-height))-var(--menu-bar-height,0px)-var(--app-top))]',
         !talking && 'justify-center sm:gap-5 sm:pb-8',
@@ -149,45 +182,19 @@ export function ChatPage({
                   follow();
                   chat.retry();
                   // Try again is gone with the answer it was under.
-                  field.current?.focus();
+                  toWriteOrRead();
                 }}
                 onSignIn={onSignIn}
                 onConfirm={(card) => chat.confirm(exchange.id, card)}
                 onDismiss={(card) => chat.dismiss(exchange.id, card)}
-                say={say}
               />
             ))}
           </ol>
+          {/* Under the newest message, where the person is reading. */}
+          {keyState}
         </div>
       )}
-      <QueryRegion
-        // Read again quietly: the page asks each time it opens.
-        query={{ ...model, isFetching: model.isFetching && !model.data }}
-        skeleton={{ kind: 'block', rows: 2 }}
-        label={text.loading}
-        // Nothing to show once the key is ready: the box is below.
-        className={ready ? 'hidden' : 'shrink-0'}
-        error={
-          <LoadFailed
-            error={model.error}
-            message={text.loadFailed}
-            retry={text.retry}
-            onRetry={() => model.refetch()}
-            retrying={model.isFetching}
-          />
-        }
-      >
-        {(data) => (
-          <KeyState
-            found={chatKey(data)}
-            onOpen={onOpen}
-            onAgreed={() => {
-              say(text.agreement.agreed);
-              heading.current?.focus();
-            }}
-          />
-        )}
-      </QueryRegion>
+      {!talking && keyState}
       {ready && (
         <Composer
           field={field}
@@ -204,8 +211,7 @@ export function ChatPage({
             onAsk={(question) => {
               ask(question);
               // The question pressed is gone.
-              if (window.matchMedia?.('(pointer: coarse)').matches) heading.current?.focus();
-              else field.current?.focus();
+              toWriteOrRead();
             }}
           />
         ) : (
@@ -297,14 +303,14 @@ function ReadyAsks({
  * Keeps the end of the conversation in view as it grows, unless the person has scrolled up to read:
  * at once, never gliding (nothing to reduce for reduced motion).
  */
-function useFollowEnd(grows: unknown, boxed: boolean) {
+function useFollowEnd(grows: unknown, needs: unknown) {
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `grows` and `boxed` are when to look again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `grows` and `needs` are when to look again.
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [grows, boxed]);
+  }, [grows, needs]);
   return {
     scroller,
     onScroll: () => {

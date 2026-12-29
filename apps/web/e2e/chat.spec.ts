@@ -18,7 +18,7 @@ import {
   toKeyGuide,
   turnChatOn,
 } from './screens.ts';
-import { press, settled } from './still.ts';
+import { openFold, press, settled } from './still.ts';
 
 /** #857: the in-app chat (docs/flows/chat.md), against the test build's (src/lib/api/fake-chat.ts). */
 
@@ -171,6 +171,22 @@ test('a message refused for the day says when to try again', async ({ page }) =>
     .getByText(/You can send more from 12:00/);
   await expect(said).toBeVisible();
   await expect(chatPanel(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expectFits(page);
+});
+
+test('a key that stops working says so under the newest message (#1217)', async ({ page }) => {
+  await start(page, toChatReady);
+  for (const message of ['One', 'Two', 'Three']) {
+    await askChat(page, message);
+    await answered(page);
+  }
+  await openSettings(page);
+  await press(page.getByRole('main').getByRole('link', { name: /Your own AI key/ }));
+  await openFold(page.locator('details').filter({ hasText: 'Use your own key' }));
+  await press(page.getByRole('button', { name: 'Stop using it for the chat for OpenAI' }));
+  await page.getByText('The chat may use this key.').waitFor({ state: 'detached' });
+  await openChat(page);
+  await expect(chatPanel(page).getByRole('button', { name: 'Start chatting' })).toBeInViewport();
   await expectFits(page);
 });
 

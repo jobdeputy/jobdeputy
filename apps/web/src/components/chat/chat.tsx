@@ -8,14 +8,14 @@ import { MenuDeputy, MenuEnd } from '@/components/header-aside.tsx';
 import { ChatIcon } from '@/components/icons.tsx';
 import { ASK_PAGE, HOME_PAGE } from '@/components/jobs/tabs.ts';
 import { useMenuClosed } from '@/components/menu-closed.ts';
-import { useSaying } from '@/components/setup/parts.tsx';
+import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { copy, plural } from '@/copy/index.ts';
 import { AI_QUERY_KEY } from '@/lib/api/ai.ts';
 import { useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
 import type { ChatCard, Exchange } from '@/lib/chat/conversation.ts';
 import { forgetConversations } from '@/lib/chat/kept.ts';
-import { useChatEndpoint } from '@/lib/chat/service.ts';
+import { useChatSite } from '@/lib/chat/service.ts';
 import type { ChatEndpoint } from '@/lib/chat/stream.ts';
 import { useChat } from '@/lib/chat/use-chat.ts';
 import { navigate } from '@/lib/router.ts';
@@ -36,7 +36,8 @@ export function Chat({
   path: string;
   name: string | undefined;
 }) {
-  const endpoint = useChatEndpoint();
+  const site = useChatSite();
+  const endpoint = site.data;
   const auth = useAuth();
   const { data: userId } = useQuery({
     queryKey: ['user-id', email],
@@ -50,16 +51,29 @@ export function Chat({
     if (here && none) navigate(HOME_PAGE.path, { replace: true });
   }, [here, none]);
   if (none) return null;
-  if (!endpoint || !userId) return here ? <Opening /> : null;
+  if (!endpoint || !userId) {
+    if (!here) return null;
+    return <Opening {...(site.isError ? { failed: site } : {})} />;
+  }
   return <ChatOf key={userId} endpoint={endpoint} userId={userId} here={here} name={name} />;
 }
 
-/** Its page, until the site and the person's ID are known: a moment. */
-function Opening() {
+/** Its page, until the site and the person's ID are known: a moment, or why it couldn't be read. */
+function Opening({ failed }: { failed?: ReturnType<typeof useChatSite> }) {
   return (
     <section aria-label={copy.chat.title}>
       <h1 className="sr-only">{copy.chat.title}</h1>
-      <p className="m-0 text-sm text-ink-soft">{copy.chat.loading}</p>
+      {failed ? (
+        <LoadFailed
+          error={failed.error}
+          message={copy.chat.loadFailed}
+          retry={copy.chat.retry}
+          onRetry={() => void failed.refetch()}
+          retrying={failed.isFetching}
+        />
+      ) : (
+        <p className="m-0 text-sm text-ink-soft">{copy.chat.loading}</p>
+      )}
     </section>
   );
 }

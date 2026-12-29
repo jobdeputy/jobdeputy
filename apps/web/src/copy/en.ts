@@ -1608,7 +1608,11 @@ export const en = {
         },
         paste: {
           title: 'Paste it into JobDeputy',
-          line: 'We store it encrypted and check that it works. Then you can start asking.',
+          line: 'We store it encrypted and check that it works.',
+        },
+        choose: {
+          title: 'Choose it as your AI model',
+          line: 'On the same page, under “Your AI model”. Then come back here and ask. Your searches and résumés use it from then on too.',
         },
       },
       cost: {

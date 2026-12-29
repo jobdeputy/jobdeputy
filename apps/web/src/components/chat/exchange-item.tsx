@@ -21,7 +21,6 @@ export function ExchangeItem({
   onSignIn,
   onConfirm,
   onDismiss,
-  say,
 }: {
   exchange: Exchange;
   /** The newest: the only one that can be asked again. */
@@ -32,7 +31,6 @@ export function ExchangeItem({
   /** A press on one of its cards, by its place. */
   onConfirm: (card: number) => void;
   onDismiss: (card: number) => void;
-  say: (words: string) => void;
 }) {
   const text = copy.chat;
   const { message, answer, state, notices, problem, links, cards = [] } = exchange;
@@ -71,10 +69,10 @@ export function ExchangeItem({
                 {text.notices[notice]}
               </p>
             ))}
-          {state === 'failed' && (
+          {(state === 'failed' || (state === 'done' && problem)) && (
             <Problem
               {...problemWords(problem ?? { code: 'unknown' })}
-              partial={answer.trim() !== ''}
+              partial={state === 'failed' && answer.trim() !== ''}
               last={last}
               onOpen={onOpen}
               onRetry={onRetry}
@@ -85,8 +83,9 @@ export function ExchangeItem({
             <Tools
               read={() => spokenAnswer(answer, links)}
               // Never one that suggested a change: it may have been made.
-              {...(last && state === 'done' && cards.length === 0 ? { onAgain: onRetry } : {})}
-              say={say}
+              {...(last && state === 'done' && !problem && cards.length === 0
+                ? { onAgain: onRetry }
+                : {})}
             />
           )}
         </div>
@@ -99,15 +98,7 @@ export function ExchangeItem({
 const COPIED_MS = 2000;
 
 /** Under a finished answer: copy it, and ask again. */
-function Tools({
-  read,
-  onAgain,
-  say,
-}: {
-  read: () => string;
-  onAgain?: () => void;
-  say: (words: string) => void;
-}) {
+function Tools({ read, onAgain }: { read: () => string; onAgain?: () => void }) {
   const text = copy.chat;
   const [said, setSaid] = useState('');
   const timer = useRef<number | undefined>(undefined);
@@ -120,7 +111,6 @@ function Tools({
       // No clipboard (an insecure page, or refused).
       words = text.copyFailed;
     }
-    say(words);
     setSaid(words);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setSaid(''), COPIED_MS);
@@ -135,8 +125,8 @@ function Tools({
           <AgainIcon className="size-[18px]" />
         </Tool>
       )}
-      {/* Read out by the chat's own status. */}
-      <span aria-hidden="true" className="text-[0.8125rem] text-ink-soft">
+      {/* Its own status: the chat's says another answer is on its way. */}
+      <span role="status" className="text-[0.8125rem] text-ink-soft">
         {said}
       </span>
     </div>

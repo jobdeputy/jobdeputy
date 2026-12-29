@@ -4,11 +4,24 @@ import { problemWords } from '../src/components/chat/words.ts';
 import { copy } from '../src/copy/index.ts';
 import { setChatConsent } from '../src/lib/api/ai.ts';
 import type { ApiClient } from '../src/lib/api/client.ts';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { createFakeChat } from '../src/lib/api/fake-chat.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ANSWER_LIMIT_MS } from '../src/lib/chat/use-chat.ts';
 import { navigate } from '../src/lib/router.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { ask, barChat, box, KEPT, KEY, menuChat, openChat, panel, withKey } from './open-chat.tsx';
+import {
+  ask,
+  barChat,
+  box,
+  EMAIL,
+  KEPT,
+  KEY,
+  menuChat,
+  openChat,
+  panel,
+  withKey,
+} from './open-chat.tsx';
 import { renderApp } from './render-app.tsx';
 
 /** #857: the in-app chat's place in the menu, its page and each of its states (docs/flows/chat.md). */
@@ -36,6 +49,24 @@ describe('where the chat is', () => {
     expect(screen.queryByRole('region', { name: 'Ask deputy' })).toBeNull();
     expect(asked).not.toHaveBeenCalled();
   });
+
+  it('says so when the site couldn’t be read, and stays to read it again (#1217)', async () => {
+    let down = true;
+    const auth = createFakeAuth({ delay: 0, signedInAs: EMAIL });
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    window.history.replaceState(null, '', '/ask');
+    const chat = async () => {
+      if (down) throw new Error('down');
+      return createFakeChat({ api, delay: 0 });
+    };
+    await renderApp(auth, {}, api, { chat });
+    const again = await screen.findByRole('button', { name: 'Try again' }, { timeout: 12_000 });
+    expect(window.location.pathname).toBe('/ask');
+    down = false;
+    fireEvent.click(again);
+    await screen.findByRole('button', { name: 'Show me how to get a key' });
+  }, 15_000);
 
   it('is a page of the app, marked in the menu, where writing starts at once (#1217)', async () => {
     await openChat();
@@ -131,6 +162,8 @@ describe('before a key can answer', () => {
     expect(anthropic.getAttribute('aria-pressed')).toBe('true');
     expect(keyPage().getAttribute('href')).toBe('https://platform.claude.com/keys/api-keys');
     expect(within(panel()).getByText('Choose Create key')).toBeTruthy();
+    // Saved is not enough: the chat works on the key that is chosen.
+    expect(within(panel()).getByText('Choose it as your AI model')).toBeTruthy();
     const add = within(panel()).getByRole('link', { name: 'I have my key: add it' });
     expect(add.getAttribute('href')).toBe('/settings/ai');
     fireEvent.click(within(panel()).getByRole('button', { name: 'Back' }));
@@ -235,6 +268,43 @@ describe('a conversation', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(sent(fetch, 1)).toEqual({ message: 'Hello', conversation: [] });
     expect(within(panel()).getAllByText('Hello')).toHaveLength(1);
+  });
+
+  it('keeps a whole answer when asking it again gives nothing (#1217)', async () => {
+    const { how } = await openChat();
+    await ask('Hello');
+    const again = () => within(panel()).findByRole('button', { name: 'Try again' });
+    await again();
+    how.answer = 'chat-daily-limit';
+    fireEvent.click(await again());
+    expect(await within(panel()).findByText(/You can send more from/)).toBeTruthy();
+    expect(within(panel()).getByText('Senior Backend Engineer')).toBeTruthy();
+    expect(within(panel()).queryByText(/isn’t complete/)).toBeNull();
+    expect(sessionStorage.getItem(KEPT)).toContain('Senior Backend Engineer');
+    // A new message goes on from it, and what went wrong is no longer said.
+    how.answer = null;
+    await ask('Go on');
+    await waitFor(() =>
+      expect(within(panel()).getAllByText('Senior Backend Engineer')).toHaveLength(2),
+    );
+    expect(within(panel()).queryByText(/You can send more from/)).toBeNull();
+    // Stopped at once: the same.
+    fireEvent.click(await again());
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Stop' }));
+    expect(within(panel()).getAllByText('Senior Backend Engineer')).toHaveLength(2);
+  });
+
+  it('asked again by finger, leaves the keyboard closed (#1217)', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: media === '(pointer: coarse)',
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    await openChat();
+    await ask('Hello');
+    fireEvent.click(await within(panel()).findByRole('button', { name: 'Try again' }));
+    expect(document.activeElement).toBe(within(panel()).getByRole('heading', { level: 1 }));
   });
 
   it('stops where it is told to, and goes on from there', async () => {
