@@ -34,8 +34,8 @@ export const en = {
     signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /** #1249: the home page's note after the account was deleted. */
     accountDeleted: {
-      title: 'Your account was deleted.',
-      line: 'Everything in it is removed. You can start again whenever you like.',
+      title: 'Your account is being deleted.',
+      line: 'You’re signed out, and everything in it is being erased. You can start again whenever you like.',
       create: 'Create account',
       dismiss: 'Dismiss',
     },
@@ -4700,7 +4700,6 @@ export const en = {
       title: 'Delete account',
       line: 'Remove your account and everything your deputy keeps for you. This can’t be undone.',
       open: 'Delete account',
-      eyebrow: 'Delete account',
       sheetTitle: 'Delete your account?',
       sheetLine: 'Your account and everything in it is removed for good. You can’t undo this.',
       removes: [
@@ -4710,14 +4709,25 @@ export const en = {
         'Your AI keys and connected assistants',
       ],
       typeLabel: 'Type “delete my account” to confirm',
-      typeHint: 'Exactly as written, so it can’t happen by accident.',
+      /** The privacy policy's own times (its How do you delete your account?). */
+      copies:
+        'Copies in our encrypted backups are gone within 35 days, and service logs within 14 days.',
+      typeHint: 'So it can’t happen by accident.',
       typeIt: 'Type “delete my account” to confirm.',
       confirm: 'Delete my account',
-      deleting: 'Deleting',
+      pending: 'One moment',
       keep: 'Keep my account',
       failed: 'Your account couldn’t be deleted. Try again in a moment.',
-      reauth: 'For your security, sign in again, then delete your account.',
       signInAgain: 'Sign in again',
+      signInFailed: 'The sign-in page didn’t open. Try again in a moment.',
+      verifyTitle: 'Check it’s you',
+      verifyLine:
+        'You signed in a while ago, so sign in once more. You’ll come straight back here to finish. Nothing is deleted yet.',
+      readyTitle: 'Delete your account now?',
+      readyLine:
+        'You’re signed in again. This is the last step: your account and everything in it is removed for good.',
+      deletingTitle: 'Your account is being deleted',
+      deletingLine: 'We’re signing you out. Everything in it is being erased.',
     },
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',

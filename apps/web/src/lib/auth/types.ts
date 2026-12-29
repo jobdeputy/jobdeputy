@@ -43,6 +43,12 @@ export type Auth = {
    */
   userId(): Promise<string | null>;
   /**
+   * When the person last signed in for real, in seconds (Cognito's `auth_time`, which a refreshed
+   * token keeps): what the API checks before it deletes the account. Null when the token doesn't
+   * say, or nobody is signed in; fails `offline` when it can't be read now.
+   */
+  signedInAt(): Promise<number | null>;
+  /**
    * Leaves for managed login: its sign-in form, or its create-account form (`sign-up`). Resolves
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
    */

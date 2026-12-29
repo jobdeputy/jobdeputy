@@ -62,6 +62,7 @@ import {
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { forgetConversations } from '@/lib/chat/kept.ts';
+import { forgetDeletion } from '@/lib/delete-account-return.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
   markSignedIn,
@@ -213,6 +214,9 @@ export function App() {
       // #857: signed out elsewhere, or as the page left for managed login's own sign-out: what
       // this tab still holds of a conversation goes too.
       if (!email) forgetConversations();
+      // The sign-in Delete account asked for was left, or cancelled: a later one never opens its
+      // last step.
+      if (!email) forgetDeletion();
       setUser(email);
     });
     return () => {

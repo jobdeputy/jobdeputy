@@ -15,6 +15,10 @@ const PENDING_KEY = 'jobdeputy.fake-auth.pending';
 const PREMIUM_KEY = 'jobdeputy.fake-auth.premium';
 /** #324: the test build's switch for the admin group (screenshots, e2e); gone at sign-out. */
 const ADMIN_KEY = 'jobdeputy.fake-auth.admin';
+/** When the fake's session was signed in (seconds), as Cognito's `auth_time`. */
+const SIGNED_IN_AT_KEY = 'jobdeputy.fake-auth.signed-in-at';
+/** The test build's switch for a sign-in too old to delete the account, until signed in again. */
+export const OLD_SIGN_IN_KEY = 'jobdeputy.fake-auth.old-sign-in';
 
 /**
  * The test build's authentication (`--mode e2e`), so browser tests can sign in without Cognito.
@@ -59,6 +63,7 @@ export function createFakeAuth({
   /** Forgets the session here, as `signOut` does, without leaving the page (#1249). */
   const forget = () => {
     storage.removeItem(SESSION_KEY);
+    storage.removeItem(SIGNED_IN_AT_KEY);
     storage.removeItem(PREMIUM_KEY);
     premiumHere = false;
     storage.removeItem(ADMIN_KEY);
@@ -84,6 +89,9 @@ export function createFakeAuth({
       const user = read(SESSION_KEY);
       return user ? `fake-id-${user}` : null;
     },
+    async signedInAt() {
+      return Number(read(SIGNED_IN_AT_KEY)) || null;
+    },
     prepare() {},
     async signIn(mode) {
       await settle();
@@ -93,8 +101,10 @@ export function createFakeAuth({
     async signInAgain() {
       // As managed login asking for the password again: back signed in as the same person.
       await settle();
-      storage.setItem(PENDING_KEY, 'sign-in');
-      go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=sign-in`);
+      storage.removeItem(OLD_SIGN_IN_KEY);
+      const mode = read(SESSION_KEY) === FAKE_USERS['sign-up'] ? 'sign-up' : 'sign-in';
+      storage.setItem(PENDING_KEY, mode);
+      go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=${mode}`);
     },
     async signInWithGoogle() {
       // As Google straight back to the site: signed in as the test build's user.
@@ -123,6 +133,7 @@ export function createFakeAuth({
       if (pending !== 'sign-in' && pending !== 'sign-up') throw new AuthError('sign-in-failed');
       const email = FAKE_USERS[pending];
       storage.setItem(SESSION_KEY, email);
+      storage.setItem(SIGNED_IN_AT_KEY, String(Date.now() / 1000));
       return { email, fresh: true };
     },
     async signOut() {
