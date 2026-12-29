@@ -13,7 +13,12 @@ import { markAccountDeleted } from '@/lib/account-deleted.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import { type Auth, useAuth } from '@/lib/auth/index.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
-import { forgetDeletion, keepDeletion, takeDeletion } from '@/lib/delete-account-return.ts';
+import {
+  forgetDeletion,
+  keepDeletion,
+  type SignedInAs,
+  takeDeletion,
+} from '@/lib/delete-account-return.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
 import { cn } from '@/lib/utils.ts';
@@ -27,7 +32,7 @@ export const SIGN_OUT_WAIT_MS = 3_000;
  */
 type Step = 'confirm' | 'verify' | 'ready' | 'deleting';
 
-const signedInAs = async (auth: Auth) => ({
+const signedInAs = async (auth: Auth): Promise<SignedInAs> => ({
   userId: await auth.userId(),
   signedInAt: await auth.signedInAt(),
 });
@@ -47,6 +52,8 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
   // Portalled outside the page, so it takes the page's day or night itself.
   const night = useNightMode();
   const panel = useRef<HTMLDivElement>(null);
+  /** Who confirmed: read once, as the first try forgets the session here even when it fails. */
+  const confirmedBy = useRef<SignedInAs | null>(null);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>('confirm');
   const [typed, setTyped] = useState('');
@@ -62,6 +69,18 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
       setOpen(true);
     });
   }, [auth]);
+
+  // Back from the sign-in page without signing in, the browser showing this page as it was left:
+  // the buttons work again, and the confirmation kept for the way back is forgotten.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      forgetDeletion();
+      setPending(false);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
 
   // A step taken in the open window: read out from its start (its pressed button is gone).
   const go = (next: Step) => {
@@ -119,7 +138,8 @@ export function DeleteAccount({ onSignedOut }: { onSignedOut: () => void }) {
     setError(null);
     rememberReturnTo(`${window.location.pathname}${window.location.search}#delete-account`);
     try {
-      keepDeletion(await signedInAs(auth));
+      confirmedBy.current ??= await signedInAs(auth);
+      keepDeletion(confirmedBy.current);
       await auth.signInAgain();
     } catch {
       forgetDeletion();

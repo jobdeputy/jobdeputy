@@ -2,7 +2,7 @@
  * Deleting the account asks for a sign-in from the last 15 minutes. The confirmation already given
  * is kept for the tab while managed login asks for it, so Settings can open the last step on the
  * way back. Only for the same person, and only after a newer sign-in: leaving the sign-in page, or
- * signing in as someone else, never opens it.
+ * signing in as someone else, never opens it (the app forgets it when it opens signed out).
  */
 const KEY = 'jobdeputy.delete-account-confirmed';
 

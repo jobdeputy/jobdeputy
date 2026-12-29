@@ -100,6 +100,22 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+// The sign-in left, the app opened signed out, then an ordinary sign-in: never the last step.
+test('leaving the sign-in never brings the last step up later', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'jobdeputy.delete-account-confirmed',
+      JSON.stringify({ userId: 'fake-id-you@example.com', signedInAt: 1, at: Date.now() }),
+    ),
+  );
+  await page.reload();
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem('jobdeputy.delete-account-confirmed')))
+    .toBeNull();
+});
+
 // #1249: at night the note is in the night's colours (it is drawn outside the page's wrapper).
 test('home’s note is in the night’s colours at night, and fits the smallest phone', async ({
   page,

@@ -156,6 +156,46 @@ describe('DeleteAccount (#535)', () => {
     sessionStorage.clear();
   });
 
+  it('comes back to the last step after a first try to sign in failed', async () => {
+    const auth = createFakeAuth({ signedInAs: 'a@example.com' });
+    // As the real one: the session here is forgotten first, whether the page then opens or not.
+    vi.spyOn(auth, 'signInAgain')
+      .mockImplementationOnce(async () => {
+        auth.forgetSession();
+        throw new Error('offline');
+      })
+      .mockResolvedValue();
+    setup({ api: createFakeApi({ delay: 0, reauthRequired: () => true }), auth });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await screen.findByText('The sign-in page didn’t open. Try again in a moment.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    await waitFor(() =>
+      expect(sessionStorage.getItem('jobdeputy.delete-account-confirmed')).toContain(
+        'fake-id-a@example.com',
+      ),
+    );
+    sessionStorage.clear();
+  });
+
+  it('works again when Back shows the page as it was left, and forgets the confirmation', async () => {
+    const auth = createFakeAuth({ signedInAs: 'a@example.com' });
+    const signInAgain = vi.spyOn(auth, 'signInAgain').mockResolvedValue();
+    setup({ api: createFakeApi({ delay: 0, reauthRequired: () => true }), auth });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await waitFor(() => expect(signInAgain).toHaveBeenCalledOnce());
+    const back = new Event('pageshow');
+    Object.defineProperty(back, 'persisted', { value: true });
+    fireEvent(window, back);
+    expect(sessionStorage.getItem('jobdeputy.delete-account-confirmed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    sessionStorage.clear();
+  });
+
   it('says when the sign-in page can’t be opened, and forgets the confirmation', async () => {
     const auth = createFakeAuth({ signedInAs: 'a@example.com' });
     vi.spyOn(auth, 'signInAgain').mockRejectedValue(new Error('offline'));

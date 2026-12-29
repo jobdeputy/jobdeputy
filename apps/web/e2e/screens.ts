@@ -124,6 +124,21 @@ const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
 
+/** Delete account's window at its last step, just signed in again. */
+async function toDeleteNow(page: Page) {
+  await page.evaluate(() => {
+    const at = Date.now();
+    sessionStorage.setItem('jobdeputy.fake-auth.user', 'you@example.com');
+    sessionStorage.setItem('jobdeputy.fake-auth.signed-in-at', String(at / 1000));
+    sessionStorage.setItem(
+      'jobdeputy.delete-account-confirmed',
+      JSON.stringify({ userId: 'fake-id-you@example.com', signedInAt: 1, at }),
+    );
+  });
+  await page.goto('/settings?ready');
+  await page.getByRole('alertdialog', { name: 'Delete your account now?' }).waitFor();
+}
+
 /** Delete account's window, asking for a new sign-in (the last one too old). */
 async function toDeleteCheck(page: Page) {
   await toSignedIn(page);
@@ -1070,6 +1085,24 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Keep my account' }).waitFor();
     },
   },
+  // Back from that sign-in: the window at its last step, by day and night.
+  {
+    name: 'delete-account-now',
+    path: '/',
+    still: true,
+    firstStep: true,
+    windowOnly: true,
+    steps: toDeleteNow,
+  },
+  {
+    name: 'delete-account-now-night',
+    path: '/',
+    before: chooseNight,
+    still: true,
+    firstStep: true,
+    windowOnly: true,
+    steps: toDeleteNow,
+  },
   // The sign-in too old: the same window asks for a new one (by night too).
   {
     name: 'delete-account-check',
@@ -1082,13 +1115,11 @@ export const SCREENS: Screen[] = [
   {
     name: 'delete-account-check-night',
     path: '/',
+    before: chooseNight,
     open: 'Get started free',
     still: true,
     windowOnly: true,
-    steps: async (page) => {
-      await chooseNight(page);
-      await toDeleteCheck(page);
-    },
+    steps: toDeleteCheck,
   },
   // #122: the Connect page (the test build's example server and client ID).
   { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
