@@ -59,11 +59,26 @@ export async function openChat({
   const endpoint = chat === undefined ? { ...fake, fetch: vi.fn(fake.fetch) } : chat;
   window.history.replaceState(null, '', '/today');
   const view = await renderApp(auth, {}, api, { chat: async () => endpoint });
-  if (open) fireEvent.click(await screen.findByRole('button', { name: 'Chat' }));
+  // The menu's own (the header has one by the same name, from the larger screens).
+  if (open) fireEvent.click(await menuChat());
   return { api, auth, how, fetch: endpoint?.fetch as ReturnType<typeof vi.fn>, ...view };
 }
 
-export const panel = () => screen.getByRole('dialog', { name: 'Chat' });
+/**
+ * The chat's button in the phone's menu bar, the last of the menu's "Ask deputy" buttons (the side
+ * menu, from 768px, has its own; #1219: one name for the chat everywhere). The test page has no
+ * CSS, so both are there.
+ */
+export const barChat = (hidden = false) =>
+  within(screen.getByRole('navigation', { name: 'Primary', hidden }))
+    .getAllByRole('button', { name: 'Ask deputy', hidden })
+    .at(-1) as HTMLElement;
+export const menuChat = async () => {
+  await screen.findByRole('navigation', { name: 'Primary' });
+  return barChat();
+};
+
+export const panel = () => screen.getByRole('dialog', { name: 'Ask deputy' });
 export const box = () => within(panel()).findByRole('textbox', { name: 'Your message' });
 
 export async function ask(message: string) {

@@ -32,42 +32,34 @@ const STAGE_COLOUR: Record<OverviewStage, { stroke: string; dot: string; soft: s
   withdrawn: { stroke: 'stroke-quiet', dot: 'bg-quiet', soft: 'bg-paper-deep text-ink-soft' },
 };
 
-export function StatRow({
-  counts,
-  weekly,
-  recent,
-}: {
-  counts: StageCounts;
-  weekly: number[];
-  recent: number;
-}) {
+export function StatRow({ counts, recent }: { counts: StageCounts; recent: number }) {
   const stats: {
     label: string;
+    short: string;
     value: number;
     icon: ReactNode;
     tone: string;
     extra?: ReactNode;
-    /** Beside the number: a small trend line. */
-    spark?: ReactNode;
     /** #1219: the card opens Applications at these. */
     path: string;
   }[] = [
     {
       path: APPLICATIONS_PATH,
       label: text.stats.total,
+      short: text.stats.short.total,
       value: counts.total,
       icon: <ClipboardIcon className="size-[18px]" />,
       tone: 'bg-green-soft text-green-ink',
       extra: (
-        <p className="m-0 text-xs font-[650] text-green-ink">
+        <p className="m-0 text-xs font-[650] text-green-ink @max-[36rem]/stats:hidden">
           {recent > 0 ? fill(text.stats.thisWeek, { count: String(recent) }) : text.stats.none}
         </p>
       ),
-      spark: <Spark values={weekly} label={text.stats.trend} />,
     },
     {
       path: `${APPLICATIONS_PATH}?stage=awaiting`,
       label: text.stats.awaiting,
+      short: text.stats.short.awaiting,
       value: counts.applied,
       icon: <ChatIcon className="size-[18px]" />,
       tone: STAGE_COLOUR.applied.soft,
@@ -75,6 +67,7 @@ export function StatRow({
     {
       path: `${APPLICATIONS_PATH}?stage=interviewing`,
       label: text.stats.interviewing,
+      short: text.stats.short.interviewing,
       value: counts.interviewing,
       icon: <BriefcaseIcon className="size-[18px]" />,
       tone: STAGE_COLOUR.interviewing.soft,
@@ -82,6 +75,7 @@ export function StatRow({
     {
       path: `${APPLICATIONS_PATH}?stage=offer`,
       label: text.stats.offer,
+      short: text.stats.short.offer,
       value: counts.offer,
       icon: <SparkIcon className="size-[18px]" />,
       tone: STAGE_COLOUR.offer.soft,
@@ -89,20 +83,22 @@ export function StatRow({
     {
       path: `${APPLICATIONS_PATH}?stage=closed`,
       label: text.stats.closed,
+      short: text.stats.short.closed,
       value: counts.rejected + counts.withdrawn,
       icon: <FlagIcon className="size-[18px]" />,
       tone: STAGE_COLOUR.rejected.soft,
     },
   ];
   return (
-    <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 @min-[22rem]:grid-cols-3 @min-[56rem]:grid-cols-5">
-      {stats.map((stat, index) => (
+    // All five in one line at every width; narrow, each is smaller (its icon left out).
+    <ul className="@container/stats m-0 grid list-none grid-cols-5 gap-1.5 p-0 @min-[36rem]/stats:gap-3">
+      {stats.map((stat) => (
         <li
           key={stat.label}
           className={cn(
             TILE,
-            'relative grid content-start gap-1.5 transition-[translate] hover:-translate-y-0.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring',
-            index === 0 && 'max-sm:col-span-2',
+            'relative grid min-w-0 content-start gap-1.5 transition-[translate] hover:-translate-y-0.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring',
+            '@max-[36rem]/stats:justify-items-center @max-[36rem]/stats:px-1 @max-[36rem]/stats:py-2.5 @max-[36rem]/stats:text-center',
           )}
         >
           <a
@@ -117,20 +113,26 @@ export function StatRow({
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
-              className={cn('grid size-8 shrink-0 place-items-center rounded-full', stat.tone)}
+              className={cn(
+                'grid size-8 shrink-0 place-items-center rounded-full @max-[36rem]/stats:hidden',
+                stat.tone,
+              )}
             >
               {stat.icon}
             </span>
-            <span className="min-w-0 text-[0.8125rem] leading-tight font-[650] text-ink-soft">
-              {stat.label}
+            <span className="min-w-0 text-[0.8125rem] leading-tight font-[650] text-ink-soft @max-[36rem]/stats:text-[0.6875rem]">
+              <span className="@max-[36rem]/stats:hidden">{stat.label}</span>
+              <span
+                aria-hidden="true"
+                className="hidden whitespace-nowrap @max-[36rem]/stats:inline @max-[22rem]/stats:text-[0.625rem]"
+              >
+                {stat.short}
+              </span>
             </span>
           </div>
-          <div className="flex items-end justify-between gap-3">
-            <p className="m-0 font-display text-[1.75rem] leading-none font-medium tracking-[-0.04em]">
-              {stat.value}
-            </p>
-            {stat.spark && <div className="w-[56%] max-w-28">{stat.spark}</div>}
-          </div>
+          <p className="m-0 font-display text-[1.75rem] leading-none font-medium tracking-[-0.04em] @max-[36rem]/stats:text-[1.375rem]">
+            {stat.value}
+          </p>
           {stat.extra}
         </li>
       ))}
@@ -138,42 +140,6 @@ export function StatRow({
   );
 }
 
-/** A small line of `values`, oldest first; flat when they are all 0. */
-function Spark({ values, label }: { values: number[]; label: string }) {
-  const points = linePoints(values, 100, 28);
-  return (
-    <svg
-      role="img"
-      aria-label={`${label}: ${values.join(', ')}`}
-      viewBox="0 0 100 30"
-      preserveAspectRatio="none"
-      className="h-6 w-full overflow-visible"
-    >
-      <polyline
-        points={points}
-        fill="none"
-        className="stroke-green"
-        strokeWidth="2.25"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
-
-function linePoints(values: number[], width: number, height: number): string {
-  const top = Math.max(1, ...values);
-  const step = values.length > 1 ? width / (values.length - 1) : 0;
-  return values
-    .map(
-      (value, index) =>
-        `${(index * step).toFixed(1)},${(1 + height - (value / top) * height).toFixed(1)}`,
-    )
-    .join(' ');
-}
-
-/** This week against last, in words: only what the counts say. */
 export function insightLine(weekly: readonly number[]): string {
   const change = weekChange(weekly);
   const now = weekly.at(-1) ?? 0;

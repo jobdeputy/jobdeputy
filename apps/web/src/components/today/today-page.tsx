@@ -18,7 +18,7 @@ import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { useDetails } from '@/components/profile/profile-details.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { briefing } from '@/components/today/briefing.ts';
-import { Dashboard, isNewAccount, type Notice, weekLine } from '@/components/today/dashboard.tsx';
+import { Dashboard, type Notice, weekLine } from '@/components/today/dashboard.tsx';
 import { OpenJobsCard } from '@/components/today/open-jobs-card.tsx';
 import { TodayItem } from '@/components/today/today-item.tsx';
 import {
@@ -115,7 +115,9 @@ export function TodayPage({
     ...missing.filter((each) => each.required),
     ...missing.filter((each) => !each.required).slice(0, PROFILE_OPTIONAL_SHOWN),
   ];
-  const profileMore = missing.length - profileShown.length;
+  // The walk's fix: one row for them all, so the extra line saying how many more is not needed.
+  const profileMore = 0;
+  const neededCount = missing.filter((each) => each.required).length;
 
   const appsFailed = apps.isError && !apps.data;
   const matchesFailed = matches.isError && !matches.data;
@@ -169,14 +171,17 @@ export function TodayPage({
     <Dashboard
       root={root}
       name={firstName(profile)}
-      isNew={isNewAccount(profile)}
+      profileGap={(() => {
+        const gap = missing.find((each) => each.required) ?? missing[0];
+        return gap ? copy.profilePage.overview.details[gap.key].short : undefined;
+      })()}
       status={
         !read ? (
           <p className="m-0">{text.checking}</p>
         ) : (
           <>
             {nothing && profileShown.length > 0 ? (
-              <p className="m-0">{plural(text.profile.status, profileShown.length)}</p>
+              <p className="m-0">{plural(text.profile.status, neededCount || missing.length)}</p>
             ) : nothing ? (
               <p className="m-0">{text.nothing}</p>
             ) : (
@@ -199,26 +204,35 @@ export function TodayPage({
       applications={applications}
       showNumbers={appsRead && !appsFailed && applications.length > 0}
       today={{
-        count: due.length + review.length + apply.length + profileShown.length,
+        count: due.length + review.length + apply.length + (profileShown.length > 0 ? 1 : 0),
         rows: due.length + review.length + apply.length + profileShown.length > 0 && (
           <Items>
-            {profileShown.map((detail) => (
+            {profileShown.length > 0 && (
               <TodayItem
-                key={`profile-${detail.key}`}
-                title={copy.profilePage.overview.details[detail.key].add}
+                key="profile"
+                title={text.profile.title}
                 company={text.profile.where}
                 facts={[
-                  ...factOf(
-                    'need',
-                    detail.required ? text.profile.required : text.profile.optional,
-                  ),
-                  ...factOf('why', copy.profilePage.overview.details[detail.key].why),
+                  ...(neededCount > 0
+                    ? factOf('need', plural(text.profile.needed, neededCount))
+                    : factOf('why', plural(text.profile.helps, missing.length))),
+                  ...(neededCount > 0
+                    ? factOf(
+                        'why',
+                        fill(text.profile.missing, {
+                          names: missing
+                            .filter((each) => each.required)
+                            .map((each) => copy.profilePage.overview.details[each.key].short)
+                            .join(', '),
+                        }),
+                      )
+                    : []),
                 ]}
-                action={text.profile.action}
+                action={text.profile.finish}
                 main={isFirst()}
-                onAct={() => navigate(`/profile#${detail.target}`)}
+                onAct={() => navigate(`/profile#${(missing[0] ?? profileShown[0])?.target ?? ''}`)}
               />
-            ))}
+            )}
             {due.slice(0, MOST_SHOWN).map((job) => (
               <TodayItem
                 key={job.jobId}
@@ -614,6 +628,7 @@ function toAct({ stage, draftedBy }: StandingJob): { facts: Fact[]; action: stri
   return { facts: factOf('ready', words.ready), action: words.apply };
 }
 
+/** "Add a phone number" → "phone number": a missing detail's name, in a list. */
 /** The job's pane, in Jobs for you: Back comes back here, its own Close goes to Jobs for you. */
 function openJob(job: JobSummary) {
   navigate(jobPath(MATCHES_TAB.path, job.jobId));

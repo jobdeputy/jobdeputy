@@ -7,7 +7,18 @@ import type { ApiClient } from '../src/lib/api/client.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ANSWER_LIMIT_MS } from '../src/lib/chat/use-chat.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { ask, box, KEPT, KEY, openChat, panel, wide, withKey } from './open-chat.tsx';
+import {
+  ask,
+  barChat,
+  box,
+  KEPT,
+  KEY,
+  menuChat,
+  openChat,
+  panel,
+  wide,
+  withKey,
+} from './open-chat.tsx';
 import { renderApp } from './render-app.tsx';
 
 /** #857: the in-app chat's button, its panel and each of its states (docs/flows/chat.md). */
@@ -33,7 +44,7 @@ describe('where the chat is', () => {
     const { auth } = await openChat({ chat: null, open: false });
     const asked = vi.spyOn(auth, 'userId');
     await act(async () => {});
-    expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask deputy' })).toBeNull();
     expect(asked).not.toHaveBeenCalled();
   });
 
@@ -41,9 +52,7 @@ describe('where the chat is', () => {
     await openChat();
     // #1204: on a phone, Chat in the menu's bar (from 768px, Ask deputy in the side menu).
     // The chat over the page hides the page from the accessibility tree, the menu too.
-    const button = within(
-      screen.getByRole('navigation', { name: 'Primary', hidden: true }),
-    ).getByRole('button', { name: 'Chat', hidden: true });
+    const button = barChat(true);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     // Straight to the box, once the key is known to work.
     const field = await box();
@@ -54,19 +63,29 @@ describe('where the chat is', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('is named Ask deputy everywhere; a small phone’s bar shows Ask alone (the app walk)', async () => {
+    await openChat({ open: false });
+    const bar = await menuChat();
+    expect(bar.textContent).toBe('Ask deputy');
+    // Below 380px "deputy" is read out but not shown, so the bar's places fit on one line.
+    const rest = within(bar).getByText('deputy', { exact: false });
+    expect(rest.className).toContain('max-[379px]:sr-only');
+    expect(within(bar).getByText('Ask').className).not.toContain('max-[379px]:sr-only');
+  });
+
   it('stands beside the page on a wide screen, which makes room for it', async () => {
     wide(true);
     await openChat();
-    const beside = screen.getByRole('complementary', { name: 'Chat' });
+    const beside = screen.getByRole('complementary', { name: 'Ask deputy' });
     const room = () => document.documentElement.style.getPropertyValue('--chat-width');
     expect(room()).toBe('400px');
     // The page stays in use.
     expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
     await within(beside).findByRole('textbox');
     fireEvent.keyDown(within(beside).getByRole('textbox'), { key: 'Escape' });
-    expect(screen.queryByRole('complementary', { name: 'Chat' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Ask deputy' })).toBeNull();
     expect(room()).toBe('');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chat' }));
+    expect(document.activeElement).toBe(barChat());
   });
 });
 
@@ -316,7 +335,7 @@ describe('where the conversation lives', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: 'Close chat' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await chooseFromAccountMenu('Sign out');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Ask deputy' })).toBeNull());
     expect(sessionStorage.getItem(KEPT)).toBeNull();
     await act(() => new Promise((done) => setTimeout(done, 20)));
     expect(sessionStorage.getItem(KEPT)).toBeNull();

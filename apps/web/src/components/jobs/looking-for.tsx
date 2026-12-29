@@ -1,13 +1,12 @@
 import { TargetIcon } from '@/components/icons.tsx';
-import { type FactRow, Facts } from '@/components/profile/group.tsx';
-import { RolesGroup } from '@/components/profile/roles-group.tsx';
+import type { FactRow } from '@/components/profile/group.tsx';
 import { leaveOutFacts } from '@/components/profile/search-facts.ts';
-import { Section } from '@/components/section.tsx';
-import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
-import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { type SavedAnswers, useSearchPreferences } from '@/lib/api/answers.ts';
 import { type Profile, useProfile } from '@/lib/api/profile.ts';
+import { useRoles } from '@/lib/api/roles.ts';
+import { followLink } from '@/lib/router.ts';
 
 const text = copy.matchesPage.lookingFor;
 const LEVELS = copy.getStarted.level.options;
@@ -37,58 +36,71 @@ export function lookingForFacts(profile: Profile, search: SavedAnswers): FactRow
 }
 
 /**
- * #548: "What you are looking for", on an empty Matches tab (as after the
- * set-up): the job titles, editable in place (`RolesGroup`, as in Profile), the level and the
- * country, so the first screen shows what was chosen instead of only an empty table. When the
- * shared catalog's matching is built (catalog.md, build step 3), this card is where "Searching…"
- * goes.
+ * The walk's fix: on an empty Jobs for you, what the deputy looks for as one line, changed in one
+ * place (Profile's What you're looking for), instead of a second copy of that section here.
  */
-export function LookingFor() {
+export function LookingForLine() {
   const profile = useProfile();
   const search = useSearchPreferences();
-  // "Job titles saved.": said once its form closes (focus is back on its Edit).
-  const { spoken, say } = useSaying();
-  const both = {
-    data: profile.data && search.data ? { profile: profile.data, search: search.data } : undefined,
-    isLoading: profile.isLoading || search.isLoading,
-    isFetching: profile.isFetching || search.isFetching,
-    isPending: profile.isPending || search.isPending,
-    isPaused: profile.isPaused || search.isPaused,
-    isError: profile.isError || search.isError,
-  };
+  const roles = useRoles();
+  const queries = [profile, search, roles];
+  const failed = queries.some((query) => query.isError);
+  // "No job titles yet" only once they are read: never while they load, nor when they failed.
+  const read = Boolean(profile.data && search.data && roles.data);
+  const titles = (roles.data ?? []).map((role) => role.title);
+  const facts =
+    profile.data && search.data
+      ? lookingForFacts(profile.data, search.data).flatMap(([, value]) =>
+          typeof value === 'string' && value ? [value] : [],
+        )
+      : [];
+  const path = '/profile#preferences-roles';
   return (
-    <Section
-      id="looking-for"
-      icon={<TargetIcon className="size-[22px]" />}
-      title={text.title}
-      line={text.line}
+    <section
+      aria-label={text.lineName}
+      aria-busy={!read && !failed}
+      className="flex flex-wrap items-center gap-x-[13px] gap-y-2 rounded-[16px] border border-line bg-surface px-[17px] py-[13px]"
     >
-      <div className="mt-[21px]">
-        <QueryRegion
-          query={both}
-          skeleton={{ kind: 'block', rows: 2 }}
-          label={text.loading}
-          error={
-            <LoadFailed
-              error={profile.error ?? search.error}
-              message={text.loadFailed}
-              retry={text.retry}
-              onRetry={() => {
-                if (profile.isError) void profile.refetch();
-                if (search.isError) void search.refetch();
-              }}
-            />
-          }
-        >
-          {({ profile: saved, search: settings }) => (
-            <Facts facts={lookingForFacts(saved, settings)} />
-          )}
-        </QueryRegion>
-      </div>
-      <RolesGroup id="looking-for-roles" title={text.roles} say={say} />
-      <p role="status" className="sr-only">
-        {spoken}
-      </p>
-    </Section>
+      <span
+        aria-hidden="true"
+        className="grid size-9 place-items-center rounded-full bg-paper-deep text-ink-soft"
+      >
+        <TargetIcon className="size-[18px]" />
+      </span>
+      {failed ? (
+        <p className="m-0 flex min-w-0 grow flex-wrap items-center gap-3 text-sm text-danger-ink">
+          {text.loadFailed}
+          <Button
+            variant="outline"
+            onClick={() => {
+              for (const query of queries) if (query.isError) void query.refetch();
+            }}
+          >
+            {text.retry}
+          </Button>
+        </p>
+      ) : read ? (
+        <p className="m-0 min-w-0 grow text-sm text-ink-soft">
+          <span className="font-[700] text-ink">
+            {titles.length > 0 ? titles.join(', ') : text.noTitles}
+          </span>
+          {facts.map((fact) => (
+            <span key={fact}> · {fact}</span>
+          ))}
+        </p>
+      ) : (
+        <p className="m-0 min-w-0 grow text-sm text-muted-foreground">
+          <span aria-hidden="true" className="inline-block h-3 w-48 rounded-full bg-paper-deep" />
+          <span className="sr-only">{text.loading}</span>
+        </p>
+      )}
+      <a
+        href={path}
+        onClick={(event) => followLink(event, path)}
+        className="inline-flex min-h-10 items-center rounded-sm text-sm font-[650] text-ink underline underline-offset-4 outline-none hover:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
+      >
+        {text.change}
+      </a>
+    </section>
   );
 }

@@ -14,6 +14,8 @@ const port = 4319;
  */
 export default defineConfig({
   testDir: './e2e',
+  // Local design previews held open by hand (git-ignored): never part of a test run.
+  testIgnore: ['**/_demo/**'],
   globalSetup: './e2e/global-setup.ts',
   // In CI: which screenshots differ from main's, so the PR comment shows only those.
   globalTeardown: './e2e/compare-screenshots.ts',

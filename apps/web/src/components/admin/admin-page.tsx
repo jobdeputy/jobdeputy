@@ -38,7 +38,7 @@ export function AdminPage() {
   };
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="admin-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <PageIntro id="admin-title" title={text.title} intro={text.intro} compact />
       {forbidden ? (
         <p className="m-0 text-[0.9375rem] font-[650]">{text.notAdmin}</p>
       ) : (

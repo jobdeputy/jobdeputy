@@ -81,7 +81,7 @@ export function ConnectPage({
   const { spoken, say } = useSaying();
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="connect-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <PageIntro id="connect-title" title={text.title} intro={text.intro} compact />
       {/* #238: first, what connected assistants may do (the consent page links here). */}
       <ConnectedAgents grants={grants} say={say} />
       <QueryRegion

@@ -47,7 +47,7 @@ export function AiPage({ checkEvery = KEY_CHECK_EVERY_MS }: { checkEvery?: numbe
   const { spoken, say } = useSaying();
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="ai-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <PageIntro id="ai-title" title={text.title} intro={text.intro} compact />
       <QueryRegion
         // Reading again while a key is checked is quiet: no "Updating…" every 2 seconds.
         query={{ ...model, isFetching: model.isFetching && !model.data }}

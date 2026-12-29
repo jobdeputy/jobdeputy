@@ -12,7 +12,7 @@ import { stageAsked } from '../src/components/jobs/applications-page.tsx';
 import { setMenuClosed, useMenuClosed } from '../src/components/menu-closed.ts';
 import {
   Dashboard,
-  isNewAccount,
+  deputyThought,
   type Notice,
   weekLine,
 } from '../src/components/today/dashboard.tsx';
@@ -24,6 +24,7 @@ import {
   weeklySent,
   weekStart,
 } from '../src/components/today/dashboard-stats.ts';
+import { copy } from '../src/copy/index.ts';
 import type { JobSummary } from '../src/lib/api/jobs.ts';
 import { navigate, useSearch } from '../src/lib/router.ts';
 
@@ -99,29 +100,23 @@ describe('the numbers (#1219)', () => {
     // Nothing ever sent: no line at all.
     expect(weekLine([job('new', null)], NOW)).toBeNull();
   });
-
-  it('a new account is welcomed, not welcomed back', () => {
-    const now = Date.parse('2026-12-23T12:00:00Z');
-    expect(isNewAccount({ createdAt: '2026-12-23T08:00:00Z' }, now)).toBe(true);
-    expect(isNewAccount({ createdAt: '2026-12-20T08:00:00Z' }, now)).toBe(false);
-    expect(isNewAccount({}, now)).toBe(false);
-  });
 });
 
 /** The dashboard, with what the page builds stood in by plain rows. */
 function renderDashboard({
   notices = [],
   applications = [],
-  isNew = false,
+  now = NOW,
+  name = 'Alex',
 }: {
   notices?: Notice[];
   applications?: JobSummary[];
-  isNew?: boolean;
+  now?: Date;
+  name?: string;
 } = {}) {
   return render(
     <Dashboard
-      name="Alex"
-      isNew={isNew}
+      name={name}
       status={<p>Status</p>}
       notices={notices}
       applications={applications}
@@ -129,18 +124,41 @@ function renderDashboard({
       today={{ count: 1, rows: <button type="button">Follow up today</button> }}
       upcoming={{ count: 2, rows: <button type="button">Follow up on Jan 15</button> }}
       found={null}
-      now={NOW}
+      now={now}
     />,
   );
 }
 
 describe('the dashboard (#1219)', () => {
-  it('welcomes back by name, and a new account without the back', () => {
+  it('greets by the time of day, by name (the app walk)', () => {
+    const at = (hour: number) => new Date(2026, 11, 23, hour);
+    for (const [hour, words] of [
+      [8, 'Good morning, Alex.'],
+      [12, 'Good afternoon, Alex.'],
+      [16, 'Good afternoon, Alex.'],
+      [17, 'Good evening, Alex.'],
+      [23, 'Good evening, Alex.'],
+    ] as const) {
+      renderDashboard({ now: at(hour) });
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(words);
+      cleanup();
+    }
+    renderDashboard({ now: at(8), name: '' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Good morning.');
+  });
+
+  it('says the date above the greeting, not under it (the app walk)', () => {
     renderDashboard();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Welcome back, Alex.');
-    cleanup();
-    renderDashboard({ isNew: true });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Welcome, Alex.');
+    const title = screen.getByRole('heading', { level: 1 });
+    const date = screen.getByText('Wednesday, December 23');
+    // The date comes first in the page.
+    expect(date.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has the deputy beside the greeting, saying one true thing, read out as his', () => {
+    renderDashboard({ applications: [job('offer', 3, { companyName: 'Globex' })] });
+    const note = screen.getByRole('figure');
+    expect(note.textContent).toBe('Your deputy says: Globex made you an offer. Congratulations!');
   });
 
   it('the To-do shows today first, and Upcoming on its tab', () => {
@@ -198,13 +216,88 @@ describe('the dashboard (#1219)', () => {
     expect(activity.getAllByRole('listitem')[0]?.textContent).toMatch(/^You applied to Acme \d+/);
   });
 
-  it('with no applications, no numbers and no activity', () => {
+  it('with no applications, no numbers and no activity; with nothing new, no What’s new', () => {
     renderDashboard();
     expect(screen.queryByRole('link', { name: /: see them$/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Recent activity' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'What’s new' }).textContent).toContain(
-      'Nothing new.',
+    // The bell still says the person is caught up; the To-do takes the room.
+    expect(screen.queryByRole('region', { name: 'What’s new' })).toBeNull();
+  });
+
+  it('keeps the five numbers in one line, with no trend line, short names on phones (the app walk)', () => {
+    renderDashboard({ applications: [job('applied', 1), job('offer', 3)] });
+    const links = screen.getAllByRole('link', { name: /: see them$/ });
+    expect(links).toHaveLength(5);
+    const row = links[0]?.closest('ul') as HTMLElement;
+    expect(row.className).toContain('grid-cols-5');
+    expect(row.className).not.toMatch(/grid-cols-[23]/);
+    // No drawing of the weeks.
+    expect(within(row).queryByRole('img')).toBeNull();
+    // The short names are for the eye; the full names are read out.
+    const tiles = within(row).getAllByRole('listitem');
+    expect(
+      tiles.map((tile) => tile.querySelector('[aria-hidden="true"].hidden')?.textContent),
+    ).toEqual(['All', 'Waiting', 'Interview', 'Offers', 'Closed']);
+  });
+});
+
+describe('the deputy’s note (the app walk)', () => {
+  afterEach(() => vi.useRealTimers());
+  const say = (applications: JobSummary[], found = 0, profileGap?: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    return deputyThought({ applications, found, ...(profileGap ? { profileGap } : {}) });
+  };
+
+  it('says the most pleasing true thing first: an offer, then jobs found, then interviews', () => {
+    const offer = job('offer', 3, { companyName: 'Globex' });
+    const talk = job('interviewing', 2, { companyName: 'Northwind' });
+    expect(say([offer, talk], 4)).toBe('Globex made you an offer. Congratulations!');
+    expect(say([offer, job('offer', 5)])).toBe('2 offers are waiting for your reply. Well done!');
+    expect(say([talk], 4)).toBe(
+      'I found 4 new jobs that fit you. Take a look when you have your coffee.',
     );
+    expect(say([talk], 1)).toBe(
+      'I found a new job that fits you. Take a look when you have your coffee.',
+    );
+    expect(say([talk])).toBe('You have an interview going at Northwind. You’ve got this.');
+    expect(say([talk, job('interviewing', 4)])).toBe(
+      'You have 2 interviews going. You’ve got this.',
+    );
+  });
+
+  it('then follow-ups due, a detail the profile needs, how many were sent, else all quiet', () => {
+    const due = job('applied', 1, { followUp: { on: '2026-12-20' } } as Partial<JobSummary>);
+    expect(say([due])).toBe('One follow-up is due today. I put it first on your list.');
+    expect(say([due, { ...due, jobId: 'x' }])).toBe(
+      '2 follow-ups are due today. I put them first on your list.',
+    );
+    const fresh = job('applied', 0);
+    expect(say([fresh], 0, 'a phone number')).toBe(
+      'Add a phone number and I can fill in applications for you.',
+    );
+    expect(say([fresh], 0, 'where you can work')).toBe(
+      'Add where you can work and I can fill in applications for you.',
+    );
+    expect(say([fresh])).toBe('You’ve sent your first application. I’m keeping an eye on it.');
+    expect(say([fresh, job('applied', 0)])).toBe(
+      'You’ve sent 2 applications so far. I’m keeping an eye on every one.',
+    );
+    expect(say([])).toBe('All quiet for now. I’ll keep looking while you get on with your day.');
+  });
+});
+
+describe('each profile detail’s name in a sentence (the review)', () => {
+  it('reads after Add and after Missing:, never "Add your where you can work"', () => {
+    const details = copy.profilePage.overview.details;
+    for (const [key, detail] of Object.entries(details)) {
+      // Its own words, not the Add button's trimmed.
+      expect(detail.short, key).not.toMatch(/^Add\b/);
+      expect(detail.short, key).not.toMatch(/^your (where|when|remote|the|a|an)\b/);
+      expect(detail.add.toLowerCase(), key).toContain(
+        detail.short.replace(/^(your|a|an|the) /, '').toLowerCase(),
+      );
+    }
   });
 });
 

@@ -176,7 +176,7 @@ export async function skipToReview(page: Page) {
 }
 
 /** #855: Today's title, the greeting for the page's time of day: the screen the app opens on. */
-export const TODAY_TITLE = /^Welcome( back)?[,.]/;
+export const TODAY_TITLE = /^Good (morning|afternoon|evening)[,.]/;
 
 /** #473: the profile check confirmed (its name from the résumé): the app opens on Today (#855). */
 export async function confirmProfile(page: Page) {

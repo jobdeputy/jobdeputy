@@ -1,13 +1,19 @@
 import { MAX_DOCUMENTS } from '@jobdeputy/shared/documents';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type Ref, useEffect, useRef, useState } from 'react';
-import { AlertIcon, DocumentIcon } from '@/components/icons.tsx';
+import { DocumentIcon } from '@/components/icons.tsx';
 import type { EditorPlace } from '@/components/jobs/resume-editor.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
 import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import {
@@ -25,6 +31,8 @@ import { BaseResumeEditDialog } from './base-resume-editor.tsx';
 import { statusLine } from './document-status.ts';
 import { RenameSheet } from './rename-sheet.tsx';
 import { ResumeCheck } from './resume-check.tsx';
+import { ResumeDesigns } from './resume-designs.tsx';
+import { ResumeDrafts } from './resume-drafts.tsx';
 
 /** A row's actions that wait for the API in the row itself. */
 type RowAction = 'default' | 'download';
@@ -385,7 +393,8 @@ export function ResumesPage({
 
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="resumes-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <PageIntro id="resumes-title" title={text.title} intro={text.intro} compact />
+      <OnThisPage hasCheck={Boolean(checked)} />
       <QueryRegion
         query={documents}
         skeleton={{ kind: 'block', rows: 3 }}
@@ -426,6 +435,8 @@ export function ResumesPage({
           onEdit={(from, at) => openEdit(checked, from, at)}
         />
       )}
+      <ResumeDrafts />
+      <ResumeDesigns say={say} />
       {editing && (
         <BaseResumeEditDialog
           key={`edit-${editing.document.documentId}`}
@@ -483,6 +494,33 @@ export function ResumesPage({
  * the newest ready one as it deletes, and this list may be behind (one being checked elsewhere is
  * not followed); the page says which once it is done.
  */
+/** #1022 (design preview): the prototype's chips under the title, each going to its part. */
+function OnThisPage({ hasCheck }: { hasCheck: boolean }) {
+  const words = copy.resumesPage.onThisPage;
+  const parts = [
+    ['library', words.library],
+    ...(hasCheck ? [['check', words.check]] : []),
+    ['drafts', words.drafts],
+    ['designs', words.designs],
+  ] as const;
+  return (
+    <nav aria-label={words.name} className="-mt-3">
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+        {parts.map(([id, name]) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-[15px] text-[0.8125rem] font-[650] text-ink no-underline transition-colors hover:border-green hover:bg-green-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
+            >
+              {name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 function question(asked: Document, saved: readonly Document[]): string {
   const text = copy.resumesPage.confirm;
   if (!asked.isDefault) return text.line;
@@ -549,16 +587,18 @@ function Library({
             </div>
           ) : (
             <ul aria-label={text.listName} className="m-0 grid list-none gap-2 p-0">
-              {saved.map((document) => (
-                <Row
-                  key={document.documentId}
-                  document={document}
-                  busy={busy}
-                  defaulting={defaulting}
-                  error={rowError?.documentId === document.documentId ? rowError.words : null}
-                  handlers={handlers}
-                />
-              ))}
+              {[...saved]
+                .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+                .map((document) => (
+                  <Row
+                    key={document.documentId}
+                    document={document}
+                    busy={busy}
+                    defaulting={defaulting}
+                    error={rowError?.documentId === document.documentId ? rowError.words : null}
+                    handlers={handlers}
+                  />
+                ))}
             </ul>
           )}
         </AddResumes>
@@ -567,25 +607,60 @@ function Library({
   );
 }
 
-/** How many of the 10 are used: the words, and the prototype's stepped bar (for the eye only). */
+/** How many of the 10 are used, as a small pill beside the title (#1022, design preview). */
 function Count({ count }: { count: number }) {
   const text = copy.resumesPage.library;
   return (
-    <div className="grid w-[144px] gap-1">
-      <p className="m-0 text-xs text-muted-foreground">{text.countName}</p>
-      <p className="m-0 text-sm font-[700]">
-        {fill(text.count, { count: String(count), max: String(MAX_DOCUMENTS) })}
-      </p>
-      <span aria-hidden="true" className="mt-1 flex gap-[3px]">
-        {Array.from({ length: MAX_DOCUMENTS }, (_, step) => (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: fixed steps, never reordered.
-            key={step}
-            className={cn('h-1.5 flex-1 rounded-full bg-paper-deep', step < count && 'bg-green')}
-          />
-        ))}
+    <p className="m-0 inline-flex min-h-8 items-center gap-1.5 rounded-full bg-paper-deep px-3 text-[0.8125rem] font-[650] text-ink-soft">
+      <span className="sr-only">{text.countName}: </span>
+      {fill(text.count, { count: String(count), max: String(MAX_DOCUMENTS) })}
+    </p>
+  );
+}
+
+/** A small page, its lines drawn, with the file's format on it (for the eye only). */
+function PageArt({
+  format,
+  big,
+  tone,
+}: {
+  format: string;
+  big: boolean;
+  tone: 'ready' | 'plain' | 'bad';
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'relative grid shrink-0 content-start gap-[3px] rounded-[6px] border border-line bg-white shadow-[0_4px_12px_rgba(55,48,36,0.08)]',
+        big ? 'h-[78px] w-[60px] p-[9px]' : 'h-[46px] w-[36px] p-[6px]',
+      )}
+    >
+      <span
+        className={cn('h-[3px] w-3/5 rounded-full', tone === 'bad' ? 'bg-danger' : 'bg-green')}
+      />
+      {[90, 70, 85, 60, ...(big ? [80, 55] : [])].map((width, line) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed lines, for the eye only.
+          key={line}
+          className="h-[2px] rounded-full bg-line-strong"
+          style={{ width: `${width}%` }}
+        />
+      ))}
+      <span
+        className={cn(
+          'absolute -right-1.5 -bottom-1.5 rounded-[5px] px-1 text-[0.5625rem] font-[800] tracking-wide uppercase',
+          // The ink greens and greys, so the small words read (4.5:1), by day and by night.
+          tone === 'bad'
+            ? 'bg-danger text-white'
+            : tone === 'ready'
+              ? 'bg-green-ink text-paper'
+              : 'bg-ink-soft text-paper',
+        )}
+      >
+        {format || 'doc'}
       </span>
-    </div>
+    </span>
   );
 }
 
@@ -610,35 +685,76 @@ function Row({
   const waiting = (action: RowAction) => busy.has(`${document.documentId}:${action}`);
   // The résumé's name after each button's word, for everyone who hears the button alone.
   const named = <span className="sr-only"> {document.title}</span>;
+  const featured = document.isDefault && ready;
+  // The ⋯ button: where the focus goes back to when Rename or Delete closes.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const tone = unusable ? 'bad' : ready ? 'ready' : 'plain';
+  const more = (
+    // Not modal (the review): Rename and Delete open a sheet of their own, which takes the focus.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={trigger}
+          variant="outline"
+          className="w-10 px-0"
+          aria-label={fill(text.library.more, { title: document.title })}
+        >
+          <span aria-hidden="true" className="text-lg leading-none">
+            ⋯
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          data-action="rename"
+          onSelect={() => trigger.current && handlers.onRename(document, trigger.current)}
+        >
+          {text.rename}
+          {named}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-action="delete"
+          className="text-danger-ink data-highlighted:text-danger-ink"
+          onSelect={() => trigger.current && handlers.onDelete(document, trigger.current)}
+        >
+          {text.delete}
+          {named}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   return (
     <li
       data-document={document.documentId}
       data-state={document.status}
-      // The name keeps a readable width (basis-60, its icon included): where the actions don't fit
-      // beside that, they go under it, across the row.
-      className="flex min-w-0 flex-wrap items-center gap-x-[13px] gap-y-2 rounded-[13px] border border-line bg-surface p-[13px]"
+      className={cn(
+        'flex min-w-0 flex-wrap items-center gap-x-[17px] gap-y-3 rounded-[16px] border p-[13px]',
+        featured
+          ? 'border-green-line bg-green-wash p-[17px] sm:p-[21px]'
+          : 'border-line bg-surface',
+      )}
     >
-      <span className="grid min-w-0 grow basis-60 grid-cols-[34px_minmax(0,1fr)] items-center gap-x-[13px]">
-        <span
-          aria-hidden="true"
-          className={cn(
-            'grid size-[34px] place-items-center rounded-[11px] bg-paper-deep text-ink-soft',
-            document.status === 'ready' && 'bg-green-soft text-green-ink',
-            unusable && 'text-danger-ink',
-          )}
-        >
-          {unusable ? <AlertIcon /> : <DocumentIcon />}
-        </span>
-        <span className="grid min-w-0 gap-0.5">
-          <span className="text-[0.9375rem] font-[650] wrap-anywhere">{document.title}</span>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted-foreground">
-            {document.isDefault && (
-              <span className="inline-flex min-h-6 items-center rounded-full bg-green-wash px-[9px] text-xs font-[650] whitespace-nowrap text-green-ink">
+      <span className="flex min-w-0 grow basis-60 items-center gap-x-[17px]">
+        <PageArt format={document.format ?? ''} big={featured} tone={tone} />
+        <span className="grid min-w-0 gap-1">
+          <span
+            className={cn(
+              'font-[700] wrap-anywhere',
+              featured ? 'text-[1.0625rem]' : 'text-[0.9375rem] font-[650]',
+            )}
+          >
+            {document.title}
+          </span>
+          {/* The default says so even while it can't be used; only a ready one is featured. */}
+          {document.isDefault && (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-ink-soft">
+              <span className="inline-flex min-h-6 items-center rounded-full bg-green-ink px-[9px] text-xs font-[700] whitespace-nowrap text-paper">
                 {text.library.default}
               </span>
-            )}
-            <span>{statusLine(document)}</span>
-          </span>
+              {featured && text.library.defaultLine}
+            </span>
+          )}
+          <span className="text-[0.8125rem] text-muted-foreground">{statusLine(document)}</span>
           {unusable && document.error && (
             <span className="text-[0.8125rem] text-danger-ink">{document.error}</span>
           )}
@@ -660,9 +776,8 @@ function Row({
           </Button>
         )}
         {/* #124: only the default: the one tailoring reads (and makes the sections of). */}
-        {ready && document.isDefault && (
+        {featured && (
           <Button
-            variant="outline"
             data-action="edit"
             aria-haspopup="dialog"
             onClick={(event) => handlers.onEdit(document, event.currentTarget)}
@@ -683,23 +798,7 @@ function Row({
             {named}
           </Button>
         )}
-        <Button
-          variant="outline"
-          data-action="rename"
-          onClick={(event) => handlers.onRename(document, event.currentTarget)}
-        >
-          {text.rename}
-          {named}
-        </Button>
-        <Button
-          variant="outline"
-          className="text-danger-ink"
-          data-action="delete"
-          onClick={(event) => handlers.onDelete(document, event.currentTarget)}
-        >
-          {text.delete}
-          {named}
-        </Button>
+        {more}
       </span>
     </li>
   );

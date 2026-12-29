@@ -40,3 +40,6 @@ apps/web/screenshots-main/
 .wxt/
 apps/extension/screenshots/
 apps/extension/test-results/
+
+# Local design previews of the web app, held open by hand
+apps/web/e2e/_demo/
