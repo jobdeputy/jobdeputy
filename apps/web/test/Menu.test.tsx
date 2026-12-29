@@ -57,8 +57,9 @@ const ADDRESSES: [
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
   ['/applications', APPLICATIONS, 'Applications', null, 'Applications'],
   ['/applications/some-job', APPLICATIONS, 'Applications', null, 'Applications'],
-  ['/profile', PROFILE, null, null, 'Profile'],
-  ['/profile#search', PROFILE, null, null, 'Profile'],
+  // #1241: Profile is in the menu, marked while required details are missing.
+  ['/profile', PROFILE, 'Profile! required details to add', null, 'Profile'],
+  ['/profile#search', PROFILE, 'Profile! required details to add', null, 'Profile'],
   ['/resumes', 'The résumés your deputy tailors from.', 'Résumés', null, 'Résumés'],
   // #1204: Settings, at the side menu's foot; Profile is in the account menu only.
   ['/settings', 'Settings', 'Settings', null, 'Settings'],
@@ -126,6 +127,8 @@ describe('the menu (#853)', () => {
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
       ['Résumés', '/resumes'],
+      // #1241: the profile finds the jobs and fills the forms, so it is one click away.
+      ['Profile! required details to add', '/profile'],
       ['Ready when you are.Ready', '/search'],
       ['Settings', '/settings'],
       ['Help (opens in a new tab)', '/help'],
@@ -209,12 +212,25 @@ describe('Settings (#853)', () => {
     expect(window.location.pathname).toBe('/settings');
   });
 
-  it('leads to Delete account, on the Profile page, which takes the focus', async () => {
+  it('leads to Delete account, at the end of Settings (#1241: moved from Profile)', async () => {
     await openAt('/settings');
-    fireEvent.click(screen.getByRole('link', { name: 'Delete your account' }));
     const section = await screen.findByRole('region', { name: 'Delete account' });
-    await waitFor(() => expect(document.activeElement).toBe(section));
-    expect(window.location.pathname + window.location.hash).toBe('/profile#delete-account');
+    const scrolled = vi.fn();
+    section.scrollIntoView = scrolled;
+    fireEvent.click(screen.getByRole('link', { name: 'Delete your account' }));
+    expect(scrolled).toHaveBeenCalled();
+    expect(document.activeElement).toBe(section);
+    // Profile no longer has it: one line there leads here.
+    act(() => navigate('/profile'));
+    await screen.findByRole('heading', { level: 1, name: PROFILE });
+    expect(screen.queryByRole('region', { name: 'Delete account' })).toBeNull();
+    const link = screen.getByRole('link', { name: 'To delete your account, go to Settings.' });
+    expect(link.getAttribute('href')).toBe('/settings#delete-account');
+    fireEvent.click(link);
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Delete account' })),
+    );
     // Any other way in, the page's own title has it.
     act(() => navigate('/settings'));
     act(() => navigate('/profile'));

@@ -361,7 +361,7 @@ describe('Find jobs’ one box (#851)', () => {
     );
     expect(screen.queryByText(/^Using your saved filters/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Change them' }).getAttribute('href')).toBe(
-      '/profile#preferences',
+      '/profile#preferences-roles',
     );
     expect(screen.getByRole('heading', { name: '23 open jobs for “remote jobs”' })).toBeTruthy();
     for (const title of ['Data engineer', 'Platform engineer', 'Site reliability engineer']) {

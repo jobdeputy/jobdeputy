@@ -10,3 +10,6 @@ export const ShowsEmpty = createContext(true);
 
 /** A group says that its form is open, or closed: the section's heading then says so. */
 export const EditingIn = createContext<(group: string, editing: boolean) => void>(() => undefined);
+
+/** #1241: a group's Edit, for the Add chips in its facts. */
+export const OpenEditor = createContext<(() => void) | null>(null);

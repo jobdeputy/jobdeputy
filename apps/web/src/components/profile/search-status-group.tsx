@@ -44,7 +44,7 @@ export function statusFacts(profile: Profile): FactRow[] {
 /**
  * #549: Your search → Search status (#674's `SearchSection`): the answer to "How actively are you
  * looking?" (`searchStatus` on the profile, `PUT /me/profile`), shown and changed; asked by the
- * page's questions (#852, `help-questions.tsx`), which the set-up did before. Not looking right now
+ * page's Search status group (#852), which the set-up did before. Not looking right now
  * pauses the daily top 3 (docs/flows/daily-picks.md). #551: the picks are premium only, so only the
  * premium tier is told so. #700: and that they pause after 30 days away (the worker's `inactive`).
  */

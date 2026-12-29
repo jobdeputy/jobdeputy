@@ -112,7 +112,7 @@ test('a company left out goes from Jobs for you at once, which says so, and come
     await expect(form(page)).toHaveCount(0);
   };
   await openProfile(page);
-  await openProfileSection(page, 'search', { all: true });
+  await openProfileSection(page, 'search');
   await openFilters();
   await company(page).fill('ACME, Inc.');
   await press(form(page).getByRole('button', { name: 'Add company' }));

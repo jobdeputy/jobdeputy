@@ -15,6 +15,7 @@ import {
   SEARCH_TAB,
 } from '@/components/jobs/tabs.ts';
 import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
+import { useDetails } from '@/components/profile/profile-details.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { briefing } from '@/components/today/briefing.ts';
 import { Dashboard, isNewAccount, type Notice, weekLine } from '@/components/today/dashboard.tsx';
@@ -64,6 +65,8 @@ import { usePutAside } from '@/lib/put-aside.ts';
 import { followLink, navigate } from '@/lib/router.ts';
 
 const text = copy.today;
+/** #1241: how many optional profile details the To-do shows (all required ones show). */
+const PROFILE_OPTIONAL_SHOWN = 2;
 
 /**
  * #855, #1219: the dashboard, where the app opens (HOME_PAGE): a welcome and this week, the numbers,
@@ -103,6 +106,16 @@ export function TodayPage({
   const inAll = reviewTotal(toReview.data, review);
   const fresh = newJobs(jobs.standing);
   const atWork = companiesAtWork(jobs.standing);
+  // #1241: what the profile still misses: forms and the search need the required ones, so they
+  // come first; then a few that help. Each opens the form that fills it in.
+  const missing = (useDetails() ?? [])
+    .filter((each) => !each.done)
+    .sort((a, b) => Number(b.required) - Number(a.required));
+  const profileShown = [
+    ...missing.filter((each) => each.required),
+    ...missing.filter((each) => !each.required).slice(0, PROFILE_OPTIONAL_SHOWN),
+  ];
+  const profileMore = missing.length - profileShown.length;
 
   const appsFailed = apps.isError && !apps.data;
   const matchesFailed = matches.isError && !matches.data;
@@ -162,7 +175,9 @@ export function TodayPage({
           <p className="m-0">{text.checking}</p>
         ) : (
           <>
-            {nothing ? (
+            {nothing && profileShown.length > 0 ? (
+              <p className="m-0">{plural(text.profile.status, profileShown.length)}</p>
+            ) : nothing ? (
               <p className="m-0">{text.nothing}</p>
             ) : (
               week && <p className="m-0">{week}</p>
@@ -184,9 +199,26 @@ export function TodayPage({
       applications={applications}
       showNumbers={appsRead && !appsFailed && applications.length > 0}
       today={{
-        count: due.length + review.length + apply.length,
-        rows: due.length + review.length + apply.length > 0 && (
+        count: due.length + review.length + apply.length + profileShown.length,
+        rows: due.length + review.length + apply.length + profileShown.length > 0 && (
           <Items>
+            {profileShown.map((detail) => (
+              <TodayItem
+                key={`profile-${detail.key}`}
+                title={copy.profilePage.overview.details[detail.key].add}
+                company={text.profile.where}
+                facts={[
+                  ...factOf(
+                    'need',
+                    detail.required ? text.profile.required : text.profile.optional,
+                  ),
+                  ...factOf('why', copy.profilePage.overview.details[detail.key].why),
+                ]}
+                action={text.profile.action}
+                main={isFirst()}
+                onAct={() => navigate(`/profile#${detail.target}`)}
+              />
+            ))}
             {due.slice(0, MOST_SHOWN).map((job) => (
               <TodayItem
                 key={job.jobId}
@@ -210,8 +242,18 @@ export function TodayPage({
             ))}
           </Items>
         ),
-        after: (reviewFailed || inAll !== undefined || due.length > MOST_SHOWN) && (
+        after: (profileMore > 0 ||
+          reviewFailed ||
+          inAll !== undefined ||
+          due.length > MOST_SHOWN) && (
           <>
+            {profileMore > 0 && (
+              <More
+                shown={fill(text.profile.more, { count: String(profileMore) })}
+                path="/profile"
+                label={text.profile.open}
+              />
+            )}
             {reviewFailed && (
               <Failed query={toReview} message={text.review.failed} onRetry={toReview.refetch} />
             )}
@@ -254,20 +296,16 @@ export function TodayPage({
             })}
           </Items>
         ),
-        after: waiting.length > 0 && (
-          <>
-            {waiting.length > 0 && (
-              <More
-                shown={
-                  waiting.length > MOST_SHOWN
-                    ? fill(text.shown, counts(MOST_SHOWN, waiting.length))
-                    : null
-                }
-                path={APPLICATIONS_TAB.path}
-                label={text.waiting.seeAll}
-              />
-            )}
-          </>
+        after: waiting.length > 0 && waiting.length > 0 && (
+          <More
+            shown={
+              waiting.length > MOST_SHOWN
+                ? fill(text.shown, counts(MOST_SHOWN, waiting.length))
+                : null
+            }
+            path={APPLICATIONS_TAB.path}
+            label={text.waiting.seeAll}
+          />
         ),
       }}
       todoFoot={

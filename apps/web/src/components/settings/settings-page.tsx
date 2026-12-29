@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { AI_MODEL_PATH, type AppPagePath } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import {
@@ -10,6 +10,7 @@ import {
   ShieldIcon,
 } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
+import { DeleteAccount } from '@/components/profile/delete-account.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { CARD_CLASS, Section } from '@/components/section.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -17,8 +18,18 @@ import { useIsAdmin } from '@/lib/api/admin.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
-/** #535: Delete account's own section, at the end of the Profile page. */
-const DELETE_ACCOUNT_PATH = '/profile#delete-account';
+/** #535: Delete account's own section, at the end of this page (#1241: moved from Profile). */
+const DELETE_ACCOUNT_PATH = '#delete-account';
+
+/** Brings Delete account into view, with the focus, so a keyboard or screen reader is there too. */
+function goToDeleteAccount() {
+  const section = document.getElementById('delete-account');
+  if (!section) return;
+  section.tabIndex = -1;
+  section.style.outline = 'none';
+  section.scrollIntoView?.({ block: 'start' });
+  section.focus({ preventScroll: true });
+}
 
 /**
  * #853: Settings (`/settings`): what is set once and then left alone. A row each opens the AI
@@ -28,6 +39,15 @@ const DELETE_ACCOUNT_PATH = '/profile#delete-account';
 export function SettingsPage({ email, onSignedOut }: { email: string; onSignedOut: () => void }) {
   const text = copy.settingsPage;
   const admin = useIsAdmin(email);
+  // #1241: `/settings#delete-account` (from Profile) opens at Delete account.
+  useEffect(() => {
+    const atHash = () => {
+      if (window.location.hash === DELETE_ACCOUNT_PATH) goToDeleteAccount();
+    };
+    atHash();
+    window.addEventListener('hashchange', atHash);
+    return () => window.removeEventListener('hashchange', atHash);
+  }, []);
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="settings-title" title={text.title} intro={text.intro} compact />
@@ -46,7 +66,10 @@ export function SettingsPage({ email, onSignedOut }: { email: string; onSignedOu
           <SignOutButton onSignedOut={onSignedOut} className="min-h-11" />
           <a
             href={DELETE_ACCOUNT_PATH}
-            onClick={(event) => followLink(event, DELETE_ACCOUNT_PATH)}
+            onClick={(event) => {
+              event.preventDefault();
+              goToDeleteAccount();
+            }}
             className="inline-flex min-h-11 items-center rounded-sm text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
           >
             {text.account.delete}
@@ -81,6 +104,7 @@ export function SettingsPage({ email, onSignedOut }: { email: string; onSignedOu
           ))}
         </ul>
       </Section>
+      <DeleteAccount onSignedOut={onSignedOut} />
     </div>
   );
 }

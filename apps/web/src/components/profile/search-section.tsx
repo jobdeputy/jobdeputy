@@ -1,23 +1,28 @@
+import { applicantInput } from '@jobdeputy/shared/applicant';
 import { POSTED_WITHIN, SENIORITY, searchInput } from '@jobdeputy/shared/profile';
-import { useContext } from 'react';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { useContext, useState } from 'react';
 import { ChoicesField, Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { SearchIcon } from '@/components/icons.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
+import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill, perPeriod } from '@/copy/index.ts';
 import {
+  APPLICANT_KEY,
   type SavedAnswers,
   SEARCH_KEY,
   SEARCH_PATH,
   useSearchPreferences,
 } from '@/lib/api/answers.ts';
+import { useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { companiesText, companiesToSave } from './companies.ts';
 import { CompaniesField } from './companies-field.tsx';
 import { DailyEmailGroup } from './daily-email-group.tsx';
 import { type Done, Facts, Group, GroupForm, isEmpty } from './group.tsx';
-import type { FormSpec, Resource } from './profile-form.tsx';
+import type { FieldSpec, FormSpec, Resource } from './profile-form.tsx';
 import { ProfileSection, stateOf } from './profile-section.tsx';
 import {
   kindFacts,
@@ -30,6 +35,7 @@ import {
 import { SearchStatusGroup, statusFacts } from './search-status-group.tsx';
 import { ShowsEmpty } from './section-context.ts';
 import { SourceNote } from './source-note.tsx';
+import { CURRENCY_OF } from './work-countries.ts';
 
 const text = copy.profilePage.search;
 
@@ -56,10 +62,12 @@ export function SearchSection({
   profile,
   say,
   assistant,
+  bare = false,
 }: {
   profile: Profile;
   say: (w: string) => void;
   assistant?: AssistantSave | undefined;
+  bare?: boolean;
 }) {
   const search = useSearchPreferences();
   const region = (body: (saved: SavedAnswers) => React.ReactNode) => (
@@ -93,6 +101,7 @@ export function SearchSection({
             moreFacts(search.data),
           )
         : {})}
+      bare={bare}
     >
       <SearchStatusGroup profile={profile} say={say} />
       <DailyEmailGroup profile={profile} say={say} />
@@ -160,9 +169,19 @@ const options = (values: readonly string[], of: Record<string, string>) =>
   values.map((value) => ({ value, label: of[value] ?? value }));
 export const LEVEL_OPTIONS = options(SENIORITY, text.levelNames);
 
-function KindForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
+function KindForm({ saved, onSaved, ...done }: Done & { saved: SavedAnswers }) {
+  const api = useApi();
+  const queries = useQueryClient();
   return (
-    <GroupForm spec={kindSpec} profile={saved} {...done}>
+    <GroupForm
+      spec={kindSpec}
+      profile={saved}
+      {...done}
+      onSaved={() => {
+        onSaved();
+        void syncWorkSetups(api, queries);
+      }}
+    >
       {(bind) => (
         <>
           <ChoicesField
@@ -190,7 +209,25 @@ function KindForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
 
 // ---- Places and pay (the search settings) --------------------------------------------------
 
-const whereSpec: FormSpec<'pay'> = {
+/** How many places the form edits; more saved ones are kept as they are. */
+const PLACE_ROWS = 6;
+/** #1241: the countries JobDeputy serves (0017), and so the places' countries. */
+const PLACE_COUNTRIES = ['US', 'GB', 'IN'] as const;
+type Place = { city?: string; region?: string; country?: string };
+const placesOf = (saved: SavedAnswers): Place[] =>
+  Array.isArray(saved.locations) ? (saved.locations as Place[]) : [];
+
+/** #1241: a new lowest pay is in the first place's currency (USD, GBP, INR). */
+const currencyFor = (places: readonly Place[]) => {
+  const first = places[0]?.country;
+  return first === 'GB' || first === 'IN' || first === 'US'
+    ? CURRENCY_OF[first]
+    : text.where.defaultCurrency;
+};
+
+type WhereName = 'pay' | `city${number}` | `country${number}`;
+
+const whereSpec: FormSpec<WhereName> = {
   fields: {
     pay: {
       read: (saved) => {
@@ -201,17 +238,50 @@ const whereSpec: FormSpec<'pay'> = {
       paths: ['minSalary'],
       invalid: text.where.payInvalid,
     },
+    ...(Object.fromEntries(
+      Array.from({ length: PLACE_ROWS }, (_, at) => [
+        [
+          `city${at}`,
+          {
+            read: (saved: SavedAnswers) => placesOf(saved)[at]?.city ?? '',
+            paths: [`locations.${at}.city`],
+            invalid: text.where.placeInvalid,
+          },
+        ],
+        [
+          `country${at}`,
+          {
+            read: (saved: SavedAnswers) => placesOf(saved)[at]?.country ?? '',
+            paths: [`locations.${at}.country`, `locations.${at}`],
+            invalid: text.where.placeInvalid,
+          },
+        ],
+      ]).flat(),
+    ) as Record<`city${number}` | `country${number}`, FieldSpec>),
   },
   apply(body, answers) {
-    const before = body.minSalary as Pay | undefined;
+    const before = placesOf(body as SavedAnswers);
+    const places: Place[] = [];
+    for (let at = 0; at < PLACE_ROWS; at++) {
+      const country = answers[`country${at}`] ?? '';
+      const city = (answers[`city${at}`] ?? '').trim();
+      if (!country) continue;
+      const was = before[at];
+      // The saved region stays while the city and country are the same.
+      const region =
+        was && (was.city ?? '') === city && was.country === country ? was.region : undefined;
+      places.push({ ...(city ? { city } : {}), ...(region ? { region } : {}), country });
+    }
+    body.locations = [...places, ...before.slice(PLACE_ROWS)];
+    const payBefore = body.minSalary as Pay | undefined;
     if (!answers.pay) delete body.minSalary;
     else {
       const amount = Number(answers.pay);
       body.minSalary = {
         // Not a number: sent as typed, so the API's check names the field.
         amount: Number.isFinite(amount) ? amount : answers.pay,
-        currency: before?.currency ?? text.where.defaultCurrency,
-        period: before?.period ?? 'year',
+        currency: payBefore?.currency ?? currencyFor(places),
+        period: payBefore?.period ?? 'year',
       };
     }
   },
@@ -222,18 +292,57 @@ const whereSpec: FormSpec<'pay'> = {
 
 function WhereForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
   const pay = saved.minSalary as Pay | undefined;
+  const [rows, setRows] = useState(Math.max(Math.min(placesOf(saved).length, PLACE_ROWS), 1));
+  const countries = [
+    { value: '', label: text.where.countryNone },
+    ...PLACE_COUNTRIES.map((code) => ({
+      value: code,
+      label: copy.profilePage.countries[code] ?? code,
+    })),
+  ];
   return (
     <GroupForm spec={whereSpec} profile={saved} {...done}>
       {(bind) => (
-        <Field
-          label={fill(text.where.payLabel, {
-            currency: pay?.currency ?? text.where.defaultCurrency,
-            period: perPeriod(pay?.period ?? 'year'),
+        <>
+          <p className="col-span-full m-0 text-sm text-muted-foreground">{text.where.placesHint}</p>
+          {Array.from({ length: rows }, (_, at) => {
+            const n = String(at + 1);
+            return (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows by their place
+                key={at}
+                className="col-span-full grid items-start gap-[13px] @[440px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]"
+              >
+                <Field label={fill(text.where.cityN, { n })} {...bind(`city${at}`)} />
+                <SelectField
+                  label={fill(text.where.countryN, { n })}
+                  options={countries}
+                  {...bind(`country${at}`)}
+                />
+              </div>
+            );
           })}
-          inputMode="numeric"
-          hint={text.where.payHint}
-          {...bind('pay')}
-        />
+          {rows < PLACE_ROWS && (
+            <Button
+              type="button"
+              variant="outline"
+              className="col-span-full w-fit"
+              onClick={() => setRows(rows + 1)}
+            >
+              {text.where.addPlace}
+            </Button>
+          )}
+          <Field
+            label={fill(text.where.payLabel, {
+              currency: pay?.currency ?? currencyFor(placesOf(saved)),
+              period: perPeriod(pay?.period ?? 'year'),
+            })}
+            inputMode="numeric"
+            hint={text.where.payHint}
+            className="col-span-full"
+            {...bind('pay')}
+          />
+        </>
       )}
     </GroupForm>
   );
@@ -340,4 +449,32 @@ function MoreForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
       )}
     </GroupForm>
   );
+}
+
+/**
+ * #1241: remote, hybrid or on-site is asked once (here); forms read it from the application
+ * answers (`workSetups`), so a save here fills that too. Best effort: a failure leaves the answer
+ * as it was, and the next save tries again.
+ */
+async function syncWorkSetups(api: ReturnType<typeof useApi>, queries: QueryClient) {
+  try {
+    const search = queries.getQueryData<SavedAnswers>(SEARCH_KEY);
+    const applicant =
+      queries.getQueryData<SavedAnswers>(APPLICANT_KEY) ??
+      (await api.request<SavedAnswers>('GET', '/me/applicant'));
+    const workplace = Array.isArray(search?.workplace) ? (search.workplace as string[]) : [];
+    const before = Array.isArray(applicant.workSetups) ? (applicant.workSetups as string[]) : [];
+    // An empty search means any; an empty answer means unanswered: never wipe an answer with it,
+    // and leave it be when it already says the same.
+    if (workplace.length === 0 || workplace.join() === before.join()) return;
+    const keys = applicantInput.keyof().options as readonly string[];
+    const body: Record<string, unknown> = Object.fromEntries(
+      Object.entries(applicant).filter(([key]) => keys.includes(key)),
+    );
+    body.version = applicant.version ?? 0;
+    body.workSetups = workplace;
+    queries.setQueryData(APPLICANT_KEY, await api.request('PUT', '/me/applicant', body));
+  } catch {
+    // Left as it was.
+  }
 }

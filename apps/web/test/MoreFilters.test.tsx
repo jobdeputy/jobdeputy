@@ -218,7 +218,8 @@ describe('the other filters, and the save', () => {
     press('Cancel');
     const group = document.querySelector<HTMLElement>('#search-more');
     expect(group?.hidden).toBe(false);
-    expect(group?.textContent).toContain(text.leaveOut.none);
+    // #1241: the Profile page shows each filter, Off until one is on.
+    expect(group?.textContent).toContain(text.leaveOut.off);
   });
 
   it('says what each does and does not do', async () => {

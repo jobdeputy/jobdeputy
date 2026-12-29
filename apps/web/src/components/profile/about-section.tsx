@@ -1,4 +1,4 @@
-import { Field, TextAreaField } from '@/components/auth/fields.tsx';
+import { Field, SelectField, TextAreaField } from '@/components/auth/fields.tsx';
 import { PersonIcon } from '@/components/icons.tsx';
 import { Fact } from '@/components/setup/parts.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -23,7 +23,15 @@ import { ProfileSection, stateOf } from './profile-section.tsx';
  * contact and location, links); each group's Edit opens its form in place, and Save or Cancel
  * goes back to the facts.
  */
-export function AboutYou({ profile, say }: { profile: Profile; say: (words: string) => void }) {
+export function AboutYou({
+  profile,
+  say,
+  bare = false,
+}: {
+  profile: Profile;
+  say: (words: string) => void;
+  bare?: boolean;
+}) {
   const text = copy.profilePage.about;
   const facts = factsOf(profile);
   return (
@@ -32,15 +40,10 @@ export function AboutYou({ profile, say }: { profile: Profile; say: (words: stri
       icon={<PersonIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
-      {...stateOf(facts.name, facts.contact, facts.links)}
+      {...stateOf(facts.contact, facts.links)}
+      bare={bare}
     >
-      <Group
-        id="about-name"
-        title={text.name.title}
-        view={<Facts facts={facts.name} />}
-        say={say}
-        editor={(done) => <NameForm profile={profile} {...done} />}
-      />
+      {/* #1241: the name and headline are the top card's (ProfileOverview), not repeated here. */}
       <Group
         id="about-contact"
         title={text.contact.title}
@@ -60,19 +63,22 @@ export function AboutYou({ profile, say }: { profile: Profile; say: (words: stri
   );
 }
 
-export const nameSpec: FormSpec<'firstName' | 'lastName' | 'preferredName' | 'headline'> = {
+export const nameSpec: FormSpec<
+  'firstName' | 'lastName' | 'preferredName' | 'headline' | 'summary'
+> = {
   fields: nameFields,
   apply(body, answers) {
     body.firstName = answers.firstName;
     body.lastName = answers.lastName;
     putText(body, 'preferredName', answers.preferredName);
     putText(body, 'headline', answers.headline);
+    putText(body, 'summary', answers.summary.trim());
   },
   savedMeanwhile: copy.profilePage.errors.savedMeanwhile,
   changedElsewhere: copy.profilePage.errors.changedElsewhere,
 };
 
-function NameForm({ profile, ...done }: Done & { profile: Profile }) {
+export function NameForm({ profile, ...done }: Done & { profile: Profile }) {
   const text = copy.profilePage.about.name;
   return (
     <GroupForm spec={nameSpec} profile={profile} {...done}>
@@ -93,20 +99,44 @@ function NameForm({ profile, ...done }: Done & { profile: Profile }) {
             className="col-span-full"
             {...bind('headline')}
           />
+          <TextAreaField
+            label={text.summary}
+            hint={text.summaryHint}
+            className="col-span-full"
+            {...bind('summary')}
+          />
         </>
       )}
     </GroupForm>
   );
 }
 
-export const contactSpec: FormSpec<'phoneCode' | 'phoneNumber' | 'city'> = {
+export const contactSpec: FormSpec<
+  'phoneCode' | 'phoneNumber' | 'city' | 'postalCode' | 'timezone'
+> = {
   fields: {
     ...phoneFields,
     city: cityField,
+    postalCode: {
+      read: (profile) =>
+        ((profile.location as { postalCode?: string } | undefined)?.postalCode ?? '') as string,
+      paths: ['location.postalCode'],
+      invalid: copy.profilePage.errors.postalCodeInvalid,
+    },
+    timezone: {
+      read: (profile) => (typeof profile.timezone === 'string' ? profile.timezone : ''),
+      paths: ['timezone'],
+      invalid: copy.profilePage.errors.timezoneInvalid,
+    },
   },
   apply(body, answers) {
     putPhone(body, answers.phoneCode, answers.phoneNumber);
     putCity(body, answers.city);
+    const place = body.location as Record<string, unknown>;
+    const postal = answers.postalCode.trim();
+    if (postal) place.postalCode = postal;
+    else delete place.postalCode;
+    putText(body, 'timezone', answers.timezone);
   },
   savedMeanwhile: copy.profilePage.errors.savedMeanwhile,
   changedElsewhere: copy.profilePage.errors.changedElsewhere,
@@ -138,10 +168,29 @@ function ContactForm({ profile, ...done }: Done & { profile: Profile }) {
             />
           </div>
           <Field label={text.city} autoComplete="address-level2" {...bind('city')} />
+          <Field label={text.postalCode} autoComplete="postal-code" {...bind('postalCode')} />
+          <SelectField
+            label={text.timezone}
+            options={zoneOptions(profile)}
+            className="col-span-full"
+            {...bind('timezone')}
+          />
         </>
       )}
     </GroupForm>
   );
+}
+
+/** The served countries' zones, and the saved one if it is another. */
+function zoneOptions(profile: Profile) {
+  const text = copy.profilePage.about.contact;
+  const zones: Record<string, string> = text.timezones;
+  const saved = typeof profile.timezone === 'string' ? profile.timezone : '';
+  return [
+    { value: '', label: text.timezoneNone },
+    ...Object.entries(zones).map(([value, label]) => ({ value, label })),
+    ...(saved && !(saved in zones) ? [{ value: saved, label: saved.replace(/_/g, ' ') }] : []),
+  ];
 }
 
 export const linksSpec: FormSpec<keyof typeof linkFields> = {
@@ -180,7 +229,14 @@ function LinksForm({ profile, ...done }: Done & { profile: Profile }) {
 export function factsOf(profile: Profile) {
   const text = copy.profilePage;
   const about = text.about;
-  const location = (profile.location ?? {}) as { city?: string; country?: string };
+  const location = (profile.location ?? {}) as {
+    city?: string;
+    country?: string;
+    postalCode?: string;
+  };
+  const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  const zones: Record<string, string> = about.contact.timezones;
+  const zone = str(profile.timezone);
   const phone = (profile.phone ?? {}) as { countryCode?: string; number?: string };
   const links = (profile.links ?? {}) as {
     linkedin?: string;
@@ -189,13 +245,13 @@ export function factsOf(profile: Profile) {
     website?: string;
     other?: string[];
   };
-  const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
   return {
     name: [
       [about.name.firstName, str(profile.firstName)],
       [about.name.lastName, str(profile.lastName)],
       [about.name.preferredName, str(profile.preferredName)],
       [about.name.headline, str(profile.headline)],
+      [about.name.summary, str(profile.summary)],
     ],
     contact: [
       [about.contact.email, str(profile.email)],
@@ -208,6 +264,8 @@ export function factsOf(profile: Profile) {
         about.contact.country,
         location.country ? (text.countries[location.country] ?? location.country) : undefined,
       ],
+      [about.contact.postalCode, str(location.postalCode)],
+      [about.contact.timezone, zone ? (zones[zone] ?? zone.replace(/_/g, ' ')) : undefined],
     ],
     links: [
       [about.links.linkedin, str(links.linkedin)],

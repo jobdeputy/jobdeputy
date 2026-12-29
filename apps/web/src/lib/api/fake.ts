@@ -1039,7 +1039,8 @@ export function createFakeApi({
         if (method === 'GET') {
           return (stored ?? {
             version: 0,
-            locations: [],
+            // Preview only (#1241): `?places=US,GB` searches in those countries.
+            locations: previewPlaces(),
             workplace: [],
             employmentTypes: [],
             seniority: [],
@@ -2279,6 +2280,7 @@ function startReady(): boolean {
 
 // Read as the test build loads, so `?ready` on the first page is kept through the sign-in.
 startReady();
+previewPlaces();
 
 function readyProfile(me: string): Record<string, unknown> {
   const now = new Date().toISOString();
@@ -3056,4 +3058,15 @@ function refused(issues: { path: PropertyKey[]; message: string }[]): ApiError {
     status: 400,
     fieldErrors: issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
   });
+}
+
+/** Preview only (#1241): the countries in `?places=US,GB,IN`, as search places. */
+function previewPlaces(): { country: string }[] {
+  const asked = new URLSearchParams(globalThis.location?.search ?? '').get('places');
+  if (asked) globalThis.sessionStorage?.setItem('jobdeputy.preview.places', asked);
+  const saved = asked ?? globalThis.sessionStorage?.getItem('jobdeputy.preview.places') ?? '';
+  return saved
+    .split(',')
+    .filter((code) => /^[A-Z]{2}$/.test(code))
+    .map((country) => ({ country }));
 }

@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { cn } from '@/lib/utils.ts';
+import { useOpenAt } from './open-detail.ts';
 import { type FormSpec, useProfileForm } from './profile-form.tsx';
-import { EditingIn, ShowsEmpty } from './section-context.ts';
+import { EditingIn, OpenEditor, ShowsEmpty } from './section-context.ts';
 
 // The Profile page's groups (#33), shared by its sections (#53: Application answers too).
 
@@ -61,6 +62,12 @@ export function Group({
     editingIn(id, true);
     return () => editingIn(id, false);
   }, [editing, editingIn, id]);
+  // #1241: a missing detail (Details to add, the Dashboard's To-do) opens this form.
+  useOpenAt(id, editable, () => {
+    setSaved(false);
+    setEdited(true);
+    setEditing(true);
+  });
   function close(didSave: boolean) {
     // Rendered first, so focus lands on the Edit button that comes back.
     flushSync(() => {
@@ -74,7 +81,7 @@ export function Group({
     <div
       id={id}
       hidden={empty && !showsEmpty && !edited}
-      className="mt-[34px] grid min-w-0 scroll-mt-6 gap-[13px] border-t border-line pt-[34px]"
+      className="mt-6 grid min-w-0 scroll-mt-24 gap-[13px] border-t border-line pt-6"
     >
       {/* Saved and Edit stay together: where the row is too narrow for them beside the title,
           they move under it as one, so the title never breaks inside a word. */}
@@ -111,13 +118,27 @@ export function Group({
         )}
       </div>
       {note}
-      {editing
-        ? editor({
-            labelledBy: `${id}-title`,
-            onSaved: () => close(true),
-            onCancel: () => close(false),
-          })
-        : view}
+      {editing ? (
+        editor({
+          labelledBy: `${id}-title`,
+          onSaved: () => close(true),
+          onCancel: () => close(false),
+        })
+      ) : (
+        <OpenEditor.Provider
+          value={
+            editable
+              ? () => {
+                  setSaved(false);
+                  setEdited(true);
+                  setEditing(true);
+                }
+              : null
+          }
+        >
+          {view}
+        </OpenEditor.Provider>
+      )}
     </div>
   );
 }
@@ -184,6 +205,7 @@ export function Facts({
   empty?: string;
 }) {
   const showsEmpty = useContext(ShowsEmpty);
+  const openEditor = useContext(OpenEditor);
   const shown = showsEmpty ? facts : facts.filter(([, value]) => value?.length);
   if (shown.length === 0) return null;
   return (
@@ -191,7 +213,7 @@ export function Facts({
       {shown.map(([label, value]) => (
         <div
           key={label}
-          className="grid gap-x-[21px] gap-y-1 border-b border-line-soft py-[13px] last:border-b-0 @[560px]:grid-cols-[178px_minmax(0,1fr)] @[560px]:items-baseline"
+          className="grid gap-x-[21px] gap-y-1 border-b border-line-soft py-2.5 last:border-b-0 @[560px]:grid-cols-[178px_minmax(0,1fr)] @[560px]:items-baseline"
         >
           <dt className="text-[0.8125rem] font-[650] text-muted-foreground">{label}</dt>
           <dd
@@ -201,18 +223,91 @@ export function Facts({
                 : 'm-0 min-w-0 text-[0.9375rem] text-muted-foreground'
             }
           >
-            {!value?.length
-              ? empty
-              : typeof value === 'string'
-                ? value
-                : value.map((line, at) => (
-                    // The same address may be listed twice: placed by where it is.
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a read-only list
-                    <span key={at}>{line}</span>
-                  ))}
+            {!value?.length ? (
+              // A setting that is off (Leave out companies: Off) is a choice, not something missing.
+              openEditor && empty !== copy.profilePage.search.leaveOut.off ? (
+                <AddChip
+                  label={label}
+                  onAdd={openEditor}
+                  answer={empty !== copy.profilePage.notAdded}
+                />
+              ) : (
+                empty
+              )
+            ) : typeof value === 'string' ? (
+              value
+            ) : (
+              value.map((line, at) => (
+                // The same address may be listed twice: placed by where it is.
+                // biome-ignore lint/suspicious/noArrayIndexKey: a read-only list
+                <span key={at}>{line}</span>
+              ))
+            )}
           </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** The details forms need (#1241): their Add chips say Required. */
+const REQUIRED_FACTS: ReadonlySet<string> = new Set([
+  copy.profilePage.about.name.firstName,
+  copy.profilePage.about.name.lastName,
+  copy.profilePage.about.contact.phone,
+  copy.profilePage.about.contact.city,
+  ...Object.values(copy.profilePage.answers.work.countries).flatMap((each) => [
+    each.authorizedFact,
+    each.sponsorshipFact,
+  ]),
+  copy.profilePage.answers.pay.expected,
+]);
+
+/** #1241 (the prototype's): in place of Not added, "Add a headline · Optional", opening the form. */
+function AddChip({
+  label,
+  onAdd,
+  answer,
+}: {
+  label: string;
+  onAdd: () => void;
+  /** A question (Application answers): "Answer", its label beside it for screen readers. */
+  answer: boolean;
+}) {
+  const text = copy.profilePage;
+  const required = REQUIRED_FACTS.has(label);
+  return (
+    <button
+      type="button"
+      data-slot={answer ? 'answer-fact' : 'add-fact'}
+      onClick={onAdd}
+      className={cn(
+        'inline-flex min-h-10 w-fit cursor-pointer items-center gap-2 rounded-[12px] border px-3 text-[0.875rem] font-[650] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        required ? 'border-orange bg-orange-soft' : 'border-green/50 bg-green-soft',
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'grid size-4 place-items-center rounded-full text-[0.625rem] font-[800]',
+          required ? 'bg-orange text-white' : 'border-2 border-green',
+        )}
+      >
+        {required ? '!' : ''}
+      </span>
+      {answer ? (
+        <>
+          {text.answerFact}
+          <span className="sr-only">: {label}</span>
+        </>
+      ) : (
+        fill(text.addFact, {
+          label: /^.[^A-Z]*$/.test(label) ? label.toLocaleLowerCase(copy.locale) : label,
+        })
+      )}
+      <span className="border-s border-ink/30 ps-2 text-[0.75rem] font-[600]">
+        {required ? text.required : text.optional}
+      </span>
+    </button>
   );
 }

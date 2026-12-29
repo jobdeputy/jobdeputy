@@ -12,6 +12,7 @@ import {
   ClipboardIcon,
   DocumentIcon,
   GearIcon,
+  PersonIcon,
   SunIcon,
 } from '@/components/icons.tsx';
 import {
@@ -23,6 +24,7 @@ import {
   withoutJob,
 } from '@/components/jobs/tabs.ts';
 import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
+import { useDetails } from '@/components/profile/profile-details.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
 import { dueApplications } from '@/components/today/today-items.ts';
 import { copy } from '@/copy/index.ts';
@@ -71,6 +73,8 @@ interface Place {
   pages: readonly AppPage[];
   /** Its pages are tabs, in a row at the top of each. */
   tabs?: true;
+  /** Not in the phone's bottom bar (it has room for five): in the account menu there. */
+  notOnPhone?: true;
 }
 
 /** #853: the places in the menu, in its order: Today first (#855), where the app opens. */
@@ -90,6 +94,14 @@ export const PLACES: readonly Place[] = [
     pages: [APPLICATIONS_TAB],
   },
   { path: '/resumes', label: YOU_TABS[1].label, icon: <DocumentIcon />, pages: [YOU_TABS[1]] },
+  // What the deputy knows about the person: it finds the jobs, so it is one click away.
+  {
+    path: '/profile',
+    label: YOU_TABS[0].label,
+    icon: <PersonIcon />,
+    pages: [YOU_TABS[0]],
+    notOnPhone: true,
+  },
 ];
 
 /** #853: Settings: apart from the places, at the menu's end (on a phone, in the header). */
@@ -159,6 +171,7 @@ export function AppNav({
   useMenuBarHeight(nav);
   const due = dueApplications(useAllApplications().data ?? []).length;
   const closed = useMenuClosed();
+  const missingRequired = (useDetails() ?? []).some((each) => each.required && !each.done);
   return (
     <nav
       ref={nav}
@@ -176,28 +189,23 @@ export function AppNav({
           words still read out: never wider than the screen, no word broken. #857: a fifth, the
           chat, needs more room for the words. */}
       <div className="grid gap-[4px]">
-        {/* #1219: close the menu to its icons, and open it again (from md up): an arrow only. */}
-        <button
-          type="button"
-          aria-expanded={!closed}
-          aria-label={closed ? copy.nav.openSide : copy.nav.closeSide}
-          title={closed ? copy.nav.openSide : copy.nav.closeSide}
-          onClick={() => setMenuClosed(!closed)}
-          className={cn(
-            'grid size-8 cursor-pointer place-items-center rounded-[11px] border border-transparent bg-transparent text-ink-soft outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring max-md:hidden',
-            closed ? 'justify-self-center' : 'justify-self-end',
-          )}
-        >
-          <MenuSideIcon closed={closed} />
-        </button>
+        {/* #1219: open the menu again (from md up). Open, its Close sits in the header, beside the
+            logo, so the menu starts right under the header. */}
+        {closed && <MenuToggle className="justify-self-center" />}
         <ul className="group/menu m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
           {PLACES.map((place) => (
             <Fragment key={place.path}>
-              <li className="max-md:min-w-max max-md:flex-1">
+              <li
+                className={cn(
+                  'max-md:min-w-max max-md:flex-1',
+                  place.notOnPhone && 'max-md:hidden',
+                )}
+              >
                 <PlaceLink
                   place={place}
                   current={place === current}
                   due={place.path === APPLICATIONS_TAB.path ? due : 0}
+                  alert={place.path === '/profile' && missingRequired}
                   closed={closed}
                 />
               </li>
@@ -245,8 +253,11 @@ function PlaceLink({
   current,
   quiet = false,
   due = 0,
+  alert = false,
   closed = false,
 }: {
+  /** Something needs adding there: a small mark at its end. */
+  alert?: boolean;
   /** #1219: the menu closed to its icons: the word only read out, the count a dot on the icon. */
   closed?: boolean;
   place: Place;
@@ -270,6 +281,16 @@ function PlaceLink({
     >
       {place.icon}
       <span className={cn(MENU_WORD_CLASS, closed && 'md:sr-only')}>{place.label}</span>
+      {alert && (
+        <span
+          className={cn(
+            'grid size-[18px] place-items-center rounded-full bg-orange text-[0.6875rem] leading-none font-[800] text-white md:ms-auto',
+            closed && 'md:absolute md:end-1 md:top-1',
+          )}
+        >
+          !<span className="sr-only"> {copy.profilePage.overview.menuMissing}</span>
+        </span>
+      )}
       {due > 0 && (
         <span
           className={cn(
@@ -312,6 +333,26 @@ function useMenuBarHeight(nav: RefObject<HTMLElement | null>) {
 }
 
 /** #1219: a panel with its side bar; the arrow points the way the menu will go. */
+/** #1219: close the menu to its icons, or open it again (from md up): an arrow only. */
+export function MenuToggle({ className }: { className?: string }) {
+  const closed = useMenuClosed();
+  return (
+    <button
+      type="button"
+      aria-expanded={!closed}
+      aria-label={closed ? copy.nav.openSide : copy.nav.closeSide}
+      title={closed ? copy.nav.openSide : copy.nav.closeSide}
+      onClick={() => setMenuClosed(!closed)}
+      className={cn(
+        'grid size-8 shrink-0 cursor-pointer place-items-center rounded-[11px] border border-transparent bg-transparent text-ink-soft outline-none hover:border-line hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring max-md:hidden',
+        className,
+      )}
+    >
+      <MenuSideIcon closed={closed} />
+    </button>
+  );
+}
+
 function MenuSideIcon({ closed }: { closed: boolean }) {
   return (
     <svg

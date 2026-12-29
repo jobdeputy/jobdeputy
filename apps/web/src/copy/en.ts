@@ -1924,6 +1924,19 @@ export const en = {
    * what needs the person, new jobs that fit, and what waits.
    */
   today: {
+    /** #1241: a profile detail still missing, as a To-do item (opens its form on Profile). */
+    profile: {
+      where: 'Your profile',
+      required: 'Needed to apply',
+      optional: 'Finds better jobs',
+      action: 'Add it',
+      more: '{count} more details you can add.',
+      open: 'Open your Profile',
+      status: {
+        one: 'Your profile needs one detail before your deputy can do its best.',
+        other: 'Your profile needs {count} details before your deputy can do its best.',
+      },
+    },
     /** #1219: the dashboard's overview, above the lists: the person's own numbers only. */
     dashboard: {
       /** A number card's name for screen readers. */
@@ -4478,6 +4491,63 @@ export const en = {
   },
   /** The Profile page: what the deputy knows about the person (#33). */
   profilePage: {
+    /**
+     * The overview at the top (the round 7 prototype's profile card): how much is filled in, and
+     * the details to add, the ones forms need first.
+     */
+    overview: {
+      required: 'Required details',
+      optional: 'Optional details',
+      filled: '{filled} of {total} filled',
+      toAdd: 'Details to add',
+      percent: 'Profile {percent}% complete',
+      neededCount: {
+        one: '1 detail needed to apply',
+        other: '{count} details needed to apply',
+      },
+      readyToApply: 'Ready to apply',
+      showMore: '{count} more',
+      allAdded: 'Everything your deputy needs is here.',
+      requiredTag: 'Required',
+      optionalTag: 'Optional',
+      showAll: 'Show all details to add',
+      showFewer: 'Show fewer',
+      onThisPage: 'On this page',
+      missing: 'Required details to add',
+      menuMissing: 'required details to add',
+      details: {
+        name: { add: 'Add your name', why: 'Every application starts with it.' },
+        phone: { add: 'Add a phone number', why: 'Most forms ask for one.' },
+        city: { add: 'Add your city', why: 'Your deputy finds jobs near you.' },
+        roles: { add: 'Add a job title', why: 'Your deputy finds jobs by it.' },
+        workAuthorization: {
+          add: 'Add where you can work',
+          why: 'Every form asks, and your deputy never guesses.',
+        },
+        expectedPay: {
+          add: 'Add expected pay',
+          why: 'Most forms ask for it, and your deputy never guesses pay.',
+        },
+        preferredName: {
+          add: 'Add a preferred name',
+          why: 'What your deputy calls you in drafts.',
+        },
+        headline: { add: 'Add a headline', why: 'A one-line summary for your drafts.' },
+        years: { add: 'Add years of experience', why: 'Helps rank jobs at your level.' },
+        skills: { add: 'Add skills', why: 'Your deputy matches jobs on them.' },
+        linkedin: { add: 'Add LinkedIn', why: 'Many forms ask for it.' },
+        levels: { add: 'Add the levels you want', why: 'Leaves out jobs too junior or senior.' },
+        workplace: {
+          add: 'Add remote, hybrid or on-site',
+          why: 'Leaves out jobs that won’t work for you.',
+        },
+        minPay: { add: 'Add a lowest pay', why: 'Leaves out jobs that pay less.' },
+        start: {
+          add: 'Add when you can start',
+          why: 'Forms ask for a notice period or start date.',
+        },
+      },
+    },
     /** #535: deleting the account, at the end of the page. */
     deleteAccount: {
       title: 'Delete account',
@@ -4508,7 +4578,8 @@ export const en = {
     },
     eyebrow: 'Profile',
     title: 'What your deputy knows about you.',
-    intro: 'Everything your deputy uses to apply. Nothing reaches an employer without you.',
+    intro:
+      'Your deputy uses this to find jobs that fit and to fill in applications. Nothing reaches an employer without you.',
     /**
      * #856: the person in a sentence or two, at the top. The words of its fixed patterns
      * (`components/profile/summary.ts`); `{at}` is `inPlaces`, or nothing.
@@ -4543,61 +4614,6 @@ export const en = {
       seeResumes: 'See your résumés',
       addResume: 'Add your résumé',
     },
-    /** #856: what the deputy doesn't know yet, one question at a time. */
-    help: {
-      title: 'A few things that would help your deputy',
-      count: '{at} of {total}',
-      save: 'Save answer',
-      skip: 'Skip',
-      required: 'Answer this, or press Skip.',
-      /** Said before the next question. */
-      saved: 'Saved.',
-      skipped: 'Skipped.',
-      doneTitle: 'That’s all for now.',
-      doneLine: 'You can add or change anything in the sections below.',
-      questions: {
-        roles: {
-          title: 'Which job titles should your deputy look for?',
-          why: 'It finds jobs by these first.',
-        },
-        levels: {
-          title: 'What level of job do you want?',
-          why: 'So your deputy skips jobs that are too junior or too senior.',
-        },
-        work: {
-          title: 'Can you work in the United States?',
-          why: 'Nearly every form asks, and if you need a visa your deputy leaves out jobs that say they won’t sponsor one.',
-        },
-        headline: {
-          title: 'How would you sum up your work in one line?',
-          why: 'Your deputy uses it to judge how well a job fits you.',
-        },
-        phone: {
-          title: 'What’s your phone number?',
-          why: 'Nearly every form asks for it.',
-        },
-        city: {
-          title: 'Which city do you live in?',
-          why: 'Nearly every form asks for it.',
-        },
-        linkedin: {
-          title: 'What’s your LinkedIn address?',
-          why: 'Most forms have a place for it.',
-        },
-        start: {
-          title: 'When could you start a new job?',
-          why: 'Many forms ask for a date.',
-        },
-        years: {
-          title: 'How many years have you worked in your field?',
-          why: 'Many forms ask for it.',
-        },
-        status: {
-          title: 'How actively are you looking?',
-          why: 'So your deputy knows whether to keep bringing you jobs.',
-        },
-      },
-    },
     /** #856: a closed section's heading, and the line that brings out what isn't filled in. */
     section: {
       filled: '{filled} of {total} filled',
@@ -4605,8 +4621,40 @@ export const en = {
       more: '{count} more you can add',
       allEmpty: '{count} you can add',
     },
+    /** #1241: the page's three sections, each with one purpose. */
+    parts: {
+      looking: {
+        title: 'What you’re looking for',
+        line: 'This decides which jobs your deputy finds. Most of it comes from your sign-up.',
+      },
+      about: {
+        title: 'About you',
+        line: 'What goes on your résumés, drafts and forms. Most of it comes from your résumé, so check it’s right.',
+      },
+      deleteInSettings: 'To delete your account, go to Settings.',
+      editName: 'Edit name and headline',
+    },
+    /** #1241: Profile → Skills → Languages. */
+    languages: {
+      title: 'Languages',
+      value: '{name} ({level})',
+      nameN: 'Language {n}',
+      levelN: 'How well, language {n}',
+      levels: {
+        basic: 'Basic',
+        conversational: 'Conversational',
+        professional: 'Professional',
+        native: 'Native or fluent',
+      },
+      add: 'Add another language',
+    },
     /** A fact with nothing saved yet. */
     notAdded: 'Not added',
+    /** The prototype's chip in its place: it opens the group's form. */
+    addFact: 'Add {label}',
+    answerFact: 'Answer',
+    required: 'Required',
+    optional: 'Optional',
     /** A group's button that opens its form; the group's title follows it, for screen readers. */
     edit: 'Edit',
     save: 'Save',
@@ -4625,6 +4673,8 @@ export const en = {
         headline: 'Headline',
         preferredNameHint: 'What your deputy calls you. Forms use your full name.',
         headlineHint: 'One line about the work you do best.',
+        summary: 'Summary',
+        summaryHint: 'A few lines about you, for drafts and forms that ask for one.',
       },
       contact: {
         title: 'Contact and location',
@@ -4635,6 +4685,21 @@ export const en = {
         /** The phone's two parts, in its form. */
         phoneCode: 'Country code',
         phoneNumber: 'Phone number',
+        postalCode: 'Postal code',
+        timezone: 'Time zone',
+        /** #1241: the zones of the countries served (US, UK, India). */
+        timezones: {
+          'America/New_York': 'Eastern Time (US)',
+          'America/Chicago': 'Central Time (US)',
+          'America/Denver': 'Mountain Time (US)',
+          'America/Phoenix': 'Arizona Time (US)',
+          'America/Los_Angeles': 'Pacific Time (US)',
+          'America/Anchorage': 'Alaska Time (US)',
+          'Pacific/Honolulu': 'Hawaii Time (US)',
+          'Europe/London': 'UK Time',
+          'Asia/Kolkata': 'India Standard Time',
+        },
+        timezoneNone: 'Not set',
       },
       links: {
         title: 'Links',
@@ -4650,6 +4715,10 @@ export const en = {
     errors: {
       preferredNameInvalid: 'Check your preferred name.',
       headlineInvalid: 'Check your headline.',
+      summaryInvalid: 'Keep your summary under 5,000 characters.',
+      postalCodeInvalid: 'Check your postal code.',
+      timezoneInvalid: 'Pick a time zone from the list.',
+      languageInvalid: 'Check this language.',
       phoneCodeInvalid: 'Use a code like +1, +44, or +91.',
       phoneNumberInvalid: 'Use digits, spaces, dashes, or brackets.',
       phoneNumberMissing: 'Enter the number, or clear the country code.',
@@ -4778,6 +4847,13 @@ export const en = {
         payHint: 'Jobs that say they pay less are kept out. Leave it empty for any pay.',
         payInvalid: 'Enter the pay as a number, such as 120000.',
         defaultCurrency: 'USD',
+        /** #1241: the places searched in; each one's country also picks its work questions. */
+        placesHint: 'Your deputy looks for jobs here, and asks if you can work in each country.',
+        cityN: 'City {n}',
+        countryN: 'Country {n}',
+        countryNone: 'Choose a country',
+        addPlace: 'Add another place',
+        placeInvalid: 'Check this place.',
       },
       /** #1036: what leaves a job out of the results, off unless saved. */
       leaveOut: {
@@ -4897,6 +4973,31 @@ export const en = {
         /** The same questions, short, beside the saved answers. */
         authorizedFact: 'Allowed to work in the US',
         sponsorshipFact: 'Needs visa sponsorship',
+        /** #1241: one group for each country searched in (US, UK, India), in its own words. */
+        titleFor: 'Work authorization: {country}',
+        countries: {
+          US: {
+            name: 'United States',
+            authorized: 'Can you legally work in the United States?',
+            sponsorship: 'Will you need visa sponsorship (such as H-1B), now or in the future?',
+            authorizedFact: 'Allowed to work in the US',
+            sponsorshipFact: 'Needs visa sponsorship',
+          },
+          GB: {
+            name: 'United Kingdom',
+            authorized: 'Do you have the right to work in the UK?',
+            sponsorship: 'Will you need a Skilled Worker visa, now or in the future?',
+            authorizedFact: 'Right to work in the UK',
+            sponsorshipFact: 'Needs a Skilled Worker visa',
+          },
+          IN: {
+            name: 'India',
+            authorized: 'Are you legally eligible to work in India?',
+            sponsorship: 'Will you need an employment visa, now or in the future?',
+            authorizedFact: 'Eligible to work in India',
+            sponsorshipFact: 'Needs an employment visa',
+          },
+        },
       },
       availability: {
         title: 'Availability',
@@ -5036,7 +5137,7 @@ export const en = {
       },
     },
     /** Country codes as shown (the US-only launch). */
-    countries: { US: 'United States' } as Record<string, string>,
+    countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' } as Record<string, string>,
   },
   /**
    * #304: where people write to us (the footer, Help, the privacy policy). THE MAINTAINER CHOOSES

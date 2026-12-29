@@ -306,6 +306,18 @@ describe('the app header (#1204)', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  // #1241: Delete account moved to Settings, and the target roles into What you're looking for.
+  it.each([
+    ['delete account', '/settings#delete-account'],
+    ['target roles', '/profile#preferences-roles'],
+  ])('finds “%s” where it is now', async (words, address) => {
+    await openToday();
+    fireEvent.change(searchBox(), { target: { value: words } });
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    fireEvent.submit(searchBox().closest('form') as HTMLFormElement);
+    await waitFor(() => expect(window.location.pathname + window.location.hash).toBe(address));
+  });
+
   it('finds the person’s own jobs', async () => {
     await openToday({ path: '/settings', title: 'Settings', setUp: search });
     fireEvent.change(searchBox(), { target: { value: 'acme' } });
@@ -384,7 +396,11 @@ describe('the app header (#1204)', () => {
   it('the side menu closes to its icons, and the choice is kept (#1219)', async () => {
     await openToday();
     const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
-    fireEvent.click(menu.getByRole('button', { name: 'Close sidebar' }));
+    // #1241: open, its Close is in the header beside the logo, so the menu starts right under it.
+    expect(menu.queryByRole('button', { name: 'Close sidebar' })).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Close sidebar' }),
+    );
     expect(localStorage.getItem('jobdeputy.menu.closed')).toBe('1');
     // Each page still has its name, for screen readers and as a tooltip.
     const dashboard = menu.getByRole('link', { name: 'Dashboard' });
@@ -393,8 +409,10 @@ describe('the app header (#1204)', () => {
     expect(open.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(open);
     expect(localStorage.getItem('jobdeputy.menu.closed')).toBeNull();
-    expect(menu.getByRole('button', { name: 'Close sidebar' }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
+    expect(
+      within(screen.getByRole('banner'))
+        .getByRole('button', { name: 'Close sidebar' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
   });
 });

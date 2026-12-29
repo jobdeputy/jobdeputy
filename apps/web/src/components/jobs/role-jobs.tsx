@@ -18,7 +18,8 @@ import type { useOpenJobs } from '@/lib/api/open-jobs.ts';
 
 const text = copy.searchPage.role;
 /** Where the target roles are changed on the Profile page. */
-const PREFERENCES = '/profile#preferences';
+/** #1241: the target roles, first in What you're looking for. */
+const PREFERENCES = '/profile#preferences-roles';
 const TITLE_ID = 'role-jobs-title';
 
 type Search = ReturnType<typeof useOpenJobs>;

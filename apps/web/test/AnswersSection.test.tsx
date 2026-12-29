@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { factText } from './fact-text.ts';
 import { openProfileSections } from './open-profile.ts';
 import { renderApp } from './render-app.tsx';
 
@@ -48,7 +49,7 @@ async function facts(group: string): Promise<string[]> {
     return found;
   });
   return Array.from(list.querySelectorAll('dt')).map(
-    (dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`,
+    (dt) => `${dt.textContent}: ${factText(dt.nextElementSibling)}`,
   );
 }
 
@@ -86,7 +87,7 @@ describe('Application answers (#53)', () => {
       ),
     );
     choose(form, 'Can you legally work in the United States?', 'yes');
-    choose(form, 'Will you need visa sponsorship, now or in the future?', 'no');
+    choose(form, 'Will you need visa sponsorship (such as H-1B), now or in the future?', 'no');
     save(form);
     await waitFor(async () =>
       expect(await facts('Work authorization')).toEqual([
@@ -109,7 +110,7 @@ describe('Application answers (#53)', () => {
     choose(form, 'Can you legally work in the United States?', 'yes');
     save(form);
     const sponsorship = within(form).getByLabelText(
-      'Will you need visa sponsorship, now or in the future?',
+      'Will you need visa sponsorship (such as H-1B), now or in the future?',
     );
     await waitFor(() => expect(document.activeElement).toBe(sponsorship));
     expect(sponsorship.getAttribute('aria-invalid')).toBe('true');
@@ -180,19 +181,14 @@ describe('Application answers (#53)', () => {
     });
   });
 
-  it('picks work setups as checkboxes, in their own order', async () => {
-    const api = await onProfile();
+  it('asks only about relocation; remote, hybrid or on-site is the search’s, kept (#1241)', async () => {
+    const api = await onProfile({ workAuthorization: [], workSetups: ['remote', 'onsite'] });
     const form = await edit('Work setup');
-    fireEvent.click(within(form).getByLabelText('On-site'));
-    fireEvent.click(within(form).getByLabelText('Remote'));
+    expect(within(form).queryByLabelText('On-site')).toBeNull();
     choose(form, 'Willing to relocate?', 'no');
     save(form);
-    await waitFor(async () =>
-      expect(await facts('Work setup')).toEqual([
-        'Open to: Remote, On-site',
-        'Willing to relocate: No',
-      ]),
-    );
+    await waitFor(async () => expect((await applicant(api)).willingToRelocate).toBe(false));
+    expect(await facts('Work setup')).toEqual(['Willing to relocate: No']);
     expect((await applicant(api)).workSetups).toEqual(['remote', 'onsite']);
   });
 

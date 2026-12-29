@@ -8,6 +8,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import type { OpenJobs } from '../src/lib/api/open-jobs.ts';
 import { useProfile } from '../src/lib/api/profile.ts';
 import { type AuditEntry, assistantSaves } from '../src/lib/api/saved-by.ts';
+import { factText } from './fact-text.ts';
 import { openProfileSections } from './open-profile.ts';
 
 // #674: the Profile shows everything the deputy saved or worked out, and where it came from.
@@ -18,7 +19,7 @@ afterEach(() => {
 
 function Page() {
   const profile = useProfile();
-  return profile.data ? <ProfilePage profile={profile.data} onSignedOut={() => undefined} /> : null;
+  return profile.data ? <ProfilePage profile={profile.data} /> : null;
 }
 
 function show(api: ReturnType<typeof createFakeApi>) {
@@ -41,7 +42,7 @@ function groupOf(name: string): HTMLElement {
 
 function facts(name: string): string[] {
   return Array.from(groupOf(name).querySelectorAll('dt')).map(
-    (dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`,
+    (dt) => `${dt.textContent}: ${factText(dt.nextElementSibling)}`,
   );
 }
 
@@ -141,7 +142,8 @@ describe('From your résumé (#674)', () => {
       });
     });
     show(api);
-    await screen.findByRole('heading', { level: 2, name: 'From your résumé' });
+    // #1241: the résumé's groups are inside About you.
+    await screen.findByRole('heading', { level: 2, name: 'About you' });
     await waitFor(() => expect(answer).toBeDefined());
     expect(screen.queryByText('None found.')).toBeNull();
     expect(screen.queryByText(/^No résumé yet/)).toBeNull();

@@ -1,24 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
 import { doubleText, expectNoAccessibilityViolations, expectNoHorizontalScroll } from './checks.ts';
-import { openProfileSection, toSignedIn } from './screens.ts';
-import { openFold, press } from './still.ts';
+import { toSignedIn } from './screens.ts';
+import { press } from './still.ts';
 
-// #856: the Profile page: a summary, one question at a time, and closed sections.
+// #1241: the Profile page: a top card that says what is missing, and three sections.
 
-const SECTIONS = [
-  'about',
-  'resume-read',
-  'skills',
-  'preferences',
-  'search',
-  'answers',
-  'delete-account',
-];
-/** Sections with rows that have nothing saved after the set-up's walk. */
-const UNFILLED = ['about', 'search', 'answers'];
-
-const help = (page: Page) =>
-  page.getByRole('region', { name: 'A few things that would help your deputy' });
+const card = (page: Page) => page.locator('section[aria-labelledby="profile-overview-name"]');
 
 test.beforeEach(async ({ page }) => {
   // The whole set-up first, as a screenshot's walk.
@@ -33,59 +20,45 @@ test.beforeEach(async ({ page }) => {
   await toSignedIn(page);
 });
 
-test('is short before anything is opened, and closed sections hide what they hold', async ({
+test('the top card says how complete the profile is, and fits, by day and night', async ({
   page,
-}, testInfo) => {
-  const [tall, wide] = await page.evaluate(() => [
-    document.documentElement.scrollHeight,
-    window.innerWidth,
-  ]);
-  testInfo.annotations.push({ type: 'height', description: `${tall} px at ${wide} px wide` });
-  // About two screens on a desktop (900 px each), three on a phone (844 px); the 320 px phone's
-  // lines wrap more.
-  expect(tall).toBeLessThan(wide >= 1024 ? 1900 : wide >= 360 ? 2550 : 3100);
-  await expect(page.getByRole('region', { name: 'In short' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit Name and headline' })).toBeHidden();
-  await expectNoAccessibilityViolations(page);
-  await expectNoHorizontalScroll(page);
+}) => {
+  await expect(card(page)).toContainText(/Profile \d+% complete/);
+  await expect(card(page).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(card(page).getByRole('heading', { level: 3, name: 'Details to add' })).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalScroll(page);
+  }
 });
 
-test('everything opened fits the screen, at 200% text too', async ({ page }) => {
-  for (const id of SECTIONS) {
-    await openProfileSection(page, id, { all: UNFILLED.includes(id) });
+test('every section fits the screen, at 200% text too', async ({ page }) => {
+  for (const id of ['looking', 'about', 'answers']) {
+    await expect(page.locator(`#${id}`)).toBeAttached();
   }
-  await expect(page.getByRole('button', { name: 'Edit Pay' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Pay' })).toBeAttached();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await doubleText(page);
   await expectNoHorizontalScroll(page);
 });
 
-test('asks one question at a time, by keyboard too: answered or skipped, the next comes', async ({
-  page,
-}) => {
-  const question = (name: string) => help(page).getByRole('heading', { level: 3, name });
-  // The set-up's résumé gave the level, phone and links: the right to work comes first.
-  await expect(question('Can you work in the United States?')).toBeVisible();
-  await expect(help(page).getByText(/^1 of \d$/)).toBeVisible();
-  await help(page).getByLabel('Can you legally work in the United States?').selectOption('yes');
-  await help(page)
-    .getByLabel('Will you need visa sponsorship, now or in the future?')
-    .selectOption('no');
-  await help(page).getByRole('button', { name: 'Save answer' }).focus();
+test('a missing detail opens its form by keyboard, the focus in it', async ({ page }) => {
+  const first = card(page).getByRole('link').first();
+  await first.focus();
   await page.keyboard.press('Enter');
-  await expect(help(page).getByText(/^2 of \d$/)).toBeVisible();
-  await expect(help(page).getByRole('heading', { level: 3 })).toBeFocused();
+  const save = page.getByRole('button', { name: 'Save', exact: true }).first();
+  await expect(save).toBeInViewport();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return Boolean(active?.closest('form'));
+      }),
+    )
+    .toBe(true);
   await expectNoAccessibilityViolations(page);
-  // The answer is in its section.
-  await openProfileSection(page, 'answers');
-  await expect(page.locator('#answers').getByText('Allowed to work in the US')).toBeVisible();
-  // Skipped to the end: that's all, with the focus.
-  const done = question('That’s all for now.');
-  for (let left = 0; left < 10 && !(await done.isVisible()); left++) {
-    await press(help(page).getByRole('button', { name: 'Skip' }));
-  }
-  await expect(done).toBeFocused();
 });
 
 /** Where the window ends for the page: at its bottom, or at the top of a phone's menu bar. */
@@ -95,42 +68,25 @@ const viewEnd = (page: Page) =>
     return window.innerHeight - (Number.parseFloat(bar) || 0);
   });
 
-test('a section’s address opens it in the window, with the focus, its button above the bar', async ({
-  page,
-}) => {
-  for (const [id, name] of [
-    ['delete-account', 'Delete account'],
-    ['preferences', 'Edit Target roles'],
-    ['preferences-roles', 'Edit Target roles'],
-  ] as const) {
+test('a section’s address brings it into the window, with the focus', async ({ page }) => {
+  for (const id of ['answers', 'about', 'looking']) {
     await page.evaluate((hash) => {
       window.location.hash = hash;
     }, id);
     await expect(page.locator(`#${id}`)).toBeFocused();
-    const button = page.getByRole('button', { name, exact: true });
-    await expect(button).toBeInViewport({ ratio: 0.99 });
-    const box = await button.boundingBox();
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((await viewEnd(page)) + 1);
+    const heading = page.locator(`#${id} h2`).first();
+    await expect(heading).toBeInViewport();
   }
 });
 
 test('nothing at the end of the page is behind a phone’s menu bar', async ({ page }) => {
-  await openProfileSection(page, 'delete-account');
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const box = await page.locator('#delete-account').boundingBox();
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((await viewEnd(page)) + 1);
-});
-
-test('a form closed with its section keeps what was typed, and the heading says so', async ({
-  page,
-}) => {
-  await openProfileSection(page, 'about');
-  const about = page.locator('#about');
-  await press(about.getByRole('button', { name: 'Edit Contact and location' }));
-  await about.getByLabel('City').fill('Dallas');
-  await press(about.locator('summary'));
-  await expect(about.getByLabel('City')).toBeHidden();
-  await expect(about.locator('summary')).toContainText('Not saved yet');
-  await openFold(about.locator('details'));
-  await expect(about.getByLabel('City')).toHaveValue('Dallas');
+  const last = page.getByRole('link', { name: 'To delete your account, go to Settings.' });
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = await last.boundingBox();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((await viewEnd(page)) + 1);
+  }).toPass({ timeout: 10_000 });
+  await press(last);
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Delete account' })).toBeFocused();
 });

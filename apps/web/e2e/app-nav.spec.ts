@@ -193,11 +193,11 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       }).toPass({ timeout: 10_000 });
       await last.click({ trial: true });
       // Focused from the page's top, a control stops above the bar too, not under it.
-      // #856: in its section, closed until it is opened.
+      // #1241: the Profile page ends with the way to Delete account, in Settings.
       await goTo(page, '/profile', 'What your deputy knows about you.');
-      await openProfileSection(page, 'delete-account');
+      await openProfileSection(page, 'answers');
       await page.evaluate(() => window.scrollTo(0, 0));
-      const remove = page.getByRole('button', { name: 'Delete account' });
+      const remove = page.getByRole('link', { name: 'To delete your account, go to Settings.' });
       await remove.focus();
       await expect
         .poll(async () => (await boxOf(remove)).bottom - (await boxOf(bar)).y)
@@ -292,12 +292,10 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--menu-bar-height')),
   ).toBe('');
-  // Delete account is at the end of the long Profile page: its link lands on it, and stays there
-  // while the sections above are read.
+  // Delete account is at the end of Settings (#1241): its link lands on it, with the focus.
   await page.getByRole('link', { name: 'Delete your account' }).click();
   const remove = page.getByRole('region', { name: 'Delete account' });
   await expect(remove).toBeFocused();
-  await expect(page.getByText('Read from your résumé: check it').first()).toBeAttached();
   await expect(remove.getByRole('button', { name: 'Delete account' })).toBeInViewport({ ratio: 1 });
 });
 

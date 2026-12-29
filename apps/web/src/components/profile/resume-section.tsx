@@ -33,7 +33,15 @@ export interface HistoryLine {
  * review saves its edits there, #479); before that copy exists, what the reading found
  * (`GET /me/profile/suggestions`), shown as it is. The skills it found are in Skills.
  */
-export function ResumeSection({ profile, say }: { profile: Profile; say: (w: string) => void }) {
+export function ResumeSection({
+  profile,
+  say,
+  bare = false,
+}: {
+  profile: Profile;
+  say: (w: string) => void;
+  bare?: boolean;
+}) {
   const history = useResumeHistory();
   const years: FactRow[] = [
     [
@@ -57,6 +65,7 @@ export function ResumeSection({ profile, say }: { profile: Profile; say: (w: str
             : ''
       }
       {...stateOf(years)}
+      bare={bare}
     >
       {history.document && (
         <div className="mt-[13px] grid justify-items-start gap-[13px]">

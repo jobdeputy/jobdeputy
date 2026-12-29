@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { AccountMenu } from '@/components/app-header.tsx';
-import { AppNav } from '@/components/app-shell.tsx';
+import { AppNav, MenuToggle } from '@/components/app-shell.tsx';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderFields } from '@/components/frame-fields.tsx';
@@ -115,18 +115,21 @@ export function SignedInLayout({
         {/* #1233: not on the app's pages, which have the one background behind everything. */}
         {report && !menu && <HeaderFields />}
         {menu ? (
-          <a
-            href={HOME_PAGE.path}
-            aria-label={copy.shell.wordmark.join('')}
-            onClick={(event) => followLink(event, HOME_PAGE.path)}
-            className={cn(
-              'group inline-flex min-h-11 min-w-0 items-center gap-2 justify-self-start rounded-[15px] py-0.5 text-ink no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:ms-3',
-              // Closed: the mark alone, over the icons.
-              closed && 'md:ms-[10px] md:[&>span]:hidden',
-            )}
-          >
-            <BrandMark onDark={night} tagline={false} />
-          </a>
+          <div className="flex min-w-0 items-center justify-between gap-2 md:pe-3">
+            <a
+              href={HOME_PAGE.path}
+              aria-label={copy.shell.wordmark.join('')}
+              onClick={(event) => followLink(event, HOME_PAGE.path)}
+              className={cn(
+                'group inline-flex min-h-11 min-w-0 items-center gap-2 justify-self-start rounded-[15px] py-0.5 text-ink no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:ms-3',
+                // Closed: the mark alone, over the icons.
+                closed && 'md:ms-[10px] md:[&>span]:hidden',
+              )}
+            >
+              <BrandMark onDark={night} tagline={false} />
+            </a>
+            {!closed && <MenuToggle />}
+          </div>
         ) : (
           <span
             className={cn(

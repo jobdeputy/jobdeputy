@@ -5,6 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
 import { tailoringsKey } from '../src/lib/api/tailorings.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { COMPLETE_PROFILE, completeAnswers } from './complete-profile.ts';
 import { readOut } from './facts-read.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
@@ -35,7 +36,10 @@ afterEach(() => {
 });
 
 /** A set-up account; each of `companies` read `days` ago, its work done. */
-async function account(companies: string[] = [], { days = 0, role = true } = {}) {
+async function account(
+  companies: string[] = [],
+  { days = 0, role = true, complete = true, title = 'Backend engineer' } = {},
+) {
   const clock = { now: Date.now() - days * DAY };
   const api = createFakeApi({
     delay: 0,
@@ -44,8 +48,16 @@ async function account(companies: string[] = [], { days = 0, role = true } = {})
     now: () => clock.now,
     user: async () => 'alex@example.com',
   });
-  await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
-  if (role) await api.request('POST', '/me/roles', { title: 'Backend engineer' });
+  // #1241: a complete profile, unless the test is about the profile's own To-do items.
+  await api.request(
+    'PUT',
+    '/me/profile',
+    complete
+      ? { version: 0, ...COMPLETE_PROFILE }
+      : { version: 0, firstName: 'Alex', lastName: 'Morgan' },
+  );
+  if (complete) await completeAnswers(api);
+  if (role) await api.request('POST', '/me/roles', { title });
   for (const company of companies) {
     await api.request('POST', '/me/crawls', { url: `https://boards.greenhouse.io/${company}` });
     await api.request('GET', '/me/crawls?limit=1');
@@ -134,7 +146,8 @@ describe('Today', () => {
   });
 
   it('says so when nothing needs the person, with one way on', async () => {
-    const { api } = await account([], { role: false });
+    // A title no job is found for, and a complete profile: nothing is waiting.
+    const { api } = await account([], { title: 'Lighthouse keeper' });
     await open(api);
     await settled();
     expect(said()).toEqual(['Nothing needs you today.']);
@@ -156,6 +169,8 @@ describe('Today', () => {
     // The app's own frame reads the profile; the fake's first jobs read the roles once more.
     const today = [...new Set(reads)].sort();
     expect(today).toEqual([
+      // #1241: what the profile still misses (its To-do items) needs the application answers.
+      '/me/applicant',
       '/me/applications?limit=50',
       '/me/crawls?limit=1',
       '/me/first-jobs',
@@ -477,3 +492,51 @@ describe('Today', () => {
 async function jobsOf(api: FakeApi) {
   return (await api.request<Matches>('GET', '/me/matches')).jobs;
 }
+
+/** #1241: what the profile still misses is on the To-do, and opens the form that fills it in. */
+describe('Today: the profile’s To-do items', () => {
+  it('lists the required details first, then two that help, and says how many more', async () => {
+    const { api } = await account([], { complete: false, title: 'Lighthouse keeper' });
+    await open(api);
+    await settled();
+    const rows = within(screen.getByRole('tabpanel')).getAllByRole('heading', { level: 3 });
+    expect(rows.map((each) => each.textContent)).toEqual([
+      'Add a phone number',
+      'Add your city',
+      'Add where you can work',
+      'Add expected pay',
+      'Add the levels you want',
+      'Add remote, hybrid or on-site',
+    ]);
+    expect(screen.getAllByText(/Needed to apply/)).toHaveLength(4);
+    expect(screen.getAllByText(/Finds better jobs/)).toHaveLength(2);
+    expect(screen.getByText('7 more details you can add.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open your Profile' }).getAttribute('href')).toBe(
+      '/profile',
+    );
+    // The welcome line says the profile needs them, not that nothing does.
+    expect(said()).toEqual(['Your profile needs 6 details before your deputy can do its best.']);
+    // The first is the To-do's filled button.
+    expect(filled()).toContain('Add it');
+  });
+
+  it('opens the detail’s own form on the Profile page', async () => {
+    const { api } = await account([], { complete: false, title: 'Lighthouse keeper' });
+    await open(api);
+    await settled();
+    const phone = screen.getByRole('heading', { level: 3, name: 'Add a phone number' });
+    const row = phone.closest('li') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /^Add it/ }));
+    await screen.findByRole('heading', { level: 1, name: 'What your deputy knows about you.' });
+    expect(window.location.pathname + window.location.hash).toBe('/profile#about-contact');
+    expect(await screen.findByLabelText('Phone number')).toBeTruthy();
+  });
+
+  it('has none when the profile is complete', async () => {
+    const { api } = await account([]);
+    await open(api);
+    await settled();
+    expect(screen.queryByText(/Needed to apply|Finds better jobs/)).toBeNull();
+    expect(screen.queryByText(/Your profile needs/)).toBeNull();
+  });
+});

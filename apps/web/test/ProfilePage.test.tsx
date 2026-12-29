@@ -9,6 +9,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import { type Profile, useProfile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { navigate } from '../src/lib/router.ts';
+import { factText } from './fact-text.ts';
 import { openProfileSections } from './open-profile.ts';
 import { renderApp, TODAY_TITLE } from './render-app.tsx';
 
@@ -36,7 +37,7 @@ function facts(group: string): string[] {
     const value = dt.nextElementSibling as HTMLElement;
     // A list of values (other links) reads one per line.
     const lines = Array.from(value.children).map((line) => line.textContent);
-    return `${dt.textContent}: ${lines.length ? lines.join(' | ') : value.textContent}`;
+    return `${dt.textContent}: ${lines.length && !value.querySelector('button') ? lines.join(' | ') : factText(value)}`;
   });
 }
 
@@ -51,7 +52,7 @@ describe('ProfilePage', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
-          <ProfilePage profile={saved} onSignedOut={() => undefined} />
+          <ProfilePage profile={saved} />
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
@@ -61,17 +62,16 @@ describe('ProfilePage', () => {
     });
     expect(document.activeElement).toBe(title);
     await openProfileSections();
-    expect(facts('Name and headline')).toEqual([
-      'First name: Alex',
-      'Last name: Morgan',
-      'Preferred name: Not added',
-      'Headline: Staff engineer',
-    ]);
+    // #1241: the name and headline are in the top card, not a group of their own.
+    expect(screen.queryByRole('heading', { level: 3, name: 'Name and headline' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Alex Morgan' })).toBeTruthy();
     expect(facts('Contact and location')).toEqual([
       'Email: alex@example.com',
       'Phone: +1 5125550100',
       'City: Austin',
       'Country: United States',
+      'Postal code: Not added',
+      'Time zone: Not added',
     ]);
     expect(facts('Links')).toEqual([
       'LinkedIn: https://www.linkedin.com/in/alex',
@@ -87,9 +87,7 @@ describe('Skills on the Profile page (#614)', () => {
   /** The page over the fake, its profile read as the app reads it. */
   function Page() {
     const profile = useProfile();
-    return profile.data ? (
-      <ProfilePage profile={profile.data} onSignedOut={() => undefined} />
-    ) : null;
+    return profile.data ? <ProfilePage profile={profile.data} /> : null;
   }
   const list = (name: string) => within(screen.getByRole('list', { name }));
 
@@ -146,7 +144,7 @@ describe('Skills on the Profile page (#614)', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiContext.Provider value={api}>
-          <ProfilePage profile={saved} onSignedOut={() => undefined} />
+          <ProfilePage profile={saved} />
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
@@ -254,23 +252,26 @@ describe('editing About you', () => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
 
+  /** #1241: the name and headline are edited in the top card, by its pencil. */
+  const EDIT_NAME = 'Edit name and headline';
+  const topCard = () =>
+    document.querySelector('section[aria-labelledby="profile-overview-name"]') as HTMLElement;
+
   it('opens a group’s form at its first field, saves it, and goes back to the facts', async () => {
     const api = await onProfile({
       phone: { countryCode: '+1', number: '5125550100' },
       links: { github: 'https://github.com/alex', other: [] },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
-    const form = screen.getByRole('form', { name: 'Name and headline' });
-    expect(document.activeElement).toBe(within(form).getByLabelText('First name'));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
+    const form = within(topCard());
+    expect(document.activeElement).toBe(form.getByLabelText('First name'));
     type('Preferred name', ' Al ');
     type('Headline', 'Staff engineer');
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Name and headline')).toContain('Preferred name: Al'));
-    expect(facts('Name and headline')).toContain('Headline: Staff engineer');
-    // Back on Edit, marked Saved, and said.
-    const edit = screen.getByRole('button', { name: 'Edit Name and headline' });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(topCard().textContent).toContain('Staff engineer'));
+    // Back on the pencil, and said.
+    const edit = screen.getByRole('button', { name: EDIT_NAME });
     expect(document.activeElement).toBe(edit);
-    expect(within(groupOf('Name and headline')).getByText('Saved')).toBeTruthy();
     expect(await screen.findByText('Name and headline saved.')).toBeTruthy();
     // The rest of the profile went along unchanged.
     const now = await saved(api);
@@ -284,26 +285,22 @@ describe('editing About you', () => {
 
   it('drops what was typed on Cancel, and leaves an emptied optional field out', async () => {
     const api = await onProfile({ preferredName: 'Al' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
     type('First name', 'Sam');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Edit Name and headline' }),
-    );
-    expect(facts('Name and headline')).toContain('First name: Alex');
-    expect(within(groupOf('Name and headline')).queryByText('Saved')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: EDIT_NAME }));
+    expect(within(topCard()).getByRole('heading', { level: 2 }).textContent).toBe('Alex Morgan');
     // Opened again, it starts from what is saved.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
     expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Alex');
     type('Preferred name', '  ');
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Name and headline')).toContain('Preferred name: Not added'));
-    expect('preferredName' in (await saved(api))).toBe(false);
+    await waitFor(async () => expect('preferredName' in (await saved(api))).toBe(false));
   });
 
   it('says what is missing or wrong beside the field, and focuses it', async () => {
     await onProfile();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
     type('Last name', '');
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
     const last = screen.getByLabelText('Last name');
@@ -363,7 +360,7 @@ describe('editing About you', () => {
 
   it('shows what another tab saved, rather than overwriting it, when a refresh came meanwhile', async () => {
     const api = await onProfile({ headline: 'Engineer' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
     type('Preferred name', 'Al');
     // Another tab saves a new headline; this one refreshes (the window regained focus, say).
     const other = await saved(api);
@@ -386,8 +383,9 @@ describe('editing About you', () => {
     expect((await saved(api)).headline).toBe('Staff engineer');
     // Saved again, it keeps both.
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Name and headline')).toContain('Preferred name: Al'));
-    expect(await saved(api)).toMatchObject({ preferredName: 'Al', headline: 'Staff engineer' });
+    await waitFor(async () =>
+      expect(await saved(api)).toMatchObject({ preferredName: 'Al', headline: 'Staff engineer' }),
+    );
   });
 
   it('takes in a phone changed elsewhere whole, never half from each', async () => {
@@ -424,7 +422,7 @@ describe('editing About you', () => {
       }
       return answer as never;
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Name and headline' }));
+    fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
     type('Headline', 'Staff engineer');
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
     expect(
@@ -434,7 +432,7 @@ describe('editing About you', () => {
     ).toBeTruthy();
     await act(() => queries.invalidateQueries({ queryKey: ['profile'] }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(facts('Name and headline')).toContain('Headline: Staff engineer'));
+    await waitFor(() => expect(topCard().textContent).toContain('Staff engineer'));
     expect(screen.queryByText(/changed somewhere else/)).toBeNull();
   });
 
@@ -531,7 +529,8 @@ describe('Target roles on the Profile page', () => {
 
   it('lists the saved titles under Job preferences, or says none are added', async () => {
     await onProfile(['Staff engineer', 'Platform engineer']);
-    expect(screen.getByRole('region', { name: 'Job preferences' })).toBeTruthy();
+    // #1241: first in What you're looking for.
+    expect(screen.getByRole('region', { name: 'What you’re looking for' })).toBeTruthy();
     await waitFor(() => expect(shownTitles()).toEqual(['Staff engineer', 'Platform engineer']));
     cleanup();
     await onProfile([]);
@@ -726,13 +725,13 @@ describe('Daily email on the Profile page, in Your search (#546)', () => {
     await openProfileSections();
     await screen.findByRole('button', { name: 'Edit Daily email' });
     expect(facts('Daily email')).toEqual([`${label}: No`]);
-    // One place: Your search, right after Search status (which pauses it), not Job preferences.
-    const yourSearch = screen.getByRole('region', { name: 'Your search' });
+    // One place: What you're looking for, right after Search status (which pauses it).
+    const yourSearch = screen.getByRole('region', { name: 'What you’re looking for' });
     expect(
       within(yourSearch)
         .getAllByRole('heading', { level: 3 })
-        .slice(0, 2)
-        .map((h) => h.textContent),
+        .map((h) => h.textContent)
+        .filter((title) => title === 'Search status' || title === 'Daily email'),
     ).toEqual(['Search status', 'Daily email']);
     expect(screen.getAllByRole('heading', { level: 3, name: 'Daily email' })).toHaveLength(1);
 

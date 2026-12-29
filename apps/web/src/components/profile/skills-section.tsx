@@ -13,6 +13,7 @@ import { useResumeSuggestions } from '@/lib/api/resume-suggestions.ts';
 import type { AssistantSave } from '@/lib/api/saved-by.ts';
 import { answerSkill, SKILL_ANSWERS_KEY, useSkillAnswers } from '@/lib/api/skill-answers.ts';
 import { addSkill } from '@/lib/api/tailorings.ts';
+import { LanguagesGroup } from './languages-group.tsx';
 import { saveBody } from './profile-form.tsx';
 import { ProfileSection } from './profile-section.tsx';
 import { SourceNote } from './source-note.tsx';
@@ -29,10 +30,12 @@ export function SkillsSection({
   profile,
   say,
   marks = {},
+  bare = false,
 }: {
   profile: Profile;
   say: (w: string) => void;
   marks?: { skills?: AssistantSave | undefined; skillAnswers?: AssistantSave | undefined };
+  bare?: boolean;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -114,6 +117,7 @@ export function SkillsSection({
             ? text.oneState
             : fill(text.state, { count: String(held.length) })
       }
+      bare={bare}
     >
       <SkillList
         title={text.have.title}
@@ -185,6 +189,7 @@ export function SkillsSection({
           {failed}
         </p>
       )}
+      <LanguagesGroup profile={profile} say={say} />
     </ProfileSection>
   );
 }

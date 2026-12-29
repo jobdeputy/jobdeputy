@@ -39,6 +39,7 @@ export const nameFields = {
   lastName: top('lastName', copy.setUp.errors.lastNameInvalid, copy.setUp.errors.lastNameMissing),
   preferredName: top('preferredName', copy.profilePage.errors.preferredNameInvalid),
   headline: top('headline', copy.profilePage.errors.headlineInvalid),
+  summary: top('summary', copy.profilePage.errors.summaryInvalid),
 };
 
 /** Sets a top-level optional answer, or leaves it out when empty. */

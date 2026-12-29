@@ -137,7 +137,9 @@ test.describe('a screen is shot only once its reads have arrived (#650)', () => 
     expect(await page.getByLabel('Your level, from your résumé').count()).toBe(1);
   });
 
-  test('the Profile page: no click while a section still grows (#597)', async ({ page }) => {
+  test('Delete account (in Settings since #1241): no click while the page still grows (#597)', async ({
+    page,
+  }) => {
     const screen = SCREENS.find(({ name }) => name === 'profile-delete-account');
     if (!screen?.steps) throw new Error('No profile-delete-account screen');
     const { steps } = screen;

@@ -1,10 +1,13 @@
 import { type ReactNode, useCallback, useState } from 'react';
-import { ChevronDownIcon } from '@/components/icons.tsx';
-import { CARD_CLASS, SECTION_TITLE_CLASS } from '@/components/section.tsx';
+import { CARD_CLASS } from '@/components/section.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import type { FactRow } from './group.tsx';
+import { useDetails } from './profile-details.ts';
 import { EditingIn, ShowsEmpty } from './section-context.ts';
+
+/** #1241: the Profile page's own sections' addresses (`profile-page.tsx`). */
+const PAGE_SECTION_IDS = new Set(['looking', 'about', 'answers']);
 
 /** How much of a section is filled in. */
 export interface Filled {
@@ -31,6 +34,7 @@ export function ProfileSection({
   title,
   line,
   state,
+  bare = false,
   filled = 0,
   total = 0,
   children,
@@ -41,10 +45,11 @@ export function ProfileSection({
   line: string;
   /** What the heading says, in place of how much is filled in. */
   state?: string | undefined;
+  /** #1241: its groups only, inside a section of the page that holds several parts. */
+  bare?: boolean;
   children: ReactNode;
 } & Partial<Filled>) {
   const text = copy.profilePage.section;
-  const [showsEmpty, setShowsEmpty] = useState(false);
   const [editing, setEditing] = useState<readonly string[]>([]);
   const editingIn = useCallback(
     (group: string, on: boolean) =>
@@ -52,66 +57,66 @@ export function ProfileSection({
     [],
   );
   const count = { filled: String(filled), total: String(total) };
-  const empty = total - filled;
   const said =
     editing.length > 0 ? text.unsaved : (state ?? (total > 0 ? fill(text.filled, count) : ''));
+  // The prototype's mark: this section still misses a detail forms or the search need.
+  const needs = (useDetails() ?? []).some(
+    (each) => each.section === id && each.required && !each.done,
+  );
+  if (bare)
+    return (
+      // A part keeps its own address (`/profile#search`, `#skills`), unless the page's section
+      // it sits in already has it: one id once.
+      <div id={PAGE_SECTION_IDS.has(id) ? undefined : id} className="grid min-w-0 scroll-mt-24">
+        {/* The page's section around it hears its open forms: its heading says Not saved yet. */}
+        {children}
+      </div>
+    );
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-title`}
-      className={cn(CARD_CLASS, 'scroll-mt-6 p-0 sm:p-0')}
-    >
-      <details className="group/section min-w-0">
-        <summary className="flex cursor-pointer list-none items-center gap-[13px] rounded-[34px] px-[21px] py-[13px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:gap-[21px] sm:px-[34px] sm:py-4 [&::-webkit-details-marker]:hidden">
-          <span
-            aria-hidden="true"
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-paper-deep text-ink-soft"
-          >
-            {icon}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-[21px] gap-y-0.5">
-            <h2 id={`${id}-title`} className={cn(SECTION_TITLE_CLASS, 'text-lg')}>
+    <section id={id} aria-labelledby={`${id}-title`} className={cn(CARD_CLASS, 'scroll-mt-24')}>
+      <div className="flex items-start gap-[13px] sm:gap-[21px]">
+        <span
+          aria-hidden="true"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-paper-deep text-ink-soft"
+        >
+          {icon}
+        </span>
+        <div className="grid min-w-0 flex-1 gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h2
+              id={`${id}-title`}
+              className="m-0 font-display text-[clamp(1.5rem,3vw,1.875rem)] leading-tight font-medium tracking-[-0.04em]"
+            >
               {title}
             </h2>
-            {said && (
-              <span
-                data-slot="section-state"
-                className="min-w-0 text-sm wrap-anywhere text-muted-foreground"
-              >
-                {said}
+            {/* An open form first: what is typed and not saved matters most. */}
+            {needs && editing.length === 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-orange bg-orange-soft px-2.5 py-0.5 text-[0.75rem] font-[650] text-ink">
+                <span
+                  aria-hidden
+                  className="grid size-3.5 place-items-center rounded-full bg-orange text-[0.5625rem] font-[800] text-white"
+                >
+                  !
+                </span>
+                {copy.profilePage.overview.missing}
               </span>
+            ) : (
+              said && (
+                <span
+                  data-slot="section-state"
+                  className="rounded-full bg-muted px-2.5 py-0.5 text-[0.75rem] font-[650] text-ink-soft"
+                >
+                  {said}
+                </span>
+              )
             )}
-          </span>
-          <span
-            aria-hidden="true"
-            className="shrink-0 -rotate-90 text-ink-soft transition-transform duration-180 group-open/section:rotate-0 motion-reduce:transition-none"
-          >
-            <ChevronDownIcon />
-          </span>
-        </summary>
-        <div className="px-[21px] pb-[21px] sm:px-[34px] sm:pb-[34px]">
-          <p className="m-0 text-sm text-muted-foreground">{line}</p>
-          {empty > 0 && (
-            <button
-              type="button"
-              aria-expanded={showsEmpty}
-              onClick={() => setShowsEmpty(!showsEmpty)}
-              className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[14px] border-0 bg-transparent p-0 text-left text-sm font-[650] text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <span
-                aria-hidden="true"
-                className={cn('shrink-0 text-ink-soft', !showsEmpty && '-rotate-90')}
-              >
-                <ChevronDownIcon />
-              </span>
-              {fill(filled > 0 ? text.more : text.allEmpty, { count: String(empty) })}
-            </button>
-          )}
-          <EditingIn.Provider value={editingIn}>
-            <ShowsEmpty.Provider value={showsEmpty}>{children}</ShowsEmpty.Provider>
-          </EditingIn.Provider>
+          </div>
+          <p className="m-0 text-[0.9375rem] text-muted-foreground">{line}</p>
         </div>
-      </details>
+      </div>
+      <EditingIn.Provider value={editingIn}>
+        <ShowsEmpty.Provider value={true}>{children}</ShowsEmpty.Provider>
+      </EditingIn.Provider>
     </section>
   );
 }

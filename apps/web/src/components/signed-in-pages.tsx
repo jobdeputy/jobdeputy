@@ -28,9 +28,9 @@ const PAGE_AT: Record<AppPagePath, (shown: Shown) => ReactNode> = {
   '/matches': () => <MatchesPage />,
   '/search': () => <SearchPage />,
   '/applications': () => <ApplicationsPage />,
-  '/profile': ({ profile, onSignedOut }) => (
+  '/profile': ({ profile }) => (
     <AtSection>
-      <ProfilePage profile={profile} onSignedOut={onSignedOut} />
+      <ProfilePage profile={profile} />
     </AtSection>
   ),
   '/resumes': () => <ResumesPage />,

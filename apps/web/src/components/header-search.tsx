@@ -54,7 +54,7 @@ const PAGES: { path: string; name: string; also: string }[] = [
   { path: SEARCH_TAB.path, name: JOBS_TABS[1].label, also: text.also.search },
   { path: APPLICATIONS_TAB.path, name: APPLICATIONS_TAB.label, also: text.also.applications },
   { path: '/profile', name: copy.youTabs.profile, also: text.also.profile },
-  { path: '/profile#preferences', name: text.preferences, also: text.also.roles },
+  { path: '/profile#preferences-roles', name: text.preferences, also: text.also.roles },
   { path: '/resumes', name: copy.youTabs.resumes, also: text.also.resumes },
   { path: SETTINGS.path, name: SETTINGS.label, also: text.also.settings },
   {
@@ -63,7 +63,7 @@ const PAGES: { path: string; name: string; also: string }[] = [
     also: text.also.assistants,
   },
   { path: '/settings/ai', name: copy.settingsPage.aiKey.title, also: text.also.aiKey },
-  { path: '/profile#delete-account', name: text.deleteAccount, also: text.also.deleteAccount },
+  { path: '/settings#delete-account', name: text.deleteAccount, also: text.also.deleteAccount },
 ];
 
 function openPage(path: string) {

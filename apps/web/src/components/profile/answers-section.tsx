@@ -13,7 +13,7 @@ import {
 } from '@jobdeputy/shared/applicant';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { ChoicesField, Field, SelectField } from '@/components/auth/fields.tsx';
+import { Field, SelectField } from '@/components/auth/fields.tsx';
 import { ClipboardIcon } from '@/components/icons.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -22,13 +22,16 @@ import {
   APPLICANT_KEY,
   type SavedAnswers,
   useApplicant,
+  useSearchPreferences,
   useVoluntary,
   VOLUNTARY_KEY,
 } from '@/lib/api/answers.ts';
+import { useProfile } from '@/lib/api/profile.ts';
 import { type Done, type FactRow, Facts, Group, GroupForm, isEmpty } from './group.tsx';
 import type { FieldSpec, FormSpec, Resource, SaveBody } from './profile-form.tsx';
 import { ProfileSection, stateOf } from './profile-section.tsx';
 import { QuestionsGroup } from './questions-group.tsx';
+import { CURRENCY_OF, type WorkCountry, workCountriesOf } from './work-countries.ts';
 
 /**
  * The Profile page's Application answers (#53, decision 0019): what application forms ask every
@@ -36,10 +39,24 @@ import { QuestionsGroup } from './questions-group.tsx';
  * answer "I don't wish to answer" until the person changes it). Anything left unanswered is left
  * for the person on the form; the line below says what is never answered for them.
  */
-export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
+export function ApplicationAnswers({
+  say,
+  bare = false,
+  pick = () => true,
+}: {
+  say: (words: string) => void;
+  bare?: boolean;
+  /** #1241: which of its groups to show (the page puts expected pay with the search). */
+  pick?: (id: string) => boolean;
+}) {
   const text = copy.profilePage.answers;
   const applicant = useApplicant();
   const voluntary = useVoluntary();
+  const profile = useProfile();
+  const search = useSearchPreferences();
+  // One work group for each country searched in (the US, the UK, India).
+  const countries = workCountriesOf(profile.data, search.data);
+  const currency = CURRENCY_OF[countries[0] ?? 'US'];
   const groups: {
     id: string;
     title: string;
@@ -48,13 +65,18 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
     rows?: (saved: SavedAnswers) => FactRow[];
     form: (saved: SavedAnswers, done: Done) => ReactNode;
   }[] = [
-    {
-      id: 'answers-work',
-      title: text.work.title,
+    ...countries.map((country) => ({
+      id: country === 'US' ? 'answers-work' : `answers-work-${country.toLowerCase()}`,
+      title:
+        countries.length === 1 && country === 'US'
+          ? text.work.title
+          : fill(text.work.titleFor, { country: text.work.countries[country].name }),
       query: applicant,
-      rows: workFacts,
-      form: (saved, done) => <WorkForm saved={saved} {...done} />,
-    },
+      rows: (saved: SavedAnswers) => workFacts(saved, country),
+      form: (saved: SavedAnswers, done: Done) => (
+        <WorkForm saved={saved} country={country} {...done} />
+      ),
+    })),
     {
       id: 'answers-availability',
       title: text.availability.title,
@@ -67,7 +89,7 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
       title: text.pay.title,
       query: applicant,
       rows: payFacts,
-      form: (saved, done) => <PayForm saved={saved} {...done} />,
+      form: (saved, done) => <PayForm saved={saved} currency={currency} {...done} />,
     },
     {
       id: 'answers-setup',
@@ -92,15 +114,17 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
   ];
   // The voluntary answers are not counted: the heading never says whether any is given.
   const saved = applicant.data;
+  const shown = groups.filter((group) => pick(group.id));
   return (
     <ProfileSection
       id="answers"
       icon={<ClipboardIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
-      {...(saved ? stateOf(...groups.map(({ rows }) => rows?.(saved) ?? [])) : {})}
+      {...(saved ? stateOf(...shown.map(({ rows }) => rows?.(saved) ?? [])) : {})}
+      bare={bare}
     >
-      {groups.map((group, at) => (
+      {shown.map((group, at) => (
         <Group
           key={group.id}
           id={group.id}
@@ -117,7 +141,7 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
             // The applicant groups share one read: only the first says it is loading or failed
             // (one alert, one Try again); the others wait quietly for it.
             at > 0 &&
-            groups[at - 1]?.query === group.query &&
+            shown[at - 1]?.query === group.query &&
             group.query.data === undefined ? null : (
               <QueryRegion
                 query={group.query}
@@ -145,10 +169,15 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
           editor={(done) => group.query.data && group.form(group.query.data, done)}
         />
       ))}
-      <QuestionsGroup say={say} />
-      <p className="mt-[34px] mb-0 border-t border-line pt-[21px] text-sm text-muted-foreground">
-        {text.neverGuessed}
-      </p>
+      {/* #1241: once on the page, with the other answers (the page shows this part in pieces). */}
+      {pick('answers-questions') && (
+        <>
+          <QuestionsGroup say={say} />
+          <p className="mt-[34px] mb-0 border-t border-line pt-[21px] text-sm text-muted-foreground">
+            {text.neverGuessed}
+          </p>
+        </>
+      )}
     </ProfileSection>
   );
 }
@@ -221,11 +250,13 @@ function workList(saved: SavedAnswers): UsAuthorization[] {
 }
 const US = 'US';
 export const usOf = (saved: SavedAnswers) => workList(saved).find((w) => w.country === US);
+const entryOf = (saved: SavedAnswers, country: string) =>
+  workList(saved).find((w) => w.country === country);
 
 type Salary = { min?: number; max?: number; currency?: string; period?: string };
 const salaryOf = (saved: SavedAnswers) => (saved.expectedSalary ?? {}) as Salary;
 /** The pay's currency: as saved, or US dollars. */
-const currencyOf = (saved: SavedAnswers) => salaryOf(saved).currency ?? 'USD';
+const currencyOf = (saved: SavedAnswers, fallback = 'USD') => salaryOf(saved).currency ?? fallback;
 
 export const yesNoOptions = () => {
   const text = copy.profilePage.answers;
@@ -249,40 +280,48 @@ const voluntaryOptions = (values: readonly string[], names: Record<string, strin
 
 // ---- Work authorization -------------------------------------------------------------------
 
-export const workSpec = applicantSpec(
-  {
-    authorized: {
-      read: (saved) => yesNoOf(usOf(saved)?.authorized),
-      paths: ['workAuthorization.0.authorized'],
-      invalid: errors.choiceInvalid,
-      missing: errors.bothWork,
+/** #1241: a country's work questions; its answers go first, so `workAuthorization.0` is them. */
+export const workSpecFor = (country: string) =>
+  applicantSpec(
+    {
+      authorized: {
+        read: (saved) => yesNoOf(entryOf(saved, country)?.authorized),
+        paths: ['workAuthorization.0.authorized'],
+        invalid: errors.choiceInvalid,
+        missing: errors.bothWork,
+      },
+      sponsorship: {
+        read: (saved) => yesNoOf(entryOf(saved, country)?.needsSponsorship),
+        paths: ['workAuthorization.0.needsSponsorship'],
+        invalid: errors.choiceInvalid,
+        missing: errors.bothWork,
+      },
     },
-    sponsorship: {
-      read: (saved) => yesNoOf(usOf(saved)?.needsSponsorship),
-      paths: ['workAuthorization.0.needsSponsorship'],
-      invalid: errors.choiceInvalid,
-      missing: errors.bothWork,
+    (body, answers) => {
+      const others = workList(body as SavedAnswers).filter((w) => w.country !== country);
+      if (answers.authorized === '' && answers.sponsorship === '') {
+        body.workAuthorization = others;
+        return;
+      }
+      // The US first, so the schema's paths (`workAuthorization.0…`) are this form's fields; an
+      // unanswered half is sent empty, and the schema asks for it.
+      const us: UsAuthorization = { country };
+      if (answers.authorized !== '') us.authorized = answers.authorized === 'yes';
+      if (answers.sponsorship !== '') us.needsSponsorship = answers.sponsorship === 'yes';
+      body.workAuthorization = [us, ...others];
     },
-  },
-  (body, answers) => {
-    const others = workList(body as SavedAnswers).filter((w) => w.country !== US);
-    if (answers.authorized === '' && answers.sponsorship === '') {
-      body.workAuthorization = others;
-      return;
-    }
-    // The US first, so the schema's paths (`workAuthorization.0…`) are this form's fields; an
-    // unanswered half is sent empty, and the schema asks for it.
-    const us: UsAuthorization = { country: US };
-    if (answers.authorized !== '') us.authorized = answers.authorized === 'yes';
-    if (answers.sponsorship !== '') us.needsSponsorship = answers.sponsorship === 'yes';
-    body.workAuthorization = [us, ...others];
-  },
-);
+  );
 
-function WorkForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
-  const text = copy.profilePage.answers.work;
+export const workSpec = workSpecFor(US);
+
+function WorkForm({
+  saved,
+  country,
+  ...done
+}: Done & { saved: SavedAnswers; country: WorkCountry }) {
+  const text = copy.profilePage.answers.work.countries[country];
   return (
-    <GroupForm spec={workSpec} profile={saved} {...done}>
+    <GroupForm spec={workSpecFor(country)} profile={saved} {...done}>
       {(bind) => (
         <>
           <SelectField
@@ -348,60 +387,62 @@ function AvailabilityForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
 
 // ---- Pay ----------------------------------------------------------------------------------
 
-const paySpec = applicantSpec(
-  {
-    min: {
-      read: (saved) => (salaryOf(saved).min === undefined ? '' : String(salaryOf(saved).min)),
-      norm: plainNumber,
-      paths: ['expectedSalary.min', 'expectedSalary.currency'],
-      invalid: errors.minInvalid,
-      missing: errors.minMissing,
+/** #1241: a new pay is in the main search country's currency (USD, GBP, INR). */
+const paySpecFor = (fallback: string) =>
+  applicantSpec(
+    {
+      min: {
+        read: (saved) => (salaryOf(saved).min === undefined ? '' : String(salaryOf(saved).min)),
+        norm: plainNumber,
+        paths: ['expectedSalary.min', 'expectedSalary.currency'],
+        invalid: errors.minInvalid,
+        missing: errors.minMissing,
+      },
+      max: {
+        read: (saved) => (salaryOf(saved).max === undefined ? '' : String(salaryOf(saved).max)),
+        norm: plainNumber,
+        paths: ['expectedSalary.max'],
+        invalid: errors.maxInvalid,
+      },
+      period: {
+        read: (saved) => offeredOf(salaryOf(saved).period, ['year', 'hour']) || 'year',
+        paths: ['expectedSalary.period'],
+        invalid: errors.choiceInvalid,
+      },
     },
-    max: {
-      read: (saved) => (salaryOf(saved).max === undefined ? '' : String(salaryOf(saved).max)),
-      norm: plainNumber,
-      paths: ['expectedSalary.max'],
-      invalid: errors.maxInvalid,
+    (body, answers) => {
+      // No amounts: no pay (the period means nothing without one).
+      if (answers.min === '' && answers.max === '') {
+        delete body.expectedSalary;
+        return;
+      }
+      // In the currency the fields name: the saved one, else the main search country's.
+      const salary: Record<string, unknown> = {
+        currency: currencyOf(body as SavedAnswers, fallback),
+        period: answers.period,
+      };
+      const min = wholeOrTyped(answers.min);
+      const max = wholeOrTyped(answers.max);
+      if (min !== undefined) salary.min = min;
+      if (max !== undefined) salary.max = max;
+      body.expectedSalary = salary;
     },
-    period: {
-      read: (saved) => offeredOf(salaryOf(saved).period, ['year', 'hour']) || 'year',
-      paths: ['expectedSalary.period'],
-      invalid: errors.choiceInvalid,
-    },
-  },
-  (body, answers) => {
-    // No amounts: no pay (the period means nothing without one).
-    if (answers.min === '' && answers.max === '') {
-      delete body.expectedSalary;
-      return;
-    }
-    // In the currency the fields name: the saved one, else US dollars (the US-only launch).
-    const salary: Record<string, unknown> = {
-      currency: currencyOf(body as SavedAnswers),
-      period: answers.period,
-    };
-    const min = wholeOrTyped(answers.min);
-    const max = wholeOrTyped(answers.max);
-    if (min !== undefined) salary.min = min;
-    if (max !== undefined) salary.max = max;
-    body.expectedSalary = salary;
-  },
-);
+  );
 
-function PayForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
+function PayForm({ saved, currency, ...done }: Done & { saved: SavedAnswers; currency: string }) {
   const text = copy.profilePage.answers.pay;
   const periods = Object.entries(text.periods).map(([value, label]) => ({ value, label }));
   return (
-    <GroupForm spec={paySpec} profile={saved} {...done}>
+    <GroupForm spec={paySpecFor(currency)} profile={saved} {...done}>
       {(bind) => (
         <>
           <Field
-            label={fill(text.min, { currency: currencyOf(saved) })}
+            label={fill(text.min, { currency: currencyOf(saved, currency) })}
             inputMode="numeric"
             {...bind('min')}
           />
           <Field
-            label={fill(text.max, { currency: currencyOf(saved) })}
+            label={fill(text.max, { currency: currencyOf(saved, currency) })}
             hint={text.maxHint}
             inputMode="numeric"
             {...bind('max')}
@@ -440,19 +481,12 @@ const setupSpec = applicantSpec(
 
 function SetupForm({ saved, ...done }: Done & { saved: SavedAnswers }) {
   const text = copy.profilePage.answers.setup;
-  const setups = WORK_SETUPS.map((value) => ({ value, label: text.setupNames[value] ?? value }));
+  // #1241: remote, hybrid or on-site is asked once, in What you're looking for (Your search);
+  // its save fills this answer too (`syncWorkSetups`), so it is kept here as saved.
   return (
     <GroupForm spec={setupSpec} profile={saved} {...done}>
       {(bind) => (
-        <>
-          <ChoicesField
-            label={text.setups}
-            options={setups}
-            className="col-span-full"
-            {...bind('setups')}
-          />
-          <SelectField label={text.relocate} options={yesNoOptions()} {...bind('relocate')} />
-        </>
+        <SelectField label={text.relocate} options={yesNoOptions()} {...bind('relocate')} />
       )}
     </GroupForm>
   );
@@ -626,12 +660,12 @@ const yesNoText = (value: unknown) => {
   return value === true ? text.yes : value === false ? text.no : undefined;
 };
 
-function workFacts(saved: SavedAnswers): FactRow[] {
-  const text = copy.profilePage.answers.work;
-  const us = usOf(saved);
+function workFacts(saved: SavedAnswers, country: WorkCountry = 'US'): FactRow[] {
+  const text = copy.profilePage.answers.work.countries[country];
+  const entry = entryOf(saved, country);
   return [
-    [text.authorizedFact, yesNoText(us?.authorized)],
-    [text.sponsorshipFact, yesNoText(us?.needsSponsorship)],
+    [text.authorizedFact, yesNoText(entry?.authorized)],
+    [text.sponsorshipFact, yesNoText(entry?.needsSponsorship)],
   ];
 }
 
@@ -686,17 +720,8 @@ function payFacts(saved: SavedAnswers): FactRow[] {
 
 function setupFacts(saved: SavedAnswers): FactRow[] {
   const text = copy.profilePage.answers.setup;
-  // Only the setups the form offers, as it keeps them on a save.
-  const setups = Array.isArray(saved.workSetups)
-    ? (saved.workSetups as string[]).filter((s) => (WORK_SETUPS as readonly string[]).includes(s))
-    : [];
-  return [
-    [
-      text.setups,
-      setups.length ? setups.map((s) => text.setupNames[s] ?? s).join(', ') : undefined,
-    ],
-    [text.relocateFact, yesNoText(saved.willingToRelocate)],
-  ];
+  // #1241: only relocation; remote, hybrid or on-site is shown once, in Your search.
+  return [[text.relocateFact, yesNoText(saved.willingToRelocate)]];
 }
 
 function otherFacts(saved: SavedAnswers): FactRow[] {
