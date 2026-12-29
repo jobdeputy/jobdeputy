@@ -50,6 +50,37 @@ export async function expectNoAccessibilityViolations(page: Page, within?: strin
   const results = await (within ? axe.include(within) : axe)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
+  // Partly under the header or the menu bar only because of where the page is scrolled: looked at
+  // again in the middle of the window. One that is still too small, or covered, there stays.
+  for (const violation of results.violations.filter((v) => v.id === 'target-size')) {
+    const left: typeof violation.nodes = [];
+    for (const node of violation.nodes) {
+      const obscured = node.any.some((check) => check.message.includes('obscured'));
+      const target = node.target.length === 1 ? node.target[0] : undefined;
+      if (obscured && typeof target === 'string') {
+        const from = await page.evaluate((selector) => {
+          const { scrollX, scrollY } = window;
+          document
+            .querySelector(selector)
+            ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+          return { scrollX, scrollY };
+        }, target);
+        const again = await new AxeBuilder({ page })
+          .include(target)
+          .withRules(['target-size'])
+          .analyze();
+        await page.evaluate(
+          ({ scrollX, scrollY }) =>
+            window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' }),
+          from,
+        );
+        if (again.violations.length === 0) continue;
+      }
+      left.push(node);
+    }
+    violation.nodes = left;
+  }
+  results.violations = results.violations.filter((v) => v.nodes.length > 0);
   // Each violation with the elements it found and axe's reason (colours and ratio for contrast),
   // so a CI log says what to fix without reproducing it.
   expect(

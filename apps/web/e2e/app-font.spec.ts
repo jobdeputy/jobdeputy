@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { expectNoAccessibilityViolations } from './checks.ts';
 import { openSettings, SCREENS, showScreen, toJobs } from './screens.ts';
 
 /** #1251: the signed-in app is in Inter, from our own site; the public pages keep their fonts. */
@@ -95,4 +96,52 @@ test('the set-up keeps the public pages’ font (#1251)', async ({ page }) => {
   await showScreen(page, setUp);
   expect(await fonts(page, 'main h1')).not.toContain('Inter');
   expect((await inter(page)).loaded).toBe(0);
+});
+
+// 18px ones pass or fail axe with the space around them, which the font changed.
+test('the choices of AI model are 24px targets, whatever is around them (#1251)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const model = SCREENS.find((screen) => screen.name === 'ai-model');
+  if (!model) throw new Error('There is no ai-model screen.');
+  await showScreen(page, model);
+  const sizes = await page
+    .getByRole('main')
+    .locator('input[type="radio"]')
+    .evaluateAll((all) =>
+      all.map((each) => {
+        const { width, height } = each.getBoundingClientRect();
+        return Math.min(width, height);
+      }),
+    );
+  expect(sizes.length).toBeGreaterThan(0);
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(24);
+});
+
+// #1251: the check passes what is only scrolled under the header, and nothing that is always covered.
+test('the accessibility check still finds a button that is always covered', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.evaluate(() => {
+    const at = (tag: string, top: string, id: string) => {
+      const each = document.createElement(tag);
+      each.id = id;
+      Object.assign(each.style, {
+        position: 'fixed',
+        left: '0',
+        top,
+        width: '120px',
+        height: '40px',
+        zIndex: '9999',
+      });
+      return each;
+    };
+    const covered = at('button', '200px', 'covered');
+    covered.textContent = 'Covered';
+    const over = at('button', '210px', 'over');
+    over.textContent = 'Over';
+    document.body.append(covered, over);
+  });
+  await expect(expectNoAccessibilityViolations(page)).rejects.toThrow(/target-size [^\n]*#covered/);
 });

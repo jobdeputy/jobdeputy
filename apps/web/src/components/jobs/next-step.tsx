@@ -197,7 +197,7 @@ export function NextStep({
       <Alert said={run.refusal} />
       <ApplyFailure apply={apply} />
       <div className="grid gap-1">
-        <div className="flex flex-wrap items-center gap-x-5">
+        <div className="flex flex-wrap items-center gap-x-4">
           {quietApply && (
             <ApplyLink apply={apply} className={QUIET_LINK}>
               {untailored ? text.withoutTailoring : applyText.manual}
