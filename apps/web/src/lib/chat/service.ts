@@ -25,12 +25,17 @@ function readChat(auth: Auth): ReadChat {
   };
 }
 
-/** The chat's endpoint; null or undefined where there is none, or until that is known. */
-export function useChatEndpoint(): ChatEndpoint | null | undefined {
+/** The read of whether the site has a chat: null where it has none. */
+export function useChatSite() {
   const provided = useContext(ChatContext);
   const auth = useAuth();
   const read = useMemo(() => provided ?? readChat(auth), [provided, auth]);
-  // Public: the same for everyone, so it is read once for the page. A failed read is "no chat"
-  // until the page asks again (a focus, a reconnect).
-  return useQuery({ queryKey: ['chat-endpoint'], queryFn: read, staleTime: Infinity }).data;
+  // Public: the same for everyone, so it is read once for the page. After a failed read the page
+  // asks again on a focus or a reconnect.
+  return useQuery({ queryKey: ['chat-endpoint'], queryFn: read, staleTime: Infinity });
+}
+
+/** The chat's endpoint; null or undefined where there is none, or until that is known. */
+export function useChatEndpoint(): ChatEndpoint | null | undefined {
+  return useChatSite().data;
 }

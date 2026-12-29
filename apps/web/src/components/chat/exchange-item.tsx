@@ -1,8 +1,10 @@
-import type { MouseEvent } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
-import { Answer } from '@/components/chat/answer.tsx';
+import { Answer, spokenAnswer } from '@/components/chat/answer.tsx';
 import { ChangeCard } from '@/components/chat/change-card.tsx';
+import { DeputyFace } from '@/components/chat/chat-deputy.tsx';
 import { problemWords } from '@/components/chat/words.ts';
+import { AgainIcon, CopyIcon } from '@/components/icons.tsx';
 import { TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
@@ -35,46 +37,121 @@ export function ExchangeItem({
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-3 text-[0.9375rem] leading-normal">
       {notices.includes('older_dropped') && <p className={NOTE}>{text.notices.older_dropped}</p>}
-      <div className="ms-8 justify-self-end rounded-[18px] bg-paper-deep px-[15px] py-2.5">
+      <div className="ms-8 justify-self-end rounded-[18px_18px_5px_18px] bg-green-soft px-[15px] py-2.5">
         <span className="sr-only">{text.you}: </span>
         <p className="m-0 whitespace-pre-wrap">{message}</p>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        <span className="sr-only">{text.deputy}: </span>
-        {answer.trim() !== '' && (
-          <Answer text={answer} {...(links ? { links } : {})} onOpen={onOpen} />
-        )}
-        {cards.map((card, at) => (
-          <ChangeCard
-            // biome-ignore lint/suspicious/noArrayIndexKey: by place, as an answer only adds to them.
-            key={at}
-            card={card}
-            onOpen={onOpen}
-            onConfirm={() => onConfirm(at)}
-            onDismiss={() => onDismiss(at)}
-          />
-        ))}
-        {state === 'answering' && answer.trim() === '' && <p className={NOTE}>{text.answering}</p>}
-        {state === 'stopped' && <p className={NOTE}>{text.stopped}</p>}
-        {notices
-          .filter((notice) => notice !== 'older_dropped' && answer.trim() !== '')
-          .map((notice) => (
-            <p key={notice} className={NOTE}>
-              {text.notices[notice]}
-            </p>
+      <div className="flex min-w-0 items-start gap-3">
+        <DeputyFace />
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 pt-1">
+          <span className="sr-only">{text.deputy}: </span>
+          {answer.trim() !== '' && (
+            <Answer text={answer} {...(links ? { links } : {})} onOpen={onOpen} />
+          )}
+          {cards.map((card, at) => (
+            <ChangeCard
+              // biome-ignore lint/suspicious/noArrayIndexKey: by place, as an answer only adds to them.
+              key={at}
+              card={card}
+              onOpen={onOpen}
+              onConfirm={() => onConfirm(at)}
+              onDismiss={() => onDismiss(at)}
+            />
           ))}
-        {state === 'failed' && (
-          <Problem
-            {...problemWords(problem ?? { code: 'unknown' })}
-            partial={answer.trim() !== ''}
-            last={last}
-            onOpen={onOpen}
-            onRetry={onRetry}
-            onSignIn={onSignIn}
-          />
-        )}
+          {state === 'answering' && answer.trim() === '' && (
+            <p className={NOTE}>{text.answering}</p>
+          )}
+          {state === 'stopped' && <p className={NOTE}>{text.stopped}</p>}
+          {notices
+            .filter((notice) => notice !== 'older_dropped' && answer.trim() !== '')
+            .map((notice) => (
+              <p key={notice} className={NOTE}>
+                {text.notices[notice]}
+              </p>
+            ))}
+          {(state === 'failed' || (state === 'done' && problem)) && (
+            <Problem
+              {...problemWords(problem ?? { code: 'unknown' })}
+              partial={state === 'failed' && answer.trim() !== ''}
+              last={last}
+              onOpen={onOpen}
+              onRetry={onRetry}
+              onSignIn={onSignIn}
+            />
+          )}
+          {(state === 'done' || state === 'stopped') && answer.trim() !== '' && (
+            <Tools
+              read={() => spokenAnswer(answer, links)}
+              // Never one that suggested a change: it may have been made.
+              {...(last && state === 'done' && !problem && cards.length === 0
+                ? { onAgain: onRetry }
+                : {})}
+            />
+          )}
+        </div>
       </div>
     </li>
+  );
+}
+
+/** How long the button says Copied. */
+const COPIED_MS = 2000;
+
+/** Under a finished answer: copy it, and ask again. */
+function Tools({ read, onAgain }: { read: () => string; onAgain?: () => void }) {
+  const text = copy.chat;
+  const [said, setSaid] = useState('');
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  async function copyIt() {
+    let words: string = text.copied;
+    try {
+      await navigator.clipboard.writeText(read());
+    } catch {
+      // No clipboard (an insecure page, or refused).
+      words = text.copyFailed;
+    }
+    setSaid(words);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaid(''), COPIED_MS);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-0.5 min-[380px]:-ms-2.5">
+      <Tool label={text.copyAnswer} onPress={() => void copyIt()}>
+        <CopyIcon className="size-[18px]" />
+      </Tool>
+      {onAgain && (
+        <Tool label={text.retry} onPress={onAgain}>
+          <AgainIcon className="size-[18px]" />
+        </Tool>
+      )}
+      {/* Its own status: the chat's says another answer is on its way. */}
+      <span role="status" className="text-[0.8125rem] text-ink-soft">
+        {said}
+      </span>
+    </div>
+  );
+}
+
+function Tool({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onPress}
+      className="grid size-10 cursor-pointer place-items-center rounded-full bg-transparent text-ink-soft outline-none hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    >
+      {children}
+    </button>
   );
 }
 

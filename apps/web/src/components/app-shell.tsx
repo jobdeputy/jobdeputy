@@ -17,6 +17,7 @@ import {
 } from '@/components/icons.tsx';
 import {
   APPLICATIONS_TAB,
+  ASK_PAGE,
   HOME_PAGE,
   JOBS_TABS,
   MATCHES_TAB,
@@ -53,6 +54,7 @@ export const SETTINGS_PAGES = [
 /** Every page of the app, at its own address; `label` names it in the browser's tab. */
 export const PAGES = [
   TODAY_PAGE,
+  ASK_PAGE,
   ...JOBS_TABS,
   APPLICATIONS_TAB,
   ...YOU_TABS,
@@ -134,7 +136,10 @@ export function pageAt(path: string): AppPage {
   return findPage(path) ?? HOME_PAGE;
 }
 
-/** The place marked in the menu at this path (Settings is one); none on the consent page. */
+/**
+ * The place marked in the menu at this path (Settings is one); none on the consent page, nor on Ask
+ * deputy, whose link is the chat's own (components/chat/chat.tsx).
+ */
 export function placeAt(path: string): Place | undefined {
   if (path === CONSENT_PAGE_PATH) return undefined;
   const page = pageAt(path);
@@ -142,7 +147,7 @@ export function placeAt(path: string): Place | undefined {
 }
 
 /** A click on the menu: the page opens from its top, wherever the last one was scrolled to. */
-function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
+export function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
   followLink(event, path);
   // Left to the browser (a new tab): this page stays as it is.
   if (event.defaultPrevented) document.documentElement.scrollTop = 0;
@@ -215,7 +220,7 @@ export function AppNav({
             </Fragment>
           ))}
           {/* Empty, it is no item at all. */}
-          {/* #1204: from md up the chat's button is Ask deputy, so this item is then empty. */}
+          {/* #1204: from md up the chat's link is Ask deputy, so this item is then empty. */}
           <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
         </ul>
       </div>

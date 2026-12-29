@@ -1280,12 +1280,22 @@ export const SCREENS: Screen[] = [
     false,
   ),
   chatScreen('ai-model-chat', toChatKey, false),
-  // #857: the chat's panel, in each of its states.
+  // #857: the chat's page, in each of its states.
   chatScreen('chat-no-key', async (page) => {
     await toJobs(page);
     await openChat(page);
-    await chatPanel(page).getByRole('link', { name: 'Add your key' }).waitFor();
+    await chatPanel(page).getByRole('link', { name: 'I already have a key' }).waitFor();
   }),
+  // #1217: the guide to getting a key, longer than the window.
+  chatScreen(
+    'chat-key-guide',
+    async (page) => {
+      await toJobs(page);
+      await openChat(page);
+      await toKeyGuide(page);
+    },
+    false,
+  ),
   chatScreen('chat-checking', async (page) => {
     await toChatKey(page, madeUpKey('still-checking'));
     await openChat(page);
@@ -1306,6 +1316,19 @@ export const SCREENS: Screen[] = [
     await askChat(page, 'What should I apply to today?');
     await answered(page);
   }),
+  // #1217: the chat at night, empty and with an answer.
+  ...(['ready', 'answer'] as const).map((which) => ({
+    ...chatScreen(`chat-${which}-night`, async (page: Page) => {
+      await toChatReady(page);
+      if (which === 'ready') return;
+      await askChat(page, 'What should I apply to today?');
+      await answered(page);
+    }),
+    before: async (page: Page) => {
+      await turnChatOn(page);
+      await chooseNight(page);
+    },
+  })),
   chatScreen('chat-answering', async (page) => {
     await toChatReady(page);
     await answerWith(page, 'slow');
@@ -1896,7 +1919,7 @@ async function toAiModel(page: Page, from = toJobs) {
 
 /**
  * #857: a screen of a site that has the in-app chat (the test build's has it only when asked, as
- * prod has none). At the window's size where the panel is open: it is fixed to it.
+ * prod has none). At the window's size on the chat's page, which fills it.
  */
 function chatScreen(name: string, steps: (page: Page) => Promise<void>, windowOnly = true): Screen {
   return {
@@ -1922,19 +1945,16 @@ export async function answerWith(page: Page, how: string | null) {
   }, how);
 }
 
-/** The chat, beside the page or over it. */
+/** #1217: the chat's page. */
 export function chatPanel(page: Page): Locator {
-  const name = 'Ask deputy';
-  return page
-    .getByRole('dialog', { name, exact: true })
-    .or(page.getByRole('complementary', { name, exact: true }));
+  return page.getByRole('region', { name: 'Ask deputy', exact: true });
 }
 
-/** #1204: Ask deputy in the side menu from 768px; on a phone, Chat in the bar at the foot. */
+/** #1204: Ask deputy in the side menu from 768px; on a phone, in the bar at the foot. */
 export const chatButton = (page: Page) =>
   page
     .getByRole('navigation', { name: 'Primary' })
-    .getByRole('button', { name: /^(Ask deputy|Chat)$/ })
+    .getByRole('link', { name: 'Ask deputy', exact: true })
     .filter({ visible: true });
 
 export async function openChat(page: Page) {
@@ -1978,7 +1998,13 @@ async function replaceChatKey(page: Page, apiKey: string) {
   await saveChatKey(page, apiKey);
 }
 
-/** The panel asking for the agreement: taken back on the key's card. */
+export async function toKeyGuide(page: Page) {
+  await press(chatPanel(page).getByRole('button', { name: 'Show me how to get a key' }));
+  await chatPanel(page).getByRole('heading', { name: 'How to get your AI key' }).waitFor();
+  await settled(page);
+}
+
+/** The page asking for the agreement: taken back on the key's card. */
 export async function toChatAgreement(page: Page) {
   await toChatKey(page);
   await press(page.getByRole('button', { name: 'Stop using it for the chat for OpenAI' }));
@@ -1987,7 +2013,7 @@ export async function toChatAgreement(page: Page) {
   await chatPanel(page).getByRole('button', { name: 'Start chatting' }).waitFor();
 }
 
-/** A key that works, on Matches, the panel open and empty. */
+/** A key that works, from Jobs, the chat open and empty. */
 export async function toChatReady(page: Page) {
   await toChatKey(page);
   await openPlace(page, 'Jobs');

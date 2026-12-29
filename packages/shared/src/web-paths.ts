@@ -7,6 +7,7 @@
  */
 export const APP_ONLY_PATHS = [
   '/today',
+  '/ask',
   '/search',
   '/matches',
   '/applications',

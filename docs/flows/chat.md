@@ -2,7 +2,7 @@
 
 A signed-in person sends a message and reads the answer as it is written. JobDeputy keeps no message text: the conversation lives in the browser tab. Decision: [0036](../decisions/0036-in-app-chat-on-the-persons-own-key.md).
 
-**Built (slices 2 to 4):** the endpoint, its limits, the person's agreement for their key, the reply by the model on that key, which can look things up in JobDeputy and suggest a change, and the web app's panel, where the person makes a suggested change or not. On in dev and on personal and PR stacks, off in prod. It has never run against a real provider: every test uses the pretend `stub` one, and the web app's tests a pretend endpoint.
+**Built (slices 2 to 4):** the endpoint, its limits, the person's agreement for their key, the reply by the model on that key, which can look things up in JobDeputy and suggest a change, and the web app's page, where the person makes a suggested change or not. On in dev and on personal and PR stacks, off in prod. It has never run against a real provider: every test uses the pretend `stub` one, and the web app's tests a pretend endpoint.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -198,15 +198,17 @@ No other write, and no right to Bedrock. The routes' code also asks for the name
 
 ## In the web app
 
-**Where.** A **Chat** button in the menu, after the places: beside the page on a wide screen, in the bar at the foot of a phone's. The panel opens beside the page from 1280px, as a region the page makes room for, and over it below that, as a dialog (the whole screen on a phone). It stays as it is from page to page. It is not in the set-up, nor on the page that lets an assistant in.
+**Where** (#1217). A page of its own, `/ask`, in the middle of the app like the others. Its link, **Ask deputy**, is in the menu after Dashboard, and last in the bar at the foot of a phone's. The conversation belongs to the app, not to the page: an answer on its way, and what is written and not sent, are still there after a look at another page. Where the site has no chat (prod), there is no link, and `/ask` opens Dashboard. It is not in the set-up, nor on the page that lets an assistant in.
 
-**What it asks for first.** The endpoint's own rule, read from `GET /me/ai-keys` and `/me/ai-settings` (`chatKey`): one line and one next step for no key, a key not chosen, one being checked, one that failed, and one without the agreement. The agreement is asked for in the words of the key's form, and taken back on the key's card in Settings. A key saved where the chat is on is asked for both at once, in one sentence, and the save sends `chatConsent: true` with it.
+**The page.** Before the first message: the deputy, a greeting by name, the box, and four questions to start with, which a press asks. After it: the conversation, which scrolls inside the page, over the box. A finished answer can be copied; the last can be asked again in its place, unless it suggested a change. A line under the box says which AI provider gets the message.
 
-**The ready asks** ("What should I apply to today?") are plain links to the app's pages: no AI, with or without a key.
+**What it asks for first.** The endpoint's own rule, read from `GET /me/ai-keys` and `/me/ai-settings` (`chatKey`): one line and one next step for a key not chosen, one being checked, one that failed, and one without the agreement. With no key, it says what a key is and opens a guide (`key-guide.tsx`): where to make one at OpenAI or Anthropic, step by step, what it costs, and the way to add it. The agreement is asked for in the words of the key's form, and taken back on the key's card in Settings. A key saved where the chat is on is asked for both at once, in one sentence, and the save sends `chatConsent: true` with it.
+
+**The ready asks** are plain links to the app's pages, with no AI: shown while there is no key that can answer.
 
 **The conversation** is in `sessionStorage` under `jobdeputy.chat:<user ID>` (the token's `sub`), and nowhere else: never in `localStorage`.
 
-- It survives a reload. It goes with New conversation, at sign-out, when the app opens with nobody signed in, and when someone else signs in in the same tab.
+- It survives a reload. It goes with New chat, at sign-out, when the app opens with nobody signed in, and when someone else signs in in the same tab.
 - It is saved in the step that changes it, so nothing is left to save after a sign-out. An answer on its way is given up then.
 - What is sent is trimmed to the last 10 exchanges and 24,000 characters, whole exchanges only (`turnsToSend`). The first time something is left out, the conversation says so, once. A message that got no answer isn't sent again with the next one.
 - A browser that reopens a closed tab may bring its `sessionStorage` back: that is the browser's, and out of the app's hands.
@@ -242,7 +244,7 @@ Any other address is plain text shown in full, whatever words it was given.
 |---|---|
 | The contract | `packages/shared/src/chat.ts` |
 | The web app: the stream's reader, the conversation in the tab | `apps/web/src/lib/chat/` |
-| The web app: the button, the panel, its states, what an answer may show | `apps/web/src/components/chat/` |
+| The web app: the menu's link, the page, its states, the key guide, what an answer may show | `apps/web/src/components/chat/` |
 | The test build's endpoint, with a switch for each problem | `apps/web/src/lib/api/fake-chat.ts` |
 | The function | `apps/api/src/chat.ts` |
 | The chat agreement: given, withdrawn, stored | `apps/api/src/ai.ts`, `packages/db/src/ai-key-repository.ts` (`setChatConsent`) |

@@ -1,14 +1,13 @@
 import type { ChatChange } from '@jobdeputy/shared/chat';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ApiClient, ApiError } from '../src/lib/api/client.ts';
 import { type JobSummary, type Matches, matchesKey } from '../src/lib/api/jobs.ts';
-import { ask, KEPT, openChat, panel, wide, withKey } from './open-chat.tsx';
+import { ask, KEPT, openChat, panel, withKey } from './open-chat.tsx';
 
 /** #857 (0036, Decision 4): a change the chat suggests: nothing is changed without the person's click. */
 
-beforeEach(() => wide(false));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -138,7 +137,7 @@ describe.each(KINDS)('a card for %s', (kind) => {
       expect(document.getElementById(describedBy)?.textContent).toMatch(NAMES[kind]);
     }
     await waitFor(() =>
-      expect(within(panel()).getByText(/1 change is waiting for you to choose/)).toBeTruthy(),
+      expect(within(document.body).getByText(/1 change is waiting for you to choose/)).toBeTruthy(),
     );
     expect(writes()).toEqual([]);
   });
@@ -289,7 +288,7 @@ describe('a card', () => {
     });
     press('Make this change');
     await waitFor(() => expect(writes()).toHaveLength(1));
-    fireEvent.click(within(panel()).getByRole('button', { name: 'New conversation' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'New chat' }));
     how.answer = 'card-roles';
     await ask('And my roles?');
     const next = await within(panel()).findByRole('group', { name: NAMES.roles });

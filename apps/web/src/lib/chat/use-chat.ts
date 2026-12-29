@@ -27,7 +27,7 @@ export interface ChatState {
   send: (message: string) => void;
   /** Ends the answer on its way; what has arrived stays. */
   stop: () => void;
-  /** Asks the last message again, in place of its failed answer. */
+  /** Asks the last message again, in place of its answer (never one with a card: it may be made). */
   retry: () => void;
   /** New conversation: this one is forgotten. */
   clear: () => void;
@@ -36,6 +36,8 @@ export interface ChatState {
   /** Puts a card away: nothing is changed. */
   dismiss: (exchange: number, card: number) => void;
 }
+
+const withoutProblem = ({ problem: _, ...each }: Exchange): Exchange => each;
 
 /** What an event adds to an exchange; nothing for the others. */
 function added(exchange: Exchange, event: ChatEvent): Partial<Exchange> {
@@ -72,6 +74,8 @@ export function useChat(
   // effect: one still waiting at sign-out would keep the conversation again after it was forgotten.
   const current = useRef(exchanges);
   const running = useRef<AbortController | null>(null);
+  /** The whole answer being asked again: back in its place if nothing comes instead of it. */
+  const replaced = useRef<Exchange | undefined>(undefined);
   const ended = useRef(onEnd);
   const chosen = useRef(onCard);
   useEffect(() => {
@@ -103,7 +107,8 @@ export function useChat(
   }, []);
 
   const ask = useCallback(
-    async (before: Exchange[], message: string) => {
+    async (before: Exchange[], message: string, again?: Exchange) => {
+      replaced.current = again;
       const control = new AbortController();
       running.current = control;
       const { turns, older } = turnsToSend(before);
@@ -126,9 +131,15 @@ export function useChat(
       };
       const end = (part: Pick<Exchange, 'state'> & { problem?: ChatProblem }) => {
         if (running.current !== control) return;
-        change(part);
+        const old = replaced.current;
+        const kept = part.state === 'failed' && exchange().answer.trim() === '' ? old : undefined;
+        if (kept) {
+          const back = { ...kept, ...(part.problem ? { problem: part.problem } : {}) };
+          update(current.current.map((each) => (each.id === id ? back : each)));
+        } else change(part);
+        replaced.current = undefined;
         running.current = null;
-        ended.current(exchange());
+        ended.current(kept ? { ...exchange(), state: 'failed' } : exchange());
       };
       update([...before, asked]);
       const limit = setTimeout(() => {
@@ -165,14 +176,20 @@ export function useChat(
     (message: string) => {
       const text = message.trim();
       if (running.current || text === '') return;
-      void ask(current.current, text);
+      // What went wrong asking an earlier one again is over.
+      void ask(
+        current.current.map((each) => (each.state === 'done' ? withoutProblem(each) : each)),
+        text,
+      );
     },
     [ask],
   );
   const retry = useCallback(() => {
     const last = current.current.at(-1);
-    if (running.current || last?.state !== 'failed') return;
-    void ask(current.current.slice(0, -1), last.message);
+    const again = last?.state === 'failed' || (last?.state === 'done' && !last.cards?.length);
+    if (running.current || !last || !again) return;
+    const whole = last.state === 'done' ? last : undefined;
+    void ask(current.current.slice(0, -1), last.message, whole && withoutProblem(whole));
   }, [ask]);
   const stop = useCallback(() => {
     const control = running.current;
@@ -180,6 +197,13 @@ export function useChat(
     if (!control || !last) return;
     running.current = null;
     control.abort();
+    const old = last.answer.trim() === '' ? replaced.current : undefined;
+    replaced.current = undefined;
+    if (old) {
+      update([...current.current.slice(0, -1), old]);
+      ended.current({ ...old, state: 'stopped' });
+      return;
+    }
     const stopped: Exchange = { ...last, state: 'stopped' };
     update([...current.current.slice(0, -1), stopped]);
     ended.current(stopped);

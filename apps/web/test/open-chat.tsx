@@ -9,15 +9,6 @@ import { renderApp } from './render-app.tsx';
 
 /** #857: the app with its chat open, for the tests of the chat (Chat, ChatCard). */
 
-export function wide(matches: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: matches && query === '(min-width: 1280px)',
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
-}
-
 // From repeated letters, so no secret scanner mistakes it for a real key.
 export const KEY = `sk-test-${'x'.repeat(24)}1234`;
 export const EMAIL = 'alex@example.com';
@@ -36,7 +27,7 @@ export async function withKey(
   if (choose) await api.request('PUT', '/me/ai-settings', { defaultSource: 'openai', version: 0 });
 }
 
-/** The app of someone set up, on Today, its chat opened. */
+/** The app of someone set up, on Today, then its chat opened. */
 export async function openChat({
   answer = null,
   setUp = (api) => withKey(api),
@@ -65,20 +56,21 @@ export async function openChat({
 }
 
 /**
- * The chat's button in the phone's menu bar, the last of the menu's "Ask deputy" buttons (the side
+ * The chat's link in the phone's menu bar, the last of the menu's "Ask deputy" links (the side
  * menu, from 768px, has its own; #1219: one name for the chat everywhere). The test page has no
  * CSS, so both are there.
  */
-export const barChat = (hidden = false) =>
-  within(screen.getByRole('navigation', { name: 'Primary', hidden }))
-    .getAllByRole('button', { name: 'Ask deputy', hidden })
+export const barChat = () =>
+  within(screen.getByRole('navigation', { name: 'Primary' }))
+    .getAllByRole('link', { name: 'Ask deputy' })
     .at(-1) as HTMLElement;
 export const menuChat = async () => {
-  await screen.findByRole('navigation', { name: 'Primary' });
+  await screen.findAllByRole('link', { name: 'Ask deputy' });
   return barChat();
 };
 
-export const panel = () => screen.getByRole('dialog', { name: 'Ask deputy' });
+/** #1217: its page. */
+export const panel = () => screen.getByRole('region', { name: 'Ask deputy' });
 export const box = () => within(panel()).findByRole('textbox', { name: 'Your message' });
 
 export async function ask(message: string) {

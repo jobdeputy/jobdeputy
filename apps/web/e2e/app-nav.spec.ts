@@ -284,7 +284,7 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
     'aria-current',
     'page',
   );
-  await expect(menu(page).getByRole('button', { name: 'Ask deputy' })).toBeHidden();
+  await expect(menu(page).getByRole('link', { name: 'Ask deputy' })).toBeHidden();
   const [places, main] = await Promise.all([
     boxOf(menu(page).getByRole('link', { name: 'Résumés' })),
     boxOf(page.getByRole('main')),

@@ -1545,19 +1545,18 @@ export const en = {
    * reason there is no answer is the web's own words for the endpoint's `code` (docs/flows/chat.md).
    */
   chat: {
-    /** In the menu: opens and closes the panel (one name everywhere: the side menu's too). */
-    open: 'Ask deputy',
     /** The phone bar's: "Ask", then "deputy" (hidden on the narrowest phones, still read out). */
     openShort: 'Ask',
     openRest: 'deputy',
     title: 'Ask deputy',
-    close: 'Close chat',
-    clear: 'New conversation',
-    cleared: 'New conversation started.',
+    /** The page's title before the first message; `welcomeNoName` for a profile with no name. */
+    welcome: 'What can I help you with, {name}?',
+    welcomeNoName: 'What can I help you with?',
+    clear: 'New chat',
+    cleared: 'New chat started.',
     loading: 'Loading your chat',
     loadFailed: 'Your chat didn’t load.',
     retry: 'Try again',
-    greeting: 'Hi, I’m your deputy. Ask me about your jobs, résumés and applications.',
     /** The ready asks: links to the app's own pages, with no AI. */
     asks: {
       label: 'Go straight to it',
@@ -1565,8 +1564,67 @@ export const en = {
       waiting: 'What is waiting on me?',
       tailor: 'Tailor my résumé',
     },
-    /** Before a key can answer: one line, and the one next step. */
-    noKey: { line: 'Add your own AI key to chat.', action: 'Add your key' },
+    /** Questions to start with, asked in the chat. */
+    starters: {
+      label: 'Try asking',
+      questions: [
+        'What should I apply to today?',
+        'What is waiting on me?',
+        'What is missing from my profile?',
+        'Change what I’m looking for',
+      ],
+    },
+    /**
+     * No key: what one is, and the guide to getting one. The providers are named only in the guide:
+     * a key works only if it is from one of them, and the person must know who gets their messages.
+     */
+    noKey: {
+      title: 'Add your AI key to use your deputy',
+      line: 'An AI key is a private code that lets your deputy think and answer you. You set it up once, and it stays yours.',
+      guide: 'Show me how to get a key',
+      action: 'I already have a key',
+    },
+    guide: {
+      back: 'Back',
+      title: 'How to get your AI key',
+      line: 'Choose the AI service you want. Either one works.',
+      services: 'AI service',
+      makes: { openai: 'Makes ChatGPT', anthropic: 'Makes Claude' },
+      steps: {
+        signIn: { title: 'Sign in, or create an account', action: 'Open the key page' },
+        create: {
+          openai: {
+            title: 'Create a new secret key',
+            line: 'Name it “JobDeputy” so you know it later.',
+          },
+          anthropic: {
+            title: 'Choose Create key',
+            line: 'If it first offers other ways to connect, choose Somewhere else. Name it “JobDeputy”.',
+          },
+        },
+        copy: {
+          title: 'Copy the key straight away',
+          line: 'It is shown in full only once. If you lose it, just make a new one.',
+        },
+        paste: {
+          title: 'Paste it into JobDeputy',
+          line: 'We store it encrypted and check that it works.',
+        },
+        choose: {
+          title: 'Choose it as your AI model',
+          line: 'On the same page, under “Your AI model”. Then come back here and ask. Your searches and résumés use it from then on too.',
+        },
+      },
+      cost: {
+        title: 'What it costs:',
+        line: 'the AI service bills you for what you use, separately from a monthly ChatGPT or Claude plan. You may need to add credit there first.',
+      },
+      private: {
+        title: 'Keep it private:',
+        line: 'treat it like a password. You can remove it from JobDeputy at any time.',
+      },
+      action: 'I have my key: add it',
+    },
     /** A key is saved, but the free model (or no AI) is chosen. */
     notChosen: {
       line: 'To chat, choose your own key as your AI model.',
@@ -1588,6 +1646,11 @@ export const en = {
     /** The box, and the conversation. */
     message: 'Your message',
     placeholder: 'Ask about your job search',
+    /** Under the box, always: who gets what is written, and what to expect of the answers. */
+    note: 'Goes to {provider}, on your own key. Your deputy can make mistakes, and always asks before changing anything.',
+    copyAnswer: 'Copy this answer',
+    copied: 'Copied.',
+    copyFailed: 'That didn’t copy. Select the text instead.',
     left: { one: '{count} character left', other: '{count} characters left' },
     longest: 'That’s the longest a message can be: {max} characters.',
     send: 'Send',

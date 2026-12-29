@@ -62,6 +62,7 @@ export interface Exchange {
   answer: string;
   state: 'answering' | 'done' | 'stopped' | 'failed';
   notices: ChatNotice[];
+  /** Of a failed one; of a `done` one, why asking it again gave nothing (its answer stays, #1217). */
   problem?: ChatProblem;
   /** The addresses of jobs its lookups gave: all it may link to beside the app's own pages. */
   links?: string[];
