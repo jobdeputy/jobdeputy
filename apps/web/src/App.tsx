@@ -476,10 +476,13 @@ export function Landing({ failed }: { failed?: AuthErrorKind }) {
       <div className={FOOTER_FRAME}>
         <SiteFooter sections toggle={<DayNightToggle mode={mode} onToggle={toggleMode} />} />
       </div>
-      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too. */}
-      <div data-mode={mode} className="contents">
-        {bar}
-      </div>
+      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too; only
+          while one shows, so the page keeps one day-or-night wrapper otherwise. */}
+      {bar ? (
+        <div data-mode={mode} className="contents">
+          {bar}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -620,10 +623,13 @@ export function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'u
       >
         {body}
       </PublicLayout>
-      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too. */}
-      <div data-mode={mode} className="contents">
-        {bar}
-      </div>
+      {/* #1249: the bar (fixed, outside the page's wrapper) in the page's day or night too; only
+          while one shows, so the page keeps one day-or-night wrapper otherwise. */}
+      {bar ? (
+        <div data-mode={mode} className="contents">
+          {bar}
+        </div>
+      ) : null}
     </>
   );
 }
