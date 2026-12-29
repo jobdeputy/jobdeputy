@@ -2248,7 +2248,10 @@ export async function toTodayNothing(page: Page) {
   await press(roles.getByRole('button', { name: 'Save', exact: true }));
   await page.getByRole('button', { name: 'Edit Target roles' }).waitFor();
   await openToday(page);
-  await page.getByText('Nothing needs you today.').waitFor();
+  // #1241: no job needs them; what the profile still misses does (a new account's details).
+  await page
+    .getByText(/^Your profile needs \d+ details? before your deputy can do its best\.$/)
+    .waitFor();
 }
 
 /**

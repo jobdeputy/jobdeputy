@@ -159,5 +159,8 @@ test('a lowest pay offered from its reason, saved as any other setting (#1037)',
   await page.getByRole('link', { name: 'Change the titles you leave out' }).click();
   await expect(page).toHaveURL(/\/profile#search-more$/);
   await expect(page.locator('#search-more')).toBeInViewport();
-  await expect(page.getByRole('button', { name: 'Edit More filters' })).toBeVisible();
+  // #1241: a group's address opens its form.
+  await expect(
+    page.locator('#search-more').getByLabel('Leave out jobs that mention'),
+  ).toBeVisible();
 });

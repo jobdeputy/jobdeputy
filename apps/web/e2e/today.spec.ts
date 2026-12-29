@@ -44,6 +44,10 @@ async function todo(page: Page, tab: 'Today' | 'Upcoming' = 'Today') {
   return panel.getByRole('tabpanel');
 }
 
+/** The To-do's rows about jobs (not what the profile misses, #1241). */
+const jobItems = (list: Locator) =>
+  list.getByRole('listitem').filter({ hasNotText: 'Your profile' });
+
 /** At `width`: nothing wider than the screen or cut in its section, nothing left under the bar. */
 async function expectFits(page: Page, width: number) {
   await page.setViewportSize({ width, height: 640 });
@@ -152,7 +156,8 @@ test('a draft saved while the app was closed shows on the first load (#889)', as
   test.setTimeout(120_000);
   await show(page, toToday, readBefore);
   const review = await todo(page);
-  await expect(review.getByRole('listitem')).toHaveCount(1);
+  // #1241: what the profile still misses is on the To-do too; this is about the draft.
+  await expect(jobItems(review)).toHaveCount(1);
   await expect(review.getByText('Claude drafted your résumé', { exact: true })).toBeVisible();
   await expect(
     section(page, 'What’s new').getByText('Your résumé for Drafted is ready to review'),
@@ -260,10 +265,16 @@ test('jobs kept come first, and open ones wait while a search runs', async ({ pa
   await expect(page.getByRole('button', { name: 'Get my application ready' })).toBeVisible();
 });
 
-test('nothing for the person: says so, with one way on', async ({ page }) => {
+test('no job needs the person: only what the profile misses, with one way on (#1241)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await show(page, toTodayNothing);
-  await expect(page.getByText('Nothing needs you today.')).toBeVisible();
+  // With a complete profile it says Nothing needs you today (TodayPage.test.tsx).
+  await expect(page.getByText(/^Your profile needs \d+ details?/)).toBeVisible();
+  const rows = (await todo(page)).getByRole('listitem');
+  await expect(rows).not.toHaveCount(0);
+  await expect(jobItems(await todo(page))).toHaveCount(0);
   await expect(section(page, 'New jobs that fit')).toHaveCount(0);
   await expect(section(page, 'Recent activity')).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
