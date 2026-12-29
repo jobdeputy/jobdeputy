@@ -110,7 +110,7 @@ export function StatRow({ counts, recent }: { counts: StageCounts; recent: numbe
               {fill(text.open, { count: String(stat.value), label: stat.label })}
             </span>
           </a>
-          <div className="flex items-center gap-2.5">
+          <div className="flex max-w-full min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
               className={cn(
@@ -124,7 +124,8 @@ export function StatRow({ counts, recent }: { counts: StageCounts; recent: numbe
               <span className="@max-[36rem]/stats:hidden">{stat.label}</span>
               <span
                 aria-hidden="true"
-                className="hidden whitespace-nowrap @max-[36rem]/stats:inline @max-[22rem]/stats:text-[0.625rem]"
+                // Never broken in two; with very large text, cut short (the full name is read out).
+                className="hidden truncate @max-[36rem]/stats:block @max-[22rem]/stats:text-[0.625rem]"
               >
                 {stat.short}
               </span>

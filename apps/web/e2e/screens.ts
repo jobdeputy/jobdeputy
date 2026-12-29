@@ -2317,7 +2317,7 @@ async function toLookingForEdit(page: Page) {
   await toJobs(page);
   await press(page.getByRole('link', { name: 'Change in Profile' }));
   const card = page.locator('#preferences-roles');
-  await press(card.getByRole('button', { name: 'Edit Job titles' }));
+  await press(card.getByRole('button', { name: 'Edit Target roles' }));
   await card.getByRole('button', { name: 'Save' }).waitFor();
 }
 
@@ -2738,7 +2738,7 @@ async function toRoleSavedRoles(page: Page) {
     await press(card.getByRole('button', { name: 'Add', exact: true }));
   }
   await press(card.getByRole('button', { name: 'Save' }));
-  await card.getByRole('button', { name: 'Edit Job titles' }).waitFor();
+  await card.getByRole('button', { name: 'Edit Target roles' }).waitFor();
   await openPlace(page, 'Jobs');
   await openTab(page, 'Find jobs');
   await searchShown(page);

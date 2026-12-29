@@ -504,7 +504,9 @@ function OnThisPage({ hasCheck }: { hasCheck: boolean }) {
     ['designs', words.designs],
   ] as const;
   return (
-    <nav aria-label={words.name} className="-mt-3">
+    // As Profile's: on a phone the parts are one under the other, so the links stay off (they wrapped
+    // to two rows there, and sat under the header once scrolled).
+    <nav aria-label={words.name} className="-mt-3 hidden sm:block">
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
         {parts.map(([id, name]) => (
           <li key={id}>

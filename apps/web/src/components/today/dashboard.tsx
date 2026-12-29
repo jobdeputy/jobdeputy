@@ -238,8 +238,9 @@ function Header({
         {after}
       </div>
       {/* The deputy and his note: a speech bubble pointing at him. */}
-      <figure className="m-0 flex items-center gap-1 justify-self-start @min-[44rem]:-my-3 @min-[44rem]:justify-self-end">
-        <figcaption className="relative max-w-[19rem] motion-safe:animate-fade-in rounded-2xl rounded-br-sm border border-line bg-surface px-4 py-3 shadow-[0_8px_24px_-16px_rgb(0_0_0/0.35)]">
+      <figure className="m-0 flex max-w-full min-w-0 flex-wrap items-center gap-1 justify-self-start @min-[44rem]:-my-3 @min-[44rem]:flex-nowrap @min-[44rem]:justify-self-end">
+        {/* With very large text on a small phone, the panda goes under what he says. */}
+        <figcaption className="relative max-w-[19rem] min-w-0 motion-safe:animate-fade-in rounded-2xl rounded-br-sm border border-line bg-surface px-4 py-3 shadow-[0_8px_24px_-16px_rgb(0_0_0/0.35)]">
           <span className="sr-only">{text.thought.label}: </span>
           <span className="font-display text-[0.9375rem] leading-snug text-ink italic">
             {thought}
