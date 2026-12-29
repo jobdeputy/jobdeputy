@@ -10,6 +10,11 @@ async function deleteTheAccount(page: Page) {
   await page.getByRole('button', { name: 'Get started free' }).first().click();
   await toSignedIn(page);
   await openSettings(page);
+  await confirmDeletion(page);
+}
+
+/** On Settings: the window opened, the words typed, and sent. */
+async function confirmDeletion(page: Page) {
   await page.getByRole('button', { name: 'Delete account' }).click();
   await page.getByLabel('Type “delete my account” to confirm').fill('delete my account');
   await page.getByRole('button', { name: 'Delete my account' }).click();
@@ -23,7 +28,7 @@ test('deleting the account signs out at once, and home says so with Create accou
 }) => {
   test.setTimeout(120_000);
   await deleteTheAccount(page);
-  const note = page.getByRole('status').filter({ hasText: 'Your account was deleted.' });
+  const note = page.getByRole('status').filter({ hasText: 'Your account is being deleted.' });
   await expect(note).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toHaveCount(0);
@@ -42,7 +47,7 @@ test('the note’s Create account starts a new account; Dismiss puts it away for
 }) => {
   test.setTimeout(120_000);
   await deleteTheAccount(page);
-  const note = page.getByRole('status').filter({ hasText: 'Your account was deleted.' });
+  const note = page.getByRole('status').filter({ hasText: 'Your account is being deleted.' });
   await note.waitFor();
   await press(page.getByRole('button', { name: 'Dismiss' }));
   await expect(note).toHaveCount(0);
@@ -59,6 +64,42 @@ test('the note’s Create account starts a new account; Dismiss puts it away for
   ).toBeVisible();
 });
 
+// The sign-in too old: asked for in the same window, which opens at its last step on the way back.
+// Before, a side sheet closed and left a line on Settings to find.
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a sign-in too old is asked for in the same window, then finished (${scheme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: scheme });
+    // A profile ready from the start (`?ready`): the test build's own is gone with a page load.
+    await page.goto('/');
+    await page.evaluate(() => {
+      sessionStorage.setItem('jobdeputy.fake-auth.user', 'you@example.com');
+      sessionStorage.setItem('jobdeputy.fake-auth.old-sign-in', '1');
+    });
+    await page.goto('/settings?ready');
+    await confirmDeletion(page);
+    const check = page.getByRole('alertdialog', { name: 'Check it’s you' });
+    await expect(check).toBeVisible();
+    await expect(check).toBeFocused();
+    await expectNoAccessibilityViolations(page);
+    // In the middle of the window, inside it.
+    const box = await check.boundingBox();
+    const size = page.viewportSize();
+    if (!box || !size) throw new Error('No window');
+    expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(2);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    await page.getByRole('button', { name: 'Sign in again' }).click();
+    await expect(page.getByRole('alertdialog', { name: 'Delete your account now?' })).toBeVisible();
+    await expectNoAccessibilityViolations(page);
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Your account is being deleted.' }),
+    ).toBeVisible();
+  });
+}
+
 // #1249: at night the note is in the night's colours (it is drawn outside the page's wrapper).
 test('home’s note is in the night’s colours at night, and fits the smallest phone', async ({
   page,
@@ -70,7 +111,7 @@ test('home’s note is in the night’s colours at night, and fits the smallest 
   );
   await page.reload();
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
-  const note = page.getByRole('status').filter({ hasText: 'Your account was deleted.' });
+  const note = page.getByRole('status').filter({ hasText: 'Your account is being deleted.' });
   await expect(note).toBeVisible();
   const panel = note.locator('xpath=..');
   expect(await panel.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toMatch(
@@ -91,5 +132,5 @@ test('the note never shows on the other public pages', async ({ page }) => {
   );
   await page.reload();
   await page.locator('#privacy-title').waitFor();
-  await expect(page.getByText('Your account was deleted.')).toHaveCount(0);
+  await expect(page.getByText('Your account is being deleted.')).toHaveCount(0);
 });

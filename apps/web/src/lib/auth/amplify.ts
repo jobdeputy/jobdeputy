@@ -145,6 +145,10 @@ export const amplifyAuth: Auth = {
     const id = (await accessClaims())?.sub;
     return typeof id === 'string' && id !== '' ? id : null;
   },
+  async signedInAt() {
+    const at = (await accessClaims())?.auth_time;
+    return typeof at === 'number' ? at : null;
+  },
   async signInWithGoogle() {
     // The refused attempt left Amplify's in-flight marks (it never finished it): set up with
     // them, Amplify would take this page for that sign-in's return and clear the new one's PKCE.

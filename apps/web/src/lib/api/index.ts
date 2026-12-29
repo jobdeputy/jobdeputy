@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo } from 'react';
+import { OLD_SIGN_IN_KEY } from '../auth/fake.ts';
 import { type Auth, useAuth } from '../auth/index.ts';
 import { type Config, readConfig } from '../config.ts';
 import { type ApiClient, createApiClient } from './client.ts';
@@ -40,7 +41,12 @@ export function testBuildApi(auth: Auth): ApiClient | null {
   if (!api) {
     // #248: an assistant allowed here has 10 clean applications behind it, so the screens show
     // auto-apply ready to turn on.
-    api = createFakeApi({ user: () => auth.currentUser(), autoApplyStreak: 10 });
+    api = createFakeApi({
+      user: () => auth.currentUser(),
+      autoApplyStreak: 10,
+      // Delete account's sign-in-again step, turned on by a test (the fake sign-in clears it).
+      reauthRequired: () => sessionStorage.getItem(OLD_SIGN_IN_KEY) === '1',
+    });
     testBuildApis.set(auth, api);
   }
   return api;

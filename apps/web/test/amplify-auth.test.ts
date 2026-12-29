@@ -377,7 +377,8 @@ describe('amplifyAuth', () => {
     await expect(auth.userId()).resolves.toBeNull();
     localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'abc');
     const claims = (payload: object) => ({ tokens: { accessToken: { payload } } });
-    amplify.fetchAuthSession.mockResolvedValue(claims({ sub: 'user-1' }));
+    amplify.fetchAuthSession.mockResolvedValue(claims({ sub: 'user-1', auth_time: 1700 }));
+    await expect(auth.signedInAt()).resolves.toBe(1700);
     await expect(auth.userId()).resolves.toBe('user-1');
     amplify.fetchAuthSession.mockResolvedValue(claims({}));
     await expect(auth.userId()).resolves.toBeNull();

@@ -124,6 +124,18 @@ const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
 
+/** Delete account's window, asking for a new sign-in (the last one too old). */
+async function toDeleteCheck(page: Page) {
+  await toSignedIn(page);
+  await openSettings(page);
+  await settled(page);
+  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.old-sign-in', '1'));
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByLabel('Type “delete my account” to confirm').fill('delete my account');
+  await page.getByRole('button', { name: 'Delete my account' }).click();
+  await page.getByRole('button', { name: 'Sign in again' }).waitFor();
+}
+
 export const SCREENS: Screen[] = [
   // The landing page, its film on the first chapter (chosen from its buttons) and held still
   // (reduced motion), so every device and run shows the same frame.
@@ -1042,12 +1054,13 @@ export const SCREENS: Screen[] = [
     windowOnly: true,
     steps: toProfileJump,
   },
-  // #535: Delete account's drawer, the words typed (the red button ready). #1241: in Settings.
+  // #535: Delete account's window, the words typed (the red button ready). #1241: in Settings.
   {
     name: 'profile-delete-account',
     path: '/',
     open: 'Get started free',
     still: true,
+    windowOnly: true,
     steps: async (page) => {
       await toSignedIn(page);
       await openSettings(page);
@@ -1055,6 +1068,26 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Delete account' }).click();
       await page.getByLabel('Type “delete my account” to confirm').fill('delete my account');
       await page.getByRole('button', { name: 'Keep my account' }).waitFor();
+    },
+  },
+  // The sign-in too old: the same window asks for a new one (by night too).
+  {
+    name: 'delete-account-check',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toDeleteCheck,
+  },
+  {
+    name: 'delete-account-check-night',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: async (page) => {
+      await chooseNight(page);
+      await toDeleteCheck(page);
     },
   },
   // #122: the Connect page (the test build's example server and client ID).

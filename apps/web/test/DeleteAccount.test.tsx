@@ -8,10 +8,11 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
+import { keepDeletion } from '../src/lib/delete-account-return.ts';
 
 afterEach(cleanup);
 
-function setup({ api = createFakeApi({ delay: 0 }), auth = createFakeAuth() } = {}) {
+function setup({ api = createFakeApi({ delay: 0 }), auth = createFakeAuth(), press = true } = {}) {
   const onSignedOut = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -22,7 +23,7 @@ function setup({ api = createFakeApi({ delay: 0 }), auth = createFakeAuth() } = 
       </AuthContext.Provider>
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+  if (press) fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
   return { api, auth, onSignedOut };
 }
 
@@ -38,6 +39,7 @@ describe('DeleteAccount (#535)', () => {
     const request = vi.spyOn(api, 'request');
     expect(await screen.findByRole('alertdialog', { name: 'Delete your account?' })).toBeTruthy();
     expect(screen.getByText('Your résumés and tailored versions')).toBeTruthy();
+    expect(screen.getByText(/backups are gone within 35 days/)).toBeTruthy();
     expect(confirmButton().getAttribute('aria-disabled')).toBe('true');
     typeIt('delete my acount');
     fireEvent.click(confirmButton());
@@ -79,7 +81,11 @@ describe('DeleteAccount (#535)', () => {
       const { onSignedOut } = setup({ auth });
       typeIt('delete my account');
       fireEvent.click(confirmButton());
-      await waitFor(() => expect(screen.getByRole('button', { name: /Deleting/ })).toBeTruthy());
+      await waitFor(() =>
+        expect(
+          screen.getByRole('alertdialog', { name: 'Your account is being deleted' }),
+        ).toBeTruthy(),
+      );
       expect(onSignedOut).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
       await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
@@ -127,9 +133,41 @@ describe('DeleteAccount (#535)', () => {
     });
     typeIt('delete my account');
     fireEvent.click(confirmButton());
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    // In the same window: before, it closed, and left a line on Settings to find.
+    expect(await screen.findByRole('alertdialog', { name: 'Check it’s you' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     await waitFor(() => expect(signInAgain).toHaveBeenCalledOnce());
     expect(onSignedOut).not.toHaveBeenCalled();
+    sessionStorage.clear();
+  });
+
+  it('opens at its last step once signed in again, with nothing to type', async () => {
+    keepDeletion({ userId: 'fake-id-a@example.com', signedInAt: 100 });
+    const auth = createFakeAuth({ go: () => undefined, signedInAs: 'a@example.com' });
+    vi.spyOn(auth, 'signedInAt').mockResolvedValue(200);
+    const { api, onSignedOut } = setup({ auth, press: false });
+    const request = vi.spyOn(api, 'request');
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete your account now?' }),
+    ).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenCalledWith('DELETE', '/me', { confirm: 'delete my account' });
+    sessionStorage.clear();
+  });
+
+  it('says when the sign-in page can’t be opened, and forgets the confirmation', async () => {
+    const auth = createFakeAuth({ signedInAs: 'a@example.com' });
+    vi.spyOn(auth, 'signInAgain').mockRejectedValue(new Error('offline'));
+    setup({ api: createFakeApi({ delay: 0, reauthRequired: () => true }), auth });
+    typeIt('delete my account');
+    fireEvent.click(confirmButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    expect(
+      await screen.findByText('The sign-in page didn’t open. Try again in a moment.'),
+    ).toBeTruthy();
+    expect(sessionStorage.getItem('jobdeputy.delete-account-confirmed')).toBeNull();
+    sessionStorage.clear();
   });
 
   it('says when it failed, and keeps the account', async () => {
