@@ -209,6 +209,9 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'POST /me/questions/answers': { scope: 'drafts:write' },
   'GET /me/skill-answers': read('profile:read'),
   'PUT /me/skill-answers': PERSON,
+  // #1267: the person's own words, for their résumés alone: no assistant or app reads them.
+  'GET /me/own-words': PERSON,
+  'PUT /me/own-words': PERSON,
   'GET /me/documents': read('documents:read'),
   'POST /me/documents': PERSON,
   'GET /me/documents/{documentId}': read('documents:read'),

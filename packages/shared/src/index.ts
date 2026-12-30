@@ -23,6 +23,7 @@ export * from './http.js';
 export * from './lists.js';
 export * from './logger.js';
 export * from './match-score.js';
+export * from './own-words.js';
 export * from './ping.js';
 export * from './profile.js';
 export * from './questions.js';

@@ -4,6 +4,7 @@ import {
   ApplicantRepository,
   GrantGuardError,
   type GrantGuardItem,
+  OwnWordsRepository,
   PreferencesRepository,
   ProfileRepository,
   RoleLimitError,
@@ -120,6 +121,23 @@ describe('ApplicantRepository (#53)', () => {
     expect(await repo.get('u1')).toMatchObject(answers);
     expect((await profiles.get('u1'))?.version).toBe(1);
     await expect(repo.save('u1', answers, 0, audit('applicant.saved'))).rejects.toBeInstanceOf(
+      VersionConflictError,
+    );
+    expect(await repo.get('u2')).toBeUndefined();
+  });
+});
+
+describe('OwnWordsRepository (#1267)', () => {
+  it('stores OWN_WORDS with its own version, and rejects a stale save', async () => {
+    const t = fakeTable();
+    const repo = new OwnWordsRepository(t.client, 'users', () => NOW);
+    const jobs = [
+      { id: 'a', title: 'Analyst', employer: 'Sample Bank', did: 'Reports.', at: 'then' },
+    ];
+    const saved = await repo.save('u1', { jobs }, 0, audit('own_words.saved'));
+    expect(saved).toMatchObject({ sk: 'OWN_WORDS', type: 'own_words', version: 1, jobs });
+    expect(await repo.get('u1')).toMatchObject({ jobs });
+    await expect(repo.save('u1', { jobs: [] }, 0, audit('own_words.saved'))).rejects.toBeInstanceOf(
       VersionConflictError,
     );
     expect(await repo.get('u2')).toBeUndefined();
