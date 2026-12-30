@@ -274,7 +274,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   ).toBeFocused();
   await expect(page).toHaveURL(/\/resumes$/);
   await expect(page).toHaveTitle('Résumés · JobDeputy');
-  const library = page.getByRole('list', { name: 'Your résumés' });
+  const library = page.getByRole('table', { name: 'Your résumés' });
   await expect(library).toContainText('Default');
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);

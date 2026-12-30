@@ -218,7 +218,7 @@ test('a résumé’s name keeps to one line beside or above its buttons', async 
   const screen = SCREENS.find((each) => each.name === 'resumes-check-clear');
   if (!screen) throw new Error('No screen resumes-check-clear');
   await showScreen(page, screen);
-  const rows = page.getByRole('list', { name: 'Your résumés' }).getByRole('listitem');
+  const rows = page.getByRole('table', { name: 'Your résumés' }).getByRole('row');
   for (const width of [768, 820, 1024, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const name of ['Alex_Morgan_Resume', 'Tidy_Resume']) {

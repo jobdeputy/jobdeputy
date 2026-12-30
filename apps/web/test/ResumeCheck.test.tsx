@@ -587,7 +587,7 @@ describe('the check on the Résumés page', () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await upload(api, 'malware.pdf');
     renderPage(api);
-    await screen.findByRole('list', { name: 'Your résumés' });
+    await screen.findByRole('table', { name: 'Your résumés' });
     expect(screen.queryByRole('region', { name: 'Readiness' })).toBeNull();
   });
 

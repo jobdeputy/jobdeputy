@@ -45,3 +45,13 @@ export function sizeText(bytes: number): string {
     ? kilobytes.format(Math.max(1, Math.round(bytes / 1024)))
     : megabytes.format(bytes / (1024 * 1024));
 }
+
+const DAY = new Intl.DateTimeFormat(copy.locale, { month: 'short', day: 'numeric' });
+const DAY_AND_YEAR = new Intl.DateTimeFormat(copy.locale, { dateStyle: 'medium' });
+
+/** #1267: the day of a moment, where the person is: "Dec 2", with its year when not this one. */
+export function shortDay(moment: string): string {
+  const at = new Date(moment);
+  if (Number.isNaN(at.getTime())) return '';
+  return (at.getFullYear() === new Date().getFullYear() ? DAY : DAY_AND_YEAR).format(at);
+}
