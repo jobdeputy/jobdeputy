@@ -45,22 +45,23 @@ async function renderPage(
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  if (names.length) await screen.findByRole('list', { name: 'Your résumés' });
+  if (names.length) await screen.findByRole('table', { name: 'Your résumés' });
   else await screen.findByText('No résumés yet');
   return Object.assign(api, { queries });
 }
 
 /** The rows (also while a sheet hides the page from assistive tech). */
 const rowItems = () =>
-  within(screen.getByRole('list', { name: 'Your résumés', hidden: true })).getAllByRole(
-    'listitem',
-    { hidden: true },
-  );
+  within(screen.getByRole('table', { name: 'Your résumés', hidden: true }))
+    .getAllByRole('row', { hidden: true })
+    .filter((row) => row.hasAttribute('data-document'));
 
-/** The rows' text, without their buttons and the page drawing: what each row says. */
+/** The rows' names and what stands under them, without the page drawing. */
 const rows = () =>
   rowItems().map((row) => {
-    const copy = row.cloneNode(true) as HTMLElement;
+    const copy = within(row)
+      .getByRole('rowheader', { hidden: true })
+      .cloneNode(true) as HTMLElement;
     for (const part of copy.querySelectorAll('button, [aria-hidden="true"]')) part.remove();
     return copy.textContent;
   });
@@ -134,7 +135,7 @@ describe('ResumesPage', () => {
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    await screen.findByRole('list', { name: 'Your résumés' });
+    await screen.findByRole('table', { name: 'Your résumés' });
     expect(rows()).toEqual([
       'malwareDefaultCouldn’t be usedThis file failed the malware scan and was deleted.',
       'ElsewhereNot ready yet',
@@ -745,6 +746,12 @@ describe('editing a résumé’s sections (#124)', () => {
     const edit = screen.getByRole('button', { name: /^Edit First/ });
     fireEvent.click(edit);
     let dialog = await dialogOf();
+    // #1267: said before saving, where it is seen: what was sent never changes.
+    expect(
+      dialog.getByText(
+        /^Your changes go into new tailored résumés\. The ones already made or sent stay as they are/,
+      ),
+    ).toBeTruthy();
     const summary = (await dialog.findByRole('textbox', {
       name: 'Summary',
     })) as HTMLTextAreaElement;
@@ -752,7 +759,7 @@ describe('editing a résumé’s sections (#124)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await screen.findByText(
-      'Your changes to First are saved. New tailored résumés are made from them.',
+      'Your changes to First are saved. New tailored résumés are made from them. The ones already made stay as they are.',
     );
     fireEvent.click(edit);
     dialog = await dialogOf();
@@ -777,56 +784,11 @@ describe('the Résumés page’s parts (#1022)', () => {
       ['Library', '#library'],
       // Once a résumé is in, its readiness check.
       ['Readiness', '#check'],
-      ['Drafts', '#drafts'],
       ['Templates', '#designs'],
     ]);
-    for (const id of ['library', 'check', 'drafts', 'designs']) {
+    for (const id of ['library', 'check', 'designs']) {
       expect(document.getElementById(id)).toBeTruthy();
     }
-  });
-
-  it('shows the drafts tailored for applications, each opening its application', async () => {
-    const api = createFakeApi({ delay: 0, checkMs: 0 });
-    const request = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (method === 'GET' && path.startsWith('/me/applications?')) {
-        return {
-          jobs: [
-            {
-              jobId: 'j1',
-              title: 'Staff engineer',
-              companyKey: 'greenhouse:globex',
-              companyName: 'Globex',
-              status: 'interviewing',
-              match: { score: 86.4, resumeDocumentId: 'd1' },
-              materials: { coverLetterDocumentId: 'c1' },
-            },
-            // Applied to with no tailored résumé: not a draft.
-            { jobId: 'j2', title: 'Engineer', companyKey: 'greenhouse:acme', status: 'applied' },
-          ],
-        } as never;
-      }
-      return request(method, path, body);
-    });
-    await renderPage(['First.pdf'], api);
-    const drafts = within(screen.getByRole('region', { name: 'Drafts your deputy prepared' }));
-    const list = await drafts.findByRole('list', { name: 'Tailored drafts' });
-    const [row] = within(list).getAllByRole('listitem');
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(row?.textContent).toContain('Staff engineer');
-    expect(row?.textContent).toContain('Tailored résumé');
-    expect(row?.textContent).toContain('Cover letter');
-    expect(row?.textContent).toContain('86% match');
-    fireEvent.click(
-      within(row as HTMLElement).getByRole('button', { name: 'Open Staff engineer at Globex' }),
-    );
-    expect(window.location.pathname).toMatch(/^\/applications\b/);
-  });
-
-  it('says plainly when there are no drafts yet', async () => {
-    await renderPage(['First.pdf']);
-    const drafts = within(screen.getByRole('region', { name: 'Drafts your deputy prepared' }));
-    expect(await drafts.findByText('No drafts yet')).toBeTruthy();
   });
 
   it('previews the six designs, one at a time, and promises nothing it doesn’t keep yet', async () => {
@@ -854,7 +816,7 @@ describe('the Résumés page’s parts (#1022)', () => {
 
   it('puts Add another résumé after the list, on screen and in the reading order (the review)', async () => {
     await renderPage(['First.pdf']);
-    const list = screen.getByRole('list', { name: 'Your résumés' });
+    const list = screen.getByRole('table', { name: 'Your résumés' });
     const add = screen.getByText('Add another résumé');
     expect(list.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -867,5 +829,210 @@ describe('the Résumés page’s parts (#1022)', () => {
     // And keeps it: the closing menu doesn't take it back to the ⋯ behind the sheet.
     await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(sheet.contains(document.activeElement)).toBe(true);
+  });
+});
+
+/** #1267: the person's own résumés and the ones tailored for companies, in one table. */
+describe('the table of every résumé (#1267)', () => {
+  const job = (id: string, title: string, company: string, more: object = {}) => ({
+    jobId: id,
+    title,
+    companyKey: `greenhouse:${company.toLowerCase()}`,
+    companyName: company,
+    status: 'applied',
+    appliedAt: '2025-03-04T15:00:00.000Z',
+    match: { score: 86.4, base: 60, resumeDocumentId: `d-${company}` },
+    ...more,
+  });
+  const GLOBEX = [
+    job('j1', 'Staff engineer', 'Globex', {
+      status: 'interviewing',
+      materials: { coverLetterDocumentId: 'c1' },
+    }),
+    job('j2', 'Data engineer', 'Globex', {
+      appliedAt: '2025-02-01T15:00:00.000Z',
+      match: { score: null, base: null, resumeDocumentId: 'd-Globex' },
+    }),
+  ];
+  // Applied to with no tailored résumé: no row.
+  const PLAIN = job('j3', 'Engineer', 'Acme', { match: undefined });
+
+  /** The fake API, its Applications answered by `answer` (given the cursor asked for). */
+  function withApplications(answer: (cursor: string | null) => unknown) {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path.startsWith('/me/applications?')) {
+        return answer(new URLSearchParams(path.split('?')[1]).get('cursor')) as never;
+      }
+      return request(method, path, body);
+    });
+    return api;
+  }
+  const table = () => within(screen.getByRole('table', { name: 'Your résumés' }));
+  const names = () =>
+    table()
+      .getAllByRole('rowheader')
+      .map((each) => each.textContent);
+  const show = (name: string) => screen.getByRole('button', { name });
+
+  it('has one row a company, after the person’s own, with each job a link to its application', async () => {
+    await renderPage(
+      ['First.pdf'],
+      withApplications(() => ({ jobs: [...GLOBEX, PLAIN] })),
+    );
+    const company = (await table().findByRole('rowheader', { name: /^Globex/ })).closest('tr');
+    expect(names()).toHaveLength(2);
+    expect(names()[0]).toContain('First');
+    const row = within(company as HTMLElement);
+    expect(row.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Staff engineer',
+      'Data engineer',
+    ]);
+    expect(row.getByText('86% match · Interviewing · Cover letter')).toBeTruthy();
+    // No score that counts: none is made up.
+    expect(row.getByText('Applied')).toBeTruthy();
+    // The newest of its jobs, with the year when it isn't this one.
+    expect(row.getByText('Applied Mar 4, 2025')).toBeTruthy();
+    fireEvent.click(row.getByRole('link', { name: 'Data engineer' }));
+    expect(window.location.pathname).toBe('/applications/j2');
+  });
+
+  it('says how many there are, and shows all, only the person’s own, or only the companies’', async () => {
+    await renderPage(
+      undefined,
+      withApplications(() => ({ jobs: GLOBEX })),
+    );
+    expect(
+      await screen.findByText('3 résumés: 2 you added, 1 for companies you applied to.'),
+    ).toBeTruthy();
+    expect(show('All 3').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(show('Yours 2'));
+    expect(names()).toHaveLength(2);
+    expect(table().queryByText('Globex')).toBeNull();
+    fireEvent.click(show('For companies 1'));
+    expect(names()).toEqual(['GlobexTailored résumé']);
+    expect(show('For companies 1').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows a file just added, even while only the companies’ were shown', async () => {
+    await renderPage(
+      ['First.pdf'],
+      withApplications(() => ({ jobs: GLOBEX })),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'For companies 1' }));
+    const file = new File(['%PDF'], 'New.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [file] },
+    });
+    expect(await table().findByRole('rowheader', { name: /^New/ })).toBeTruthy();
+    expect(show('All 3').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says which of the person’s own is used, and offers no choice while there is one kind', async () => {
+    await renderPage();
+    const used = rowItems().map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+    expect(used).toEqual(['Every company', 'Not in use']);
+    await waitFor(() => expect(screen.queryByText('Loading the résumés for companies')).toBeNull());
+    expect(screen.queryByRole('button', { name: /^For companies/ })).toBeNull();
+    expect(screen.getByText('One is your default. Keep up to 10.')).toBeTruthy();
+  });
+
+  it('keeps the companies’ résumés when the person has deleted every one of their own', async () => {
+    await renderPage(
+      [],
+      withApplications(() => ({ jobs: GLOBEX })),
+    );
+    expect(await screen.findByRole('rowheader', { name: /^Globex/ })).toBeTruthy();
+    expect(screen.getByText('No résumés yet')).toBeTruthy();
+  });
+
+  it('says when the companies’ didn’t load, even with none of the person’s own (the review)', async () => {
+    let down = true;
+    const api = withApplications(() => {
+      if (down) throw new ApiError('server');
+      return { jobs: GLOBEX };
+    });
+    await renderPage([], api);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The résumés for companies didn’t load.',
+    );
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('rowheader', { name: /^Globex/ })).toBeTruthy();
+  });
+
+  it('names a company the board gave no name for in words, not by its key (the review)', async () => {
+    const unnamed = job('j5', 'Engineer', 'Acme-Robotics', { companyName: undefined });
+    await renderPage(
+      ['First.pdf'],
+      withApplications(() => ({ jobs: [unnamed] })),
+    );
+    expect(await table().findByRole('rowheader', { name: /^Acme Robotics/ })).toBeTruthy();
+  });
+
+  it('keeps Yours chosen when a file is added (the review)', async () => {
+    await renderPage(
+      ['First.pdf'],
+      withApplications(() => ({ jobs: GLOBEX })),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Yours 1' }));
+    const file = new File(['%PDF'], 'New.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [file] },
+    });
+    expect(await table().findByRole('rowheader', { name: /^New/ })).toBeTruthy();
+    expect(show('Yours 2').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows six companies at first, then all', async () => {
+    const many = Array.from({ length: 8 }, (_, n) => job(`m${n}`, 'Engineer', `Company${n}`));
+    await renderPage(
+      ['First.pdf'],
+      withApplications(() => ({ jobs: many })),
+    );
+    const more = await screen.findByRole('button', { name: 'Show all 8 companies' });
+    expect(names()).toHaveLength(7);
+    fireEvent.click(more);
+    expect(names()).toHaveLength(9);
+    expect(screen.getByRole('button', { name: 'Show fewer companies' })).toBeTruthy();
+  });
+
+  it('still lists the person’s own when the companies’ don’t load, and tries again', async () => {
+    let down = true;
+    const api = withApplications(() => {
+      if (down) throw new ApiError('server');
+      return { jobs: GLOBEX };
+    });
+    await renderPage(['First.pdf'], api);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The résumés for companies didn’t load.',
+    );
+    expect(names()).toHaveLength(1);
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await table().findByRole('rowheader', { name: /^Globex/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('counts nothing until every application is read, and says when the rest didn’t load', async () => {
+    let down = true;
+    const api = withApplications((cursor) => {
+      if (!cursor) return { jobs: GLOBEX, nextCursor: 'next' };
+      if (down) throw new ApiError('server');
+      return { jobs: [job('j9', 'Engineer', 'Initech')] };
+    });
+    await renderPage(['First.pdf'], api);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some résumés for companies didn’t load.',
+    );
+    expect(screen.queryByText(/^\d+ résumés:/)).toBeNull();
+    // Nor on the choices (the review): only the person's own are all known.
+    for (const name of ['All', 'Yours 1', 'For companies']) expect(show(name)).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByText('3 résumés: 1 you added, 2 for companies you applied to.'),
+    ).toBeTruthy();
   });
 });

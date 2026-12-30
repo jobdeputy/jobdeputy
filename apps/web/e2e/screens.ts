@@ -1387,6 +1387,22 @@ export const SCREENS: Screen[] = [
   }),
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
+  // #1267: with a résumé tailored for a company applied to: one table of both kinds.
+  {
+    name: 'resumes-companies',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toResumesCompanies,
+  },
+  {
+    name: 'resumes-companies-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toResumesCompanies,
+  },
   // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
   {
     name: 'resumes-edit',
@@ -1529,7 +1545,7 @@ export const SCREENS: Screen[] = [
         { name: 'Cover letter.txt', mimeType: 'text/plain', buffer: Buffer.alloc(2_048, 'a') },
       ]);
       await page
-        .getByRole('list', { name: 'Your résumés' })
+        .getByRole('table', { name: 'Your résumés' })
         .getByText('Checking it for malware')
         .waitFor({ timeout: 15_000 });
       await page
@@ -1835,6 +1851,13 @@ async function uploadResume(page: Page, name: string, stage: string) {
 }
 
 /** #124: tailored once (so its sections exist), then the résumé's Edit on Résumés. */
+/** #1267: a tailored job applied to, then the Résumés page. */
+export async function toResumesCompanies(page: Page) {
+  await toApplicationsSent(page);
+  await openResumes(page);
+  await page.getByRole('table', { name: 'Your résumés' }).getByText('86% match').waitFor();
+}
+
 async function toResumesEdit(page: Page) {
   await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
   // #121: the job's sheet is modal; close it to reach the page's own links.
@@ -1843,7 +1866,7 @@ async function toResumesEdit(page: Page) {
   await sheet.waitFor({ state: 'detached' });
   await openResumes(page);
   // The set-up's résumé, ready already (#650: a second one added here was shot mid-upload).
-  const list = page.getByRole('list', { name: 'Your résumés' });
+  const list = page.getByRole('table', { name: 'Your résumés' });
   await press(list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }));
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
 }
@@ -2060,7 +2083,7 @@ export async function toResumes(page: Page) {
   // #473: the set-up's résumé is the one the Résumés page lists.
   await toJobs(page);
   await openResumes(page);
-  await page.getByRole('list', { name: 'Your résumés' }).getByText('Default').waitFor();
+  await page.getByRole('table', { name: 'Your résumés' }).getByText('Default').waitFor();
 }
 
 /** #1022: the check, under the Library. */

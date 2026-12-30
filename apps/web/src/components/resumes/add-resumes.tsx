@@ -29,6 +29,7 @@ interface Adding {
  */
 export function AddResumes({
   count,
+  onAdding,
   onSent,
   say,
   children,
@@ -37,6 +38,8 @@ export function AddResumes({
   children: ReactNode;
   /** How many the library holds now. */
   count: number;
+  /** Files were chosen or dropped, and are taken in now. */
+  onAdding: () => void;
   /** Puts a file that is in into the library; the file is counted here until it is there. */
   onSent: (document: Document) => Promise<void>;
   say: (words: string) => void;
@@ -89,6 +92,7 @@ export function AddResumes({
     }
     // Newest on top, as the library lists them; what each one did is said at once (a line said
     // after another in the same moment would cut it off).
+    onAdding();
     say(files.map(add).join(' '));
   }
 

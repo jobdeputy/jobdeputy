@@ -4267,7 +4267,7 @@ export const en = {
     edit: {
       open: 'Edit',
       title: 'Edit {title}',
-      line: 'The sections every tailored résumé is made from. Your file stays as it is: its download is still the original.',
+      line: 'Your changes go into new tailored résumés. The ones already made or sent stay as they are, and so does your original file.',
       loading: 'Loading your résumé',
       loadFailed: 'Your résumé didn’t load.',
       retry: 'Try again',
@@ -4279,7 +4279,8 @@ export const en = {
       changed:
         'This résumé was changed elsewhere. Close this and open Edit again to see it: what you typed here isn’t kept.',
       /** Read out once saved. */
-      saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
+      saved:
+        'Your changes to {title} are saved. New tailored résumés are made from them. The ones already made stay as they are.',
       /** #1039: the person's own facts, only in this editor (a tailored version keeps its own). */
       facts: {
         contact: 'Contact details',
@@ -4521,32 +4522,27 @@ export const en = {
     onThisPage: {
       name: 'On this page',
       library: 'Library',
-      drafts: 'Drafts',
       check: 'Readiness',
       designs: 'Templates',
     },
-    /** #1022 (design preview): the résumés tailored for applications, from the applications list. */
-    drafts: {
-      title: 'Drafts your deputy prepared',
-      line: 'A tailored résumé, and a cover letter where you asked for one, for each role you chose. Nothing is sent without you.',
-      listName: 'Tailored drafts',
-      loading: 'Loading your drafts',
-      loadFailed: 'Your drafts didn’t load.',
+    /** #1267: in the same table, one row a company: the résumé tailored for the jobs applied to. */
+    companies: {
+      loading: 'Loading the résumés for companies',
+      loadFailed: 'The résumés for companies didn’t load.',
+      /** Some were read, and the rest weren't. */
+      restFailed: 'Some résumés for companies didn’t load.',
       retry: 'Try again',
-      emptyTitle: 'No drafts yet',
-      emptyLine: 'Choose Apply on a job you like, and your deputy tailors a résumé for it here.',
       resume: 'Tailored résumé',
       letter: 'Cover letter',
-      /** "Google · Applied" */
-      meta: '{company} · {stage}',
       /** "86% match" */
       match: '{score}% match',
-      open: 'Open',
-      /** For everyone who hears the button alone. */
-      openNamed: 'Open {title} at {company}',
-      /** Fewer shown at first. */
-      more: 'Show all {count}',
-      fewer: 'Show fewer',
+      /** The day the newest of its jobs was applied to: "Applied Dec 2". */
+      applied: 'Applied {day}',
+      /** Fewer companies shown at first. */
+      more: 'Show all {count} companies',
+      /** While some are still being read. */
+      moreUncounted: 'Show all companies',
+      fewer: 'Show fewer companies',
     },
     /** #1022 (design preview): how tailored résumés look, the six designs. */
     designs: {
@@ -4566,6 +4562,20 @@ export const en = {
     library: {
       title: 'Library',
       line: 'One is your default. Keep up to {max}.',
+      /** #1267: once there are both kinds. */
+      summary: '{count} résumés: {yours} you added, {companies} for companies you applied to.',
+      show: {
+        name: 'Show',
+        /** Each with its number after it, once known: "All 4". */
+        all: 'All',
+        yours: 'Yours',
+        companies: 'For companies',
+      },
+      columns: { resume: 'Résumé', use: 'Used for', date: 'Date', actions: 'Actions' },
+      /** What one of the person's own is used for: the default, and any other. */
+      useAll: 'Every company',
+      useNone: 'Not in use',
+      added: 'Added {day}',
       /** Beside the title: "3 of 10". */
       count: '{count} of {max}',
       countName: 'Résumés in your library',
