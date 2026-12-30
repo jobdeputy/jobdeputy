@@ -68,6 +68,10 @@ function deps() {
       })),
     },
     skillAnswers: { get: vi.fn(async () => undefined), save: vi.fn() },
+    ownWords: {
+      get: vi.fn(async () => undefined),
+      save: vi.fn(async (_u: string, f: object, v: number) => ({ ...f, version: v + 1 })),
+    },
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     autoApply: { markPersonEdit: vi.fn(async () => undefined) },
     voluntary: {
@@ -592,6 +596,35 @@ describe('application answers (#53)', () => {
     d.applicants.save.mockRejectedValue(new VersionConflictError(3));
     const res = await route(event('PUT /me/applicant', json({ version: 1 })), d);
     expect(res.statusCode).toBe(409);
+  });
+});
+
+describe('own words (#1267)', () => {
+  const job = {
+    id: '00000000-0000-4000-8000-000000000001',
+    title: 'Data analyst',
+    employer: 'Sample Bank',
+    did: 'I ran the month-end reports.',
+  };
+
+  it('GET is empty before a save; PUT saves for the caller alone', async () => {
+    const d = deps();
+    const read = await route(event('GET /me/own-words'), d);
+    expect(JSON.parse(read.body)).toEqual({ version: 0, jobs: [] });
+    const saved = await route(event('PUT /me/own-words', json({ version: 0, jobs: [job] })), d);
+    expect(saved.statusCode).toBe(200);
+    expect(JSON.parse(saved.body)).toMatchObject({ version: 1, jobs: [job] });
+    expect(d.ownWords.save.mock.calls[0]?.[0]).toBe('user-a');
+  });
+
+  it('PUT refuses a job with no words (400), and says 409 when another save landed first', async () => {
+    const d = deps();
+    const { did: _did, ...empty } = job;
+    const bad = await route(event('PUT /me/own-words', json({ version: 0, jobs: [empty] })), d);
+    expect(bad.statusCode).toBe(400);
+    const late = await route(event('PUT /me/own-words', json({ version: 2, jobs: [job] })), d);
+    expect(late.statusCode).toBe(409);
+    expect(d.ownWords.save).not.toHaveBeenCalled();
   });
 });
 
