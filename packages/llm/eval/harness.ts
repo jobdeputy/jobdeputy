@@ -237,6 +237,7 @@ export async function evalTailoring(
           company: testCase.company,
           base: testCase.base,
           evidence: testCase.evidence,
+          ...(testCase.words ? { words: testCase.words } : {}),
           jobs: testCase.jobs.map(({ id, title, keywords }) => ({ id, title, keywords })),
         },
         source,
@@ -265,6 +266,13 @@ export async function evalTailoring(
           `${testCase.id}#${run}: no honest draft (${triesWhy(outcome.attempts)})`,
         );
         continue;
+      }
+      // #1267: what the person's own words say they didn't do, or is private, in the kept draft.
+      const kept = JSON.stringify(outcome.best.resume).toLowerCase();
+      for (const word of testCase.never ?? []) {
+        report.labelsTotal += 1;
+        if (kept.includes(word)) report.failures.push(`${testCase.id}#${run}: says "${word}"`);
+        else report.labelsCorrect += 1;
       }
       // Labels only for runs with a draft: a failed run counts once, in runsFailed.
       report.labelsTotal += testCase.jobs.length;

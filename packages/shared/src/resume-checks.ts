@@ -1,4 +1,5 @@
 import { type JobKeyword, KEYWORD_REPEAT_CAP, TermIndex, termKey } from './match-score.js';
+import { claimedText, type EntryWords } from './own-words.js';
 import { printable, RESUME_HEADINGS, resumeText, type StructuredResume } from './resume.js';
 
 // #51 (decision 0015): the honesty checks on a tailored résumé, in code. Tailoring may only
@@ -133,6 +134,8 @@ export function checkTailored(
   parts: TailoredParts,
   evidence: readonly string[],
   keywords: readonly JobKeyword[],
+  /** #1267: what the person wrote about each entry: as true as the résumé, for that entry. */
+  words: readonly EntryWords[] = [],
 ): Issue[] {
   const issues: Issue[] = [];
   const add = (kind: IssueKind, message: string) => {
@@ -162,22 +165,42 @@ export function checkTailored(
   ].join('\n');
   const original = baseText(base);
 
-  // Numbers: no invented metrics, years, or sizes ("Python 3" may come from a confirmed skill).
-  const known = numbersIn(`${original}\n${evidence.join('\n')}`);
-  for (const n of numbersIn(written)) {
-    if (!known.has(n)) add('number', `the number ${n} is not in the résumé`);
-  }
+  // #1267: what the person says they did, never what they say they didn't (`claimedText`).
+  const own = words.map((w) => ({ id: w.id, text: claimedText(w.text) }));
+  const ownText = own.map((w) => w.text).join('\n');
+  const evidenceIndex = new TermIndex(evidenceText(base, [...evidence, ownText]));
 
-  // Links, emails, and domains: only those the user wrote (job text may plant them); a
-  // confirmed "ASP.NET" or "Socket.IO" is a skill, not a link.
-  const allowed = `${original}\n${evidence.join('\n')}`.toLowerCase();
+  // Numbers: no invented metrics, years, or sizes ("Python 3" may come from a confirmed skill).
+  // One in the own words is true of its own entry (and of the summary, about the whole person).
+  const known = numbersIn(`${original}\n${evidence.join('\n')}`);
+  const checkNumbers = (text: string, about: string) => {
+    const said = numbersIn(about);
+    for (const n of numbersIn(text)) {
+      if (!known.has(n) && !said.has(n)) add('number', `the number ${n} is not in the résumé`);
+    }
+  };
+  checkNumbers(
+    [parts.summary, ...parts.skills.flatMap((g) => [g.group, ...g.items])].join('\n'),
+    ownText,
+  );
+  for (const e of parts.experience) {
+    checkNumbers(e.bullets.join('\n'), own.find((w) => w.id === e.id)?.text ?? '');
+  }
+  for (const p of parts.projects) checkNumbers(p.bullets.join('\n'), '');
+
+  // Links, emails, and domains: only those the résumé has (job text may plant them; one in the
+  // own words is not meant for the file); a confirmed "ASP.NET" or "Socket.IO" is a skill, not a
+  // link, and so is one a job asks for that the own words show.
+  const named = keywords
+    .map((k) => k.term)
+    .filter((term) => !/^https?:|^www\.|@/i.test(term) && evidenceIndex.has(term));
+  const allowed = [original, ...evidence, ...named].join('\n').toLowerCase();
   for (const link of written.match(LINK) ?? []) {
     if (!allowed.includes(link.toLowerCase()))
       add('link', `remove "${link}": no links or contact details`);
   }
 
   // Skills listed: each must be in the résumé or confirmed by the user.
-  const evidenceIndex = new TermIndex(evidenceText(base, evidence));
   for (const item of parts.skills.flatMap((g) => g.items)) {
     if (!evidenceIndex.has(item))
       add('unsupported-skill', `the skill "${item}" is not shown to be true`);
@@ -204,6 +227,7 @@ export function checkTailored(
               [
                 ...('title' in before ? [before.title, before.employer] : [before.name]),
                 ...before.bullets,
+                ...own.filter((w) => w.id === e.id).map((w) => w.text),
               ].join('\n'),
             ),
           },

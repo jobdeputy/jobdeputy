@@ -93,7 +93,7 @@ sequenceDiagram
   Q->>W: {userId, documentId}
   W->>DB: claim (queued/processing → processing, attempts + 1)
   Note over W: ended → skip · asked over 60 min ago → failed stopped · a kept draft → render it (no model call) · an edit (#124) → score it against the jobs' cached keywords, keep it, render it (no model call) · 5 calls used → failed stopped
-  W->>DB: base résumé, jobs, key (KMS for an own key), profile
+  W->>DB: base résumé, jobs, key (KMS for an own key), profile, own words (#1267)
   alt no cached structure for this file (ETag) and prompt
     W->>S3: text.txt
     W->>M: structure-resume (first 10,000 characters)
@@ -405,6 +405,15 @@ The person can change the contact details and links, the summary, the skills, an
 - **The set-up's profile suggestions**, while the set-up isn't finished, read each job's title, employer, dates and points (the years of experience from the earliest start), and each school's name, degree, field and end date.
 - **Removing an entry** also removes what it proved, for résumés made afterwards.
 - **The set-up's last screen is another way in** (#479, `withHistory`): there the person checks what was read, job titles and degrees included.
+
+### The person's own words (#1267)
+
+A person can write what they did in each job (`users` `OWN_WORDS`, `GET`/`PUT /me/own-words`). The worker reads them before the tailoring call and gives each to the résumé entry it belongs to (`wordsForResume`, `packages/shared/src/own-words.ts`): by employer, title and start, else by employer and title, else by an employer both name once; never two that began in different years, and never a guess. Words for a job the résumé lacks are left out.
+
+- **The model** writes that entry's bullets from them first (`tailor-resume` version 2), and from the résumé for what they leave out. It reads at most 3,000 characters a job and 12,000 in all, shared out so that no answer or job is dropped.
+- **The honesty checks** (`checkTailored`) count them as proof: a skill or a number in one entry's words may stand in that entry's bullets and in the summary, and a skill in the skills list. A sentence that denies something ("another team, I never used it") proves nothing (`claimedText`; English only, so in other languages the prompt's rule stands alone). A link or an address in them is never let into a résumé.
+- **With none written,** the prompt has no such block and the checks are as they were.
+- **Not read yet by** cover letters, drafted answers, an edited version's list of missing skills, or an assistant: those still go by the résumé and the profile.
 
 ### Checking the base résumé (#1022)
 

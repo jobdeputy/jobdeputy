@@ -25,6 +25,7 @@ import {
   cachedKeywords,
   createLogger,
   type JobKeyword,
+  type OwnWordsJob,
   type StructuredResume,
   structuredKey,
   structuredResume,
@@ -86,6 +87,8 @@ export interface TailoringWorkerDeps {
   /** The profile's name (the résumé's fallback) and skills (evidence the user confirmed). */
   /** `email`: #479, to know a test account (`isTestAccount`). */
   profile: (userId: string) => Promise<{ name: string; skills: string[]; email?: string }>;
+  /** #1267: the person's jobs in their own words, which a résumé is written from first. */
+  ownWords: (userId: string) => Promise<readonly OwnWordsJob[]>;
   model: (userId: string, source: AiSource) => Promise<ModelSource | ModelProblem>;
   /**
    * #479: a dev or PR stack, where the test stub is allowed (`ALLOW_TEST_AI_PROVIDER`): its test

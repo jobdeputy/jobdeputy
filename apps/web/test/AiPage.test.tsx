@@ -242,9 +242,9 @@ describe('Your own AI key (#197, #848)', () => {
 
   // #857: today's words and today's request, to the letter, where there is no chat (prod).
   const TODAY =
-    'Send my job data and profile, including my whole résumé (to tailor it), to OpenAI with this key. It leaves JobDeputy’s Region.';
+    'Send my job data and profile, including my whole résumé and what I write about my jobs (to tailor it), to OpenAI with this key. It leaves JobDeputy’s Region.';
   const WITH_CHAT =
-    'Send my job data and profile, including my whole résumé (to tailor it), and my chat messages and applications (to answer them), to OpenAI with this key. It leaves JobDeputy’s Region.';
+    'Send my job data and profile, including my whole résumé and what I write about my jobs (to tailor it), and my chat messages and applications (to answer them), to OpenAI with this key. It leaves JobDeputy’s Region.';
 
   it.each([
     ['without the chat', false, TODAY, {}],

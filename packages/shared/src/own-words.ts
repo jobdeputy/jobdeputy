@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { expectedVersion } from './profile.js';
+import type { StructuredResume } from './resume.js';
+import { cutAtWord } from './text.js';
 
 /**
  * #1267: what the person did in each job, in their own words (`users` → `OWN_WORDS`), so a résumé
@@ -67,4 +69,120 @@ export type OwnWordsJob = OwnWordsInput['jobs'][number] & {
 export interface OwnWords {
   version: number;
   jobs: OwnWordsJob[];
+}
+
+/** What tailoring reads of one job's words, and of all of them (characters), so a prompt has a size. */
+export const OWN_WORDS_READ_PER_JOB = 3_000;
+export const OWN_WORDS_READ = 12_000;
+
+/** A résumé entry's own words: its ID in that résumé, and what the person wrote about it. */
+export interface EntryWords {
+  id: string;
+  text: string;
+}
+
+/** A sentence that says what the person did not do, or that someone else did. */
+const DENIED =
+  /\b(?:not|never|nobody|cannot|no longer|no experience|(?:did|do|does|was|were|have|has|had|is|are|ca|could|would|wo)n['’]?t|(?:another|other|different) (?:team|person|department|company|group)|someone else|somebody else)\b/i;
+
+/**
+ * The part of a person's words that can prove a skill or a number: every sentence but those that
+ * deny something ("the Kafka part was another team, I never used it"), so naming a tool to say
+ * they didn't use it never counts as using it. A sentence that does both proves nothing: too
+ * little is safe here, too much is a false claim. English only: in other languages the model's
+ * own rule stands alone.
+ */
+export function claimedText(text: string): string {
+  return text
+    .split(/(?<=[.!?;])\s+|\n+/)
+    .filter((sentence) => !DENIED.test(sentence))
+    .join('\n');
+}
+
+/**
+ * A name as two spellings of it share it: one form of each accent (a PDF often splits them), no
+ * case, no punctuation.
+ */
+const nameKey = (value: string) =>
+  value
+    .normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+    .trim();
+
+const yearOf = (date: string | undefined) => /\b(?:19|20)\d{2}\b/.exec(date ?? '')?.[0];
+
+/** Both say when it started, in different years: two jobs, whatever their names. */
+const otherTime = (a: { start?: string | undefined }, b: { start?: string | undefined }) => {
+  const [one, two] = [yearOf(a.start), yearOf(b.start)];
+  return one !== undefined && two !== undefined && one !== two;
+};
+
+/** Shares `room` out: each gets what it needs, or an even part of what the smaller ones leave. */
+function shares(needs: readonly number[], room: number): number[] {
+  const given = needs.map(() => 0);
+  let left = room;
+  const smallest = needs.map((need, i) => ({ need, i })).sort((a, b) => a.need - b.need);
+  for (const [done, { need, i }] of smallest.entries()) {
+    const part = Math.min(need, Math.floor(left / (smallest.length - done)));
+    given[i] = part;
+    left -= part;
+  }
+  return given;
+}
+
+/**
+ * The words that belong to each experience entry of a résumé, in its order. The words are kept
+ * with the person and not a file, so they are matched by employer, title and start; else by
+ * employer and title where only one of each has them; else by an employer that both name once (a
+ * title written another way). Never two that started in different years, and never a guess:
+ * words that could be about two entries, or a job the résumé doesn't have, are left out.
+ */
+export function wordsForResume(
+  experience: StructuredResume['experience'],
+  jobs: readonly OwnWordsJob[],
+): EntryWords[] {
+  type Named = Pick<OwnWordsJob, 'employer' | 'title'> & { start?: string | undefined };
+  const sameEmployer = (a: Named, b: Named) => nameKey(a.employer) === nameKey(b.employer);
+  const sameJob = (a: Named, b: Named) =>
+    sameEmployer(a, b) && nameKey(a.title) === nameKey(b.title);
+  const sameStart = (a: Named, b: Named) =>
+    a.start !== undefined && b.start !== undefined && nameKey(a.start) === nameKey(b.start);
+  const matched = new Map<string, OwnWordsJob>();
+  const taken = new Set<OwnWordsJob>();
+  // The exact ones first, so a looser match never takes another entry's words.
+  for (const same of [
+    (a: Named, b: Named) => sameJob(a, b) && sameStart(a, b),
+    sameJob,
+    sameEmployer,
+  ]) {
+    for (const entry of experience) {
+      if (matched.has(entry.id)) continue;
+      const found = jobs.filter((job) => same(entry, job));
+      const job = found[0];
+      if (!job || found.length > 1 || taken.has(job) || otherTime(entry, job)) continue;
+      if (experience.filter((other) => same(other, entry) || other === entry).length > 1) continue;
+      matched.set(entry.id, job);
+      taken.add(job);
+    }
+  }
+  // Cut each answer, not the end of all of them: the last says what changed, and is the shortest.
+  const written = experience.flatMap(({ id }) => {
+    const job = matched.get(id);
+    const answers = job ? OWN_WORDS_QUESTIONS.flatMap((question) => job[question] ?? []) : [];
+    return answers.length > 0 ? [{ id, answers }] : [];
+  });
+  const size = (answers: readonly string[]) =>
+    answers.reduce((sum, answer) => sum + answer.length + 1, 0);
+  const rooms = shares(
+    written.map(({ answers }) => Math.min(size(answers), OWN_WORDS_READ_PER_JOB)),
+    OWN_WORDS_READ,
+  );
+  return written.map(({ id, answers }, i) => {
+    const parts = shares(
+      answers.map((answer) => answer.length),
+      (rooms[i] ?? 0) - answers.length,
+    );
+    return { id, text: answers.map((answer, n) => cutAtWord(answer, parts[n] ?? 0)).join('\n') };
+  });
 }

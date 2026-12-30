@@ -1,4 +1,6 @@
 import {
+  claimedText,
+  type EntryWords,
   type JobKeyword,
   MATCH_THRESHOLD,
   matchScore,
@@ -50,6 +52,8 @@ export interface TailorInput {
   /** Skills the user confirmed that the résumé does not show (profile skills, "I have this"). */
   evidence: string[];
   jobs: TailorJob[];
+  /** #1267: what the person wrote about entries of the base, by entry ID (`wordsForResume`). */
+  words?: EntryWords[];
   /** A repair: the previous draft and what was wrong with it. */
   repair?: { draft: TailoredParts; fixes: string[] };
 }
@@ -99,28 +103,30 @@ export function splitByEvidence(keywords: readonly JobKeyword[], evidence: TermI
 const keywordList = (list: JobKeyword[]) =>
   list.map((k) => `${k.term}${k.required ? ' (required)' : ''}`).join('; ') || 'none';
 
-function evidenceIndex(input: Pick<TailorInput, 'base' | 'evidence'>): TermIndex {
-  return new TermIndex(evidenceText(input.base, input.evidence));
+function evidenceIndex(input: Pick<TailorInput, 'base' | 'evidence' | 'words'>): TermIndex {
+  const own = (input.words ?? []).map((w) => claimedText(w.text));
+  return new TermIndex(evidenceText(input.base, [...input.evidence, ...own]));
 }
 
 export const tailorResumeTask = defineTask<TailorInput, TailorResumeOutput>({
   name: 'tailor-resume',
-  version: 1,
+  version: 2,
   system: `You tailor a person's résumé to a company's jobs, keeping every word true.
 You rewrite only the summary, the skills list, and the bullets of the experience and project entries. Refer to entries by their id (e1, p1). Return every experience and project entry of the résumé, in the résumé's order. Never add, remove, or rename an entry; employers, titles, dates, and education stay as they are.
 Rules:
-- Rephrase, reorder, and emphasise what the résumé says. Never invent achievements, responsibilities, tools, team sizes, or numbers. Use only numbers the résumé already has.
-- Use the jobs' "use where true" keywords in their exact wording wherever the résumé supports them, the required ones first. Each keyword at most 3 times in the whole résumé.
-- Confirmed skills go in the skills list (and may go in the summary), never into an entry's bullets unless that entry already mentions them.
-- Never write a "never claim" keyword or anything else the résumé does not show.
+- Rephrase, reorder, and emphasise what the résumé and the own words say. Never invent achievements, responsibilities, tools, team sizes, or numbers. Use only numbers they already have.
+- Own words are what the person wrote about an entry, by its id. Where an entry has them, write its bullets from them first, keeping the person's meaning and plain way of saying it, and take from the résumé's bullets only facts they leave out. Correct spelling and grammar. Use them for that entry only. Leave out anything the person says they did not do or do not know, and anything private.
+- Use the jobs' "use where true" keywords in their exact wording wherever the résumé or the own words support them, the required ones first. Each keyword at most 3 times in the whole résumé.
+- Confirmed skills go in the skills list (and may go in the summary), never into an entry's bullets unless that entry or its own words mention them.
+- Never write a "never claim" keyword or anything else that neither the résumé nor the own words show.
 - The summary is 2 to 4 sentences, without "I", without naming the company, and without contact details or links.
-- Group the skills list under short headings, for example Languages, Cloud, Tools. List only skills from the résumé or the confirmed skills.
-- Never add qualities, impact, or scale the résumé does not state (for example "scalable", "high performance", "expert").
+- Group the skills list under short headings, for example Languages, Cloud, Tools. List only skills from the résumé, the own words or the confirmed skills.
+- Never add qualities, impact, or scale that neither states (for example "scalable", "high performance", "expert").
 - Keep each bullet to one or two lines, starting with a strong verb. Plain text only: no Markdown, bold, or bullet marks.`,
   schema: tailorResumeOutput,
   limits: { maxTokens: 3_000, totalTokens: 45_000, timeoutMs: 120_000 },
   prompt: (input) => {
-    const { company, base, evidence, jobs, repair } = input;
+    const { company, base, evidence, jobs, words = [], repair } = input;
     if (jobs.length < 1 || jobs.length > 3) throw new Error('tailor-resume: 1 to 3 jobs');
     const index = evidenceIndex(input);
     const jobText = jobs
@@ -136,6 +142,9 @@ Rules:
     return [
       dataBlock('company', company),
       dataBlock('resume', resumePromptText(base)),
+      ...(words.length > 0
+        ? [dataBlock('own_words', words.map((w) => `${w.id}: ${w.text}`).join('\n\n'))]
+        : []),
       dataBlock('confirmed_skills', evidence.join('; ') || 'none'),
       dataBlock('jobs', jobText),
       ...(repair
@@ -284,6 +293,7 @@ export async function tailorResume(
         parts,
         input.evidence,
         input.jobs.flatMap((j) => j.keywords),
+        input.words,
       );
       attempt.scores = input.jobs.map((job, i) => {
         const now = matchScore(job.keywords, tailoredIndex);
@@ -303,7 +313,7 @@ export async function tailorResume(
           .filter((s) => !reachesThreshold(s) && s.missingProven.length > 0)
           .map(
             (s) =>
-              `${s.id} still misses: ${s.missingProven.join('; ')}. Work them in where the résumé supports them.`,
+              `${s.id} still misses: ${s.missingProven.join('; ')}. Work them in where the résumé or the own words support them.`,
           ),
       ];
       done = fixes.length === 0;
