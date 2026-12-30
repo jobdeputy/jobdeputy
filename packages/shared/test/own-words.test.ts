@@ -225,9 +225,51 @@ describe('claimedText (#1267)', () => {
     );
   });
 
+  it('knows someone else’s work, and keeps work done with or for others', () => {
+    expect(claimedText('Kafka was handled by Sarah')).toBe('');
+    expect(claimedText('We ran it without Kafka, Flink or Spark.')).toBe('We ran it');
+    expect(claimedText('1. There was also Kafka.\n2. I never touched it.')).toBe('');
+    for (const said of [
+      'I trained other people on Excel',
+      'I helped other teams move to Airflow',
+      'I sent weekly reports to managers across 5 regions',
+      'I built a dashboard used by 40 stores',
+      'I processed maternity leave requests for 200 staff.',
+      'I built the medical leave portal in Python.',
+      'I had 12 surgery patients a day',
+    ]) {
+      expect(claimedText(said)).toBe(said);
+    }
+  });
+
+  it('drops one bullet and not its neighbours, and never reads a list’s numbers', () => {
+    expect(
+      claimedText('- I ran Airflow\n- I never used Kafka\n  - or Flink\n- I moved 40 stores'),
+    ).toBe('I ran Airflow\nI moved 40 stores');
+    expect(claimedText('1. ran payroll\n2. closed the books\n3. fixed tills')).toBe(
+      'ran payroll\nclosed the books\nfixed tills',
+    );
+    expect(claimedText('I moved the nightly load to Airflow. It never fails now.')).toBe(
+      'I moved the nightly load to Airflow.',
+    );
+  });
+
+  it('leaves out time away for health', () => {
+    for (const said of [
+      'I took three months off for cancer treatment in 2021.',
+      'I took a career break for my mental health.',
+      'I took parental leave in 2020',
+    ]) {
+      expect(claimedText(said), said).toBe('');
+    }
+  });
+
   it('leaves out phone numbers, and keeps the numbers of the work', () => {
     for (const phone of ['415-555-0100', '(415) 555-0100', '+44 20 7946 0958', '555-0100']) {
       expect(claimedText(`Call me on ${phone} for more.`), phone).not.toMatch(/\d/);
+    }
+    for (const work of ['I handled 500-1000 calls a day', 'I ran the 2019 2020 2021 audits']) {
+      expect(claimedText(work)).toBe(work);
     }
     const work = 'From 2019-2021 I moved 1,200,000 orders for 40 stores, 10 000 a day.';
     expect(claimedText(work)).toBe(work);
@@ -251,5 +293,19 @@ describe('skillProof (#1267)', () => {
     expect(proves('Built services in Spring.', 'spring')).toBe(true);
     expect(proves('i built it in spring boot', 'spring boot')).toBe(true);
     expect(proves('i ran airflow', 'airflow')).toBe(true);
+    expect(proves('built pages in react and node', 'react and node')).toBe(true);
+    expect(proves('python, react, node', 'react, node')).toBe(true);
+    expect(proves('i wrote it in node.js', 'node.js')).toBe(true);
+    expect(proves('Excel and SQL every day', 'excel')).toBe(true);
+    expect(proves('i used slack, teams and word', 'slack, teams and word')).toBe(true);
+    expect(proves('Reports in R and SQL', 'r and sql')).toBe(true);
+  });
+
+  it('knows a season, less effort and R&D for what they are', () => {
+    expect(proves('In Spring we moved offices', 'spring')).toBe(false);
+    expect(proves('Since last Spring we moved offices', 'spring')).toBe(false);
+    expect(proves('i make reports with less effort', 'less')).toBe(false);
+    expect(proves('styles in css, sass and less', 'less')).toBe(true);
+    expect(skillProof('I helped the R&D team')).not.toMatch(/\bR\b/);
   });
 });

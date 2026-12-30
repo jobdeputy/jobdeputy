@@ -81,15 +81,20 @@ export interface EntryWords {
   text: string;
 }
 
+/** Someone else, as people write it. */
+const OTHERS = String.raw`(?:(?:another|other|a different|a separate) (?:teams?|person|people|departments?|company|group)|(?:someone|somebody) else|(?:colleagues?|co-?workers?|teammates?|contractors?|vendors?|managers?|boss|consultants?))`;
+const DID = String.raw`(?:ran|runs?|did|does|handled|handles|built|wrote|kept|led|leads|set up|took (?:care|over)|managed|manages|owned|owns|looked after|maintained|used|uses|made|designed|created|developed|(?:was|were|is|are) (?:responsible|in charge))`;
+
 /** A sentence that says what the person did not do, does not know, or that someone else did. */
 const DENIED = new RegExp(
   [
     String.raw`\b(?:not|never|nobody|cannot|neither|nor|none|hardly|barely|unfamiliar|no longer|yet to)\b`,
     String.raw`\bno (?:\w+ )?(?:experience|exposure|knowledge|training|involvement|part|idea)\b`,
     String.raw`\b(?:did|do|does|was|were|have|has|had|is|are|ca|could|would|wo)n['’]?t\b`,
-    String.raw`\b(?:another|other|different|separate) (?:teams?|person|people|departments?|company|group)\b`,
-    String.raw`\b(?:someone|somebody) else\b`,
-    String.raw`\b(?:colleagues?|co-?workers?|teammates?|contractors?|vendors?|managers?|boss|consultants?) (?:\w+ed|\w+s|ran|did|built|wrote|kept|led|set up|took)\b`,
+    String.raw`\b${OTHERS} ${DID}\b`,
+    String.raw`\b(?:was|were|is|are|by|belonged to) (?:(?:a|my|our|the) )?${OTHERS}\b`,
+    // "Kafka was handled by Sarah"; not "used by 40 stores", nor "built by hand".
+    String.raw`\b(?:handled|run|done|built|managed|owned|maintained|looked after|led|written|set up|designed|developed|created) by (?!me\b|us\b|myself\b|hand\b|my\b|our\b|\d)`,
     String.raw`\b(?:want|wanted|hope|hoped|plan|planned|like|love) to (?:learn|try|use|get into|know)\b`,
   ].join('|'),
   'i',
@@ -97,36 +102,59 @@ const DENIED = new RegExp(
 
 /**
  * A denial that only points back ("I never touched it", "That was another team"): what it denies
- * is named in the sentence before it. One that names it itself ("the Kafka part was another team,
- * I never used it") does not.
+ * is named in the sentence before it. Not one that names it itself ("the Kafka part was another
+ * team, I never used it"), nor one about how the thing did ("It never fails now").
  */
-const POINTS_BACK =
-  /^\W*(?:(?:but|and|though|although|so)\s+)?(?:(?:I|we)\b[^,;]*(?:\b(?:not|never|cannot)\b|n['’]?t\b)[^,;]*\b(?:it|that|this|them|those|these)\b|(?:it|that|this|they|those|these)\b)/i;
-
-/** "without Kafka", "without downtime": what comes after it was not there; the rest was. */
-const WITHOUT = /\s*\bwithout\b[^,;.!?]*/gi;
-
-const ILLNESS =
-  '(?:cancer|stroke|heart attack|surgery|operation|miscarriage|breakdown|depression|anxiety|illness|injury|accident|chemo\\w*|baby)';
-/** A sentence about the person's health, leave or how a job ended: never a résumé's business. */
-const PRIVATE = new RegExp(
+const POINTS_BACK = new RegExp(
   [
-    String.raw`\boff (?:sick|work)\b|\b(?:on|took|sick|medical|maternity|paternity|parental|family|bereavement) leave\b`,
-    String.raw`\b(?:was|were|got|been|being|felt) (?:sick|ill|pregnant|fired|laid off|let go|made redundant|depressed|diagnosed|hospitali[sz]ed|in hospital)\b`,
-    String.raw`\bmy (?:health|pregnancy|divorce|disability|${ILLNESS})\b`,
-    String.raw`\bI (?:\w+ )?(?:had|have|got|suffered|survived)\b[^,]{0,20}\b${ILLNESS}\b`,
-    String.raw`\bburn(?:ed|t) out\b`,
+    String.raw`^\W*(?:(?:but|and|though|although|so)\s+)?(?:I|we)\b[^,;]*(?:\b(?:not|never|cannot)\b|n['’]?t\b)[^,;]*\b(?:it|that|this|them|those|these)\b`,
+    String.raw`^\W*(?:(?:but|and|though|although|so)\s+)?(?:it|that|this|they|those|these)\b[^,;]*(?:\b${OTHERS}\b|(?:\bnot|n['’]?t)\s+(?:me|mine|my|us|ours?)\b|\bby (?!me\b|us\b|hand\b|my\b|our\b|\d))`,
   ].join('|'),
   'i',
 );
 
-/** A phone number, with or without a country code: whoever's it is, never a fact about the work. */
-const PHONE = /(?<![\w.,])\+?\(?\d(?:[\s().-]{0,2}\d){8,14}(?![\w,])|\b\d{3}[-.]\d{4}\b/g;
+/**
+ * "without Kafka", "without downtime": what comes after it was not there; the rest was. The whole
+ * list goes ("without Kafka, Flink or Spark"), and a clause after a comma stays.
+ */
+const WITHOUT =
+  /\s*\bwithout\b[^,;]*(?:(?:,\s*[\w.+#-]+(?:\s[\w.+#-]+)?)*,?\s*\b(?:or|and|nor)\s[^,;]*)?/gi;
+
+const ILLNESS =
+  '(?:cancer|stroke|heart attack|surgery|operation|miscarriage|breakdown|depression|anxiety|illness|injury|accident|chemo\\w*|baby)';
+/**
+ * A sentence about the person's own health or leave, or how a job ended: never a résumé's
+ * business. Work about those ("maternity leave requests", "a cancer ward") is.
+ */
+const PRIVATE = new RegExp(
+  [
+    String.raw`\boff (?:sick|work)\b`,
+    String.raw`\bI(?:['’]\w+)? (?:\w+ )?(?:(?:was|went|am|been) (?:\w+ )?on|took|had|needed) (?:[\w-]+ ){0,4}leave\b(?! (?:requests?|cases?|policy|system))`,
+    String.raw`\b(?:was|went) on (?:\w+ )?leave\b|\bmy (?:\w+ ){0,2}leave\b`,
+    String.raw`\b(?:was|were|got|been|being|felt) (?:sick|ill|pregnant|fired|laid off|let go|made redundant|depressed|diagnosed|hospitali[sz]ed|in hospital)\b`,
+    String.raw`\bmy (?:own |mental |physical )?(?:health|pregnancy|divorce|disability|${ILLNESS})\b`,
+    String.raw`\bI (?:\w+ )?(?:had|have|got|suffered|survived) (?:(?:a|an|my|some|bad|major|minor|serious) ){0,2}(?:[a-z]+ )?${ILLNESS}\b(?! (?:patients?|wards?|units?|clinics?|cases?|teams?|research|claims?))`,
+    String.raw`\b(?:off|out|away|break) (?:for|because of|due to|with|after) (?:[\w-]+ ){0,3}(?:health|treatment|family reasons|personal reasons|${ILLNESS})\b`,
+    String.raw`\bcareer break\b|\bburn(?:ed|t) out\b`,
+  ].join('|'),
+  'i',
+);
+
+/** Digits that could be a phone number: `isPhone` tells them from years, ranges and counts. */
+const DIGITS = /(?<![\w.,])\+?\(?\d(?:[\s().-]{0,2}\d){6,14}(?![\w,])/g;
+const ASKS_TO_CALL =
+  /(?:\b(?:call|ring|text|phone|reach|contact)\s+(?:me|him|her|them|us|my \w+)|\b(?:phone|tel|telephone|mobile|cell)(?:\s+number)?)\b[^\d.]{0,12}$/i;
+function isPhone(found: string, before: string): boolean {
+  if (/^[+(]/.test(found) || ASKS_TO_CALL.test(before)) return true;
+  const groups = found.match(/\d+/g) ?? [];
+  if (groups.length === 1) return found.length >= 10;
+  return groups.map((group) => group.length).join('-') === '3-3-4' || /^0\d{2,4}\D/.test(found);
+}
 
 /** Where a sentence ends: not after "e.g." and the like, or what follows would lose its start. */
 const SENTENCE_END =
   /(?<=[.!?;])(?<!\b(?:e\.g|i\.e|eg|ie|etc|vs|incl|approx|dr|mr|mrs|ms|st|sr|jr|inc|ltd|co|corp)\.)\s+/i;
-const LIST_ITEM = /^\s*(?:[-•*–]|\d+[.)])\s+/;
+const LIST_ITEM = /^(\s*)(?:[-•*–]|\d+[.)])\s+/;
 
 /**
  * The part of a person's words that can prove a skill or a number: every sentence but those that
@@ -137,29 +165,38 @@ const LIST_ITEM = /^\s*(?:[-•*–]|\d+[.)])\s+/;
  * Private things (health, leave) and phone numbers are left out too. The model is given only this
  * part: shown the rest and told to leave it out, it still worked some of it in (#1267).
  *
- * Best effort, by phrases, and English only: elsewhere the model's own rule stands alone. Read
- * whole answers: one already cut may have lost its denial.
+ * Best effort, by phrases, and English only: "Sarah ran Kafka" is not known for a denial, and
+ * elsewhere the model's own rule stands alone. Read whole answers: one already cut may have lost
+ * its denial.
  */
 export function claimedText(text: string): string {
   const kept: string[] = [];
-  /** Under a denied line: 'list' until its items end, 'heading' (it ended in ":") until a gap. */
-  let under: 'list' | 'heading' | undefined;
+  /** Under a denied line: skip to a gap (it ended in ":"), or its list items deeper than this. */
+  let under: { heading: boolean; indent: number } | undefined;
   for (const line of text.split('\n')) {
     if (line.trim() === '') {
-      if (under === 'heading') under = undefined;
+      if (under?.heading) under = undefined;
       continue;
     }
-    if (under === 'heading' || (under === 'list' && LIST_ITEM.test(line))) continue;
+    const indent = LIST_ITEM.exec(line)?.[1]?.length;
+    if (under && (under.heading || (indent !== undefined && indent > under.indent))) continue;
     under = undefined;
-    for (const whole of line.split(SENTENCE_END)) {
-      if (DENIED.test(whole) || PRIVATE.test(whole)) {
-        const words = whole.trim().split(/\s+/).length;
-        if (DENIED.test(whole) && (POINTS_BACK.test(whole) || words <= 3)) kept.pop();
-        under = /:\s*$/.test(whole) ? 'heading' : 'list';
+    // Without its marker: "3." is no number of the person's, and would stand between sentences.
+    for (const whole of line.replace(LIST_ITEM, '').split(SENTENCE_END)) {
+      const denied = DENIED.test(whole);
+      if (denied || PRIVATE.test(whole)) {
+        const short = whole.trim().split(/\s+/).length <= 3;
+        if (denied && (POINTS_BACK.test(whole) || short)) kept.pop();
+        under = { heading: /:\s*$/.test(whole), indent: indent ?? -1 };
         continue;
       }
       under = undefined;
-      const sentence = whole.replace(WITHOUT, '').replace(PHONE, ' ').trim();
+      const sentence = whole
+        .replace(WITHOUT, '')
+        .replace(DIGITS, (found: string, at: number, all: string) =>
+          isPhone(found, all.slice(0, at)) ? ' ' : found,
+        )
+        .trim();
       if (/[\p{L}\p{N}]/u.test(sentence)) kept.push(sentence);
     }
   }
@@ -168,37 +205,57 @@ export function claimedText(text: string): string {
 
 /** Tools named by everyday words, so that prose can hold the word and not mean the tool. */
 const EVERYDAY =
-  /\b(?:spring|excel|swift|chef|react|express|rust|access|word|outlook|teams|slack|puppet|spark|helm|salt|oracle|dart|segment|sketch|notion|monday|beam|storm|flask|node|shell|lambda|glue|vault|unity|angular|assembly)\b/gi;
-const NAMES_A_TOOL =
-  /\b(?:uses?|used|using|microsoft|ms|apache|office|aws|learne?d|wrote|coded in)\s+$|\b(?:in|with)\s+$/i;
+  /\b(?:spring|excel|swift|chef|react|express|rust|access|word|outlook|teams|slack|puppet|spark|helm|salt|oracle|dart|segment|sketch|notion|monday|beam|storm|flask|node|shell|lambda|glue|vault|unity|angular|assembly|less|r)\b/gi;
+/** Of those, the ones that in a list, or after "in" and "with", are hardly ever anything else. */
+const MOSTLY_TOOLS =
+  /^(?:excel|react|puppet|spark|helm|dart|flask|node|lambda|angular|shell|sketch|oracle|r)$/i;
+/** Right after a word that makes it a tool, or further on in the list that word began. */
+const NAMED_AS_TOOL =
+  /\b(?:uses?|used|using|microsoft|ms|apache|office|aws|learne?d|wrote|coded in)\s+(?:[\w.+#-]+(?:\s[\w.+#-]+)?(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s*[/&]\s*))*$/i;
+const TOOL_NOUN =
+  /^(?:\.js\b|\s+(?:js|native|reports?|spreadsheets?|sheets?|macros?|formulas?|dashboards?|scripts?|apps?|services?|jobs?|components?|charts?|boot|mvc|framework|security)\b)/i;
 
 /**
  * Claimed words (`claimedText`) as proof of skills: "in spring 2022" is not Spring, nor "i excel
- * at" Excel. An everyday word counts written as a name inside a sentence ("reports in Excel"), or
- * after a word that makes it a tool ("i used excel").
+ * at" Excel. An everyday word counts written as a name inside a sentence ("reports in Excel"),
+ * after a word that makes it a tool ("i used excel"), before one ("excel macros"), or for the
+ * plainer tools, in a list ("python, react, node").
  */
 export function skillProof(claimed: string): string {
   return claimed.replace(EVERYDAY, (word: string, at: number) => {
     const before = claimed.slice(0, at);
     const after = claimed.slice(at + word.length);
+    const line = before.slice(before.lastIndexOf('\n') + 1);
+    const lower = word.toLowerCase();
     const named = /^\p{Lu}/u.test(word);
-    if (/^spring$/i.test(word)) {
-      if (/^\s+(?:boot|mvc|framework|security|cloud|data)\b/i.test(after)) return word;
-      if (/^\s+(?:of\s+)?(?:19|20)\d{2}\b/i.test(after)) return ' ';
-      if (/\b(?:last|next|this|each|every|early|late|the|in|by|since)\s+$/i.test(before) && !named)
-        return ' ';
+    const starts = /(?:^|[.!?;])\s*$/.test(line);
+    if (lower === 'r' && /^\s*&\s*D\b/i.test(after)) return ' ';
+    // "less effort", "used less": only the name, or beside the other style languages.
+    if (lower === 'less') {
+      const styles = /\b(?:css|sass|scss)\b/i.test(line) || /^\W+(?:css|sass|scss)\b/i.test(after);
+      return styles || (named && !starts) ? word : ' ';
     }
-    const starts = /(?:^|[\n.!?;])\s*$/.test(before);
-    if (named && !starts) return word;
-    // "with teams", "in access": only a word that is not a plain noun there counts after in/with.
-    const plain = /^(?:teams|access|word|segment|storm|glue|unity|express|slack|spring)$/i.test(
-      word,
-    );
-    const tool = NAMES_A_TOOL.exec(before)?.[0];
-    if (!tool || (plain && /^(?:in|with)\s+$/i.test(tool))) return ' ';
-    return word;
+    if (TOOL_NOUN.test(after) && !(lower === 'spring' && /^\s+(?:reports?|jobs?)\b/i.test(after)))
+      return MOSTLY_TOOLS.test(word) || lower === 'spring' || named ? word : ' ';
+    if (lower === 'spring') {
+      if (/^\s+(?:of\s+)?(?:19|20)\d{2}\b/i.test(after)) return ' ';
+      if (/\b(?:last|next|this|each|every|early|late|the|by|since|during)\s+$/i.test(line))
+        return ' ';
+      if (/\bin\s+$/i.test(line))
+        return named && /\b(?:built|build|wrote|written|coded|developed)\b/i.test(line)
+          ? word
+          : ' ';
+    }
+    if ((named && !starts) || NAMED_AS_TOOL.test(line)) return word;
+    if (!MOSTLY_TOOLS.test(word)) return ' ';
+    const listed =
+      /(?:[,/&]|\b(?:and|or))\s*$/i.test(line) || /^\s*(?:[,/&]|(?:and|or)\b)/i.test(after);
+    return listed || /\b(?:in|with)\s+$/i.test(line) ? word : ' ';
   });
 }
+
+/** Skills written like a site: named in the own words, they are no link (`checkTailored`). */
+export const DOTTED_SKILL = /\b(?:(?:asp|ado|vb|ml)\.net|(?:socket|draw)\.io|h2o\.ai)\b/gi;
 
 /**
  * A name as two spellings of it share it: one form of each accent (a PDF often splits them), no

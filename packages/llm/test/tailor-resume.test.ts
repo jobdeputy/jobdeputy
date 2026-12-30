@@ -564,6 +564,7 @@ describe('the person’s own words (#1267)', () => {
     const issues = (asked: JobKeyword[]) =>
       checkTailored(base, parts, evidence, asked, own).map((i) => i.kind);
     expect(issues([hard('ASP.NET')])).toEqual([]);
+    expect(issues([hard('SQL')])).toEqual([]);
     expect(checkTailored(base, parts, evidence, [hard('ASP.NET')]).map((i) => i.kind)).toEqual([
       'link',
       'unsupported-keyword',

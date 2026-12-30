@@ -1,5 +1,5 @@
 import { type JobKeyword, KEYWORD_REPEAT_CAP, TermIndex, termKey } from './match-score.js';
-import { claimedText, type EntryWords, skillProof } from './own-words.js';
+import { claimedText, DOTTED_SKILL, type EntryWords, skillProof } from './own-words.js';
 import { printable, RESUME_HEADINGS, resumeText, type StructuredResume } from './resume.js';
 
 // #51 (decision 0015): the honesty checks on a tailored résumé, in code. Tailoring may only
@@ -193,10 +193,11 @@ export function checkTailored(
 
   // Links, emails, and domains: only those the résumé has (job text may plant them; one in the
   // own words is not meant for the file); a confirmed "ASP.NET" or "Socket.IO" is a skill, not a
-  // link, and so is one a job asks for that the own words show.
+  // link, and so is one the own words show, if a job asks for it or it is well known.
   const named = keywords
     .map((k) => k.term)
     .filter((term) => !/^https?:|^www\.|@/i.test(term) && evidenceIndex.has(term));
+  named.push(...(ownText.match(DOTTED_SKILL) ?? []));
   const allowed = [original, ...evidence, ...named].join('\n').toLowerCase();
   for (const link of written.match(LINK) ?? []) {
     if (!allowed.includes(link.toLowerCase()))
