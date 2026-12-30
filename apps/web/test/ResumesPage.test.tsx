@@ -746,6 +746,12 @@ describe('editing a résumé’s sections (#124)', () => {
     const edit = screen.getByRole('button', { name: /^Edit First/ });
     fireEvent.click(edit);
     let dialog = await dialogOf();
+    // #1267: said before saving, where it is seen: what was sent never changes.
+    expect(
+      dialog.getByText(
+        /^Your changes go into new tailored résumés\. The ones already made or sent stay as they are/,
+      ),
+    ).toBeTruthy();
     const summary = (await dialog.findByRole('textbox', {
       name: 'Summary',
     })) as HTMLTextAreaElement;
@@ -753,7 +759,7 @@ describe('editing a résumé’s sections (#124)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await screen.findByText(
-      'Your changes to First are saved. New tailored résumés are made from them.',
+      'Your changes to First are saved. New tailored résumés are made from them. The ones already made stay as they are.',
     );
     fireEvent.click(edit);
     dialog = await dialogOf();

@@ -4267,7 +4267,7 @@ export const en = {
     edit: {
       open: 'Edit',
       title: 'Edit {title}',
-      line: 'The sections every tailored résumé is made from. Your file stays as it is: its download is still the original.',
+      line: 'Your changes go into new tailored résumés. The ones already made or sent stay as they are, and so does your original file.',
       loading: 'Loading your résumé',
       loadFailed: 'Your résumé didn’t load.',
       retry: 'Try again',
@@ -4279,7 +4279,8 @@ export const en = {
       changed:
         'This résumé was changed elsewhere. Close this and open Edit again to see it: what you typed here isn’t kept.',
       /** Read out once saved. */
-      saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
+      saved:
+        'Your changes to {title} are saved. New tailored résumés are made from them. The ones already made stay as they are.',
       /** #1039: the person's own facts, only in this editor (a tailored version keeps its own). */
       facts: {
         contact: 'Contact details',
