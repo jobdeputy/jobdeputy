@@ -31,17 +31,19 @@ export function ChatDeputy({ writing }: { writing: boolean }) {
   );
 }
 
-/** His face alone, small and still, beside each answer. */
+/**
+ * His face alone, small and still, beside each answer. A picture of him, not the drawing: that is
+ * over a hundred shapes, once for every answer (test/deputy-face.test.tsx keeps the two the same).
+ */
 export function DeputyFace() {
   return (
-    <span
-      aria-hidden="true"
+    <img
+      src="/deputy/face.svg"
+      alt=""
+      width={32}
+      height={32}
       data-keep-day=""
-      // Its art is larger than the circle that shows it (e2e/chat.spec.ts).
-      data-cropped=""
-      className="block size-8 shrink-0 overflow-hidden rounded-full bg-blue-soft max-[379px]:hidden"
-    >
-      <Panda className="-ms-4 -mt-2 size-16 max-w-none" />
-    </span>
+      className="block size-8 shrink-0 rounded-full bg-blue-soft max-[379px]:hidden"
+    />
   );
 }
