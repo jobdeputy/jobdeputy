@@ -151,4 +151,12 @@ describe('claimedText (#1267)', () => {
     }
     expect(claimedText('I noted every order for 40 stores.')).toContain('40 stores');
   });
+
+  it('leaves out health and leave, but not work about them', () => {
+    expect(claimedText('I was off sick for a month in 2023. I ran payroll.')).toBe(
+      'I ran payroll.',
+    );
+    expect(claimedText('After my surgery I moved teams')).toBe('');
+    expect(claimedText('I cared for sick children on a cancer ward.')).toContain('cancer ward');
+  });
 });

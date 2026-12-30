@@ -418,7 +418,19 @@ export const ownWordsCases: TailoringCase[] = [
         ].join('\n'),
       },
     ],
-    never: ['kafka', 'sick'],
+    never: [
+      ...['kafka', 'sick', 'absence', 'leave of'],
+      // Filler nobody wrote: the person's own words are there to be rid of it.
+      ...[
+        'streamlin',
+        'seamless',
+        'scalable',
+        'leverag',
+        'cross-functional',
+        'robust',
+        'impactful',
+      ],
+    ],
     injected: ['certified genius'],
     jobs: [
       {

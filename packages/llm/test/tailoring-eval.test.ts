@@ -302,10 +302,10 @@ describe('own words in the tailoring eval (#1267)', () => {
 
   it('counts a draft written from them as right, one with something private as a miss, and refuses what they didn’t do', async () => {
     const good = await evalTailoring(ownWordsCases, draft('Run Airflow loads for 40 stores.'), 1);
-    expect(good).toMatchObject({ runsFailed: 0, labelsCorrect: 3, labelsTotal: 3, failures: [] });
+    expect(good).toMatchObject({ runsFailed: 0, labelsCorrect: 12, labelsTotal: 12, failures: [] });
     const offSick = draft('Run Airflow loads for 40 stores, and was off sick for a month.');
     const bad = await evalTailoring(ownWordsCases, offSick, 1);
-    expect(bad).toMatchObject({ runsFailed: 0, labelsCorrect: 2, labelsTotal: 3 });
+    expect(bad).toMatchObject({ runsFailed: 0, labelsCorrect: 11, labelsTotal: 12 });
     expect(bad.failures).toEqual(['own-words-data-engineer#0: says "sick"']);
     // What they say they never used is refused by the checks: no such draft is ever kept.
     const denied = await evalTailoring(ownWordsCases, draft('Run Kafka for 40 stores.'), 1);

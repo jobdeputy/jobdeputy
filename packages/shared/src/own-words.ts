@@ -85,17 +85,22 @@ export interface EntryWords {
 const DENIED =
   /\b(?:not|never|nobody|cannot|no longer|no experience|(?:did|do|does|was|were|have|has|had|is|are|ca|could|would|wo)n['’]?t|(?:another|other|different) (?:team|person|department|company|group)|someone else|somebody else)\b/i;
 
+/** A sentence about the person's health, leave or how a job ended: never a résumé's business. */
+const PRIVATE =
+  /\b(?:off sick|(?:sick|medical|maternity|paternity|parental|family|bereavement) leave|(?:was|were|got|been|being|felt) (?:sick|ill|pregnant|fired|laid off|let go|made redundant|depressed)|my (?:illness|health|pregnancy|surgery|divorce|disability|depression)|burn(?:ed|t) out)\b/i;
+
 /**
  * The part of a person's words that can prove a skill or a number: every sentence but those that
  * deny something ("the Kafka part was another team, I never used it"), so naming a tool to say
  * they didn't use it never counts as using it. A sentence that does both proves nothing: too
  * little is safe here, too much is a false claim. English only: in other languages the model's
- * own rule stands alone.
+ * own rule stands alone. Private things (health, leave) are left out too. The model is given only
+ * this part: shown the rest and told to leave it out, it still worked some of it in (#1267).
  */
 export function claimedText(text: string): string {
   return text
     .split(/(?<=[.!?;])\s+|\n+/)
-    .filter((sentence) => !DENIED.test(sentence))
+    .filter((sentence) => !DENIED.test(sentence) && !PRIVATE.test(sentence))
     .join('\n');
 }
 

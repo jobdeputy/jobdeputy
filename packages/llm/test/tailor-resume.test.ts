@@ -584,3 +584,41 @@ describe('the person’s own words (#1267)', () => {
     expect(run.best?.scores[0]).toMatchObject({ missingProven: [], missingUnproven: ['Kafka'] });
   });
 });
+
+describe('a keyword said a little too often (#1267)', () => {
+  const run = (drafts: TailoredParts[]) => {
+    let call = 0;
+    return tailorResume(
+      {
+        company: 'Example Co',
+        base,
+        evidence,
+        jobs: [{ id: 'j1', title: 'Engineer', keywords: [hard('Docker'), hard('Kafka')] }],
+      },
+      stubSource(() => ({ tool: drafts[Math.min(call++, drafts.length - 1)] as TailoredParts })),
+    );
+  };
+  /** Docker in the skills list once, and `more` times in the summary. */
+  const saying = (more: number, also = '') => ({
+    ...clean(),
+    summary: `Backend engineer.${' Uses Docker.'.repeat(more)}${also}`,
+  });
+
+  it('is asked to be fixed, by where it is, and doesn’t cost the person the résumé', async () => {
+    const result = await run([saying(4)]);
+    expect(result.attempts).toHaveLength(TAILOR_MAX_ITERATIONS);
+    expect(result.attempts[0]?.issues.map((i) => i.message)).toEqual([
+      '"Docker" appears 5 times: at most 4. It is in the summary (4), the skills list: take it out of 1 of them',
+    ]);
+    expect(result.best?.resume?.summary).toContain('Docker');
+  });
+
+  it('never wins over a clean draft, and far too often is still refused', async () => {
+    expect((await run([saying(4), saying(3)])).best?.issues).toEqual([]);
+    expect((await run([saying(8)])).status).toBe('failed');
+  });
+
+  it('forgives nothing untrue beside it', async () => {
+    expect((await run([saying(4, ' Ran Kafka.')])).status).toBe('failed');
+  });
+});

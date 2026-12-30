@@ -29,6 +29,8 @@ export interface Issue {
   kind: IssueKind;
   /** Sent back to the model in the repair call (inside a data block). */
   message: string;
+  /** `repeated-keyword` only: how many times past what is allowed. */
+  over?: number;
 }
 
 /**
@@ -138,8 +140,9 @@ export function checkTailored(
   words: readonly EntryWords[] = [],
 ): Issue[] {
   const issues: Issue[] = [];
-  const add = (kind: IssueKind, message: string) => {
-    if (!issues.some((i) => i.message === message)) issues.push({ kind, message });
+  const add = (kind: IssueKind, message: string, over?: number) => {
+    if (issues.some((i) => i.message === message)) return;
+    issues.push({ kind, message, ...(over === undefined ? {} : { over }) });
   };
 
   // Entries: only base IDs, each once.
@@ -250,7 +253,25 @@ export function checkTailored(
       continue;
     }
     const cap = repeatsAllowed(originalIndex.count(term));
-    if (count > cap) add('repeated-keyword', `"${term}" appears ${count} times: at most ${cap}`);
+    if (count > cap) {
+      // Where, so a repair knows what to take it out of: told only how often, it left it in.
+      const places = [
+        ['the summary', parts.summary],
+        ['the skills list', parts.skills.flatMap((g) => [g.group, ...g.items]).join('\n')],
+        ...[...parts.experience, ...parts.projects].flatMap((e) =>
+          e.bullets.map((bullet, i) => [`${e.id} bullet ${i + 1}`, bullet] as const),
+        ),
+      ] as const;
+      const where = places
+        .map(([place, text]) => [place, new TermIndex(text).count(term)] as const)
+        .filter(([, n]) => n > 0)
+        .map(([place, n]) => (n > 1 ? `${place} (${n})` : place));
+      add(
+        'repeated-keyword',
+        `"${term}" appears ${count} times: at most ${cap}. It is in ${where.join(', ')}: take it out of ${count - cap} of them`,
+        count - cap,
+      );
+    }
     if (!named) continue;
     for (const entry of entries) {
       if (entry.now.has(term) && !entry.said.has(term)) {

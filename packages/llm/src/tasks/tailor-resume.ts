@@ -29,7 +29,16 @@ import { defineTask, runTask, type TaskResult } from '../task.js';
 
 /** The same issue in two drafts ("AWS" appears 7 times, then 5 times) has one key. */
 const issueKey = (message: string) =>
-  message.replace(/appears \d+ times: at most \d+/, 'appears too often');
+  message.replace(/appears \d+ times: at most \d+.*/, 'appears too often');
+
+/**
+ * #1267: repeats past the cap that a run may end with when no draft was clean. Said once too often
+ * is clumsy, not untrue, and the model often can't take it out when asked: that alone must not
+ * cost the person their résumé. Every other issue still does.
+ */
+export const REPEATS_FORGIVEN = 2;
+const onlyRepeats = (issues: readonly Issue[]) =>
+  issues.every((i) => i.kind === 'repeated-keyword' && (i.over ?? Infinity) <= REPEATS_FORGIVEN);
 
 /** Partial reasons that end the run rather than trying again. */
 const STOPPING = new Set(['cancelled', 'timeout', 'output-limit']);
@@ -115,7 +124,7 @@ export const tailorResumeTask = defineTask<TailorInput, TailorResumeOutput>({
 You rewrite only the summary, the skills list, and the bullets of the experience and project entries. Refer to entries by their id (e1, p1). Return every experience and project entry of the résumé, in the résumé's order. Never add, remove, or rename an entry; employers, titles, dates, and education stay as they are.
 Rules:
 - Rephrase, reorder, and emphasise what the résumé and the own words say. Never invent achievements, responsibilities, tools, team sizes, or numbers. Use only numbers they already have.
-- Own words are what the person wrote about an entry, by its id. Where an entry has them, write its bullets from them first, keeping the person's meaning and plain way of saying it, and take from the résumé's bullets only facts they leave out. Correct spelling and grammar. Use them for that entry only. Leave out anything the person says they did not do or do not know, and anything private.
+- Own words are what the person wrote about an entry, by its id. Where an entry has them, write its bullets from them first, and take from the résumé's bullets only facts they leave out. Stay close to how the person said it: their verbs and plain words, with spelling and grammar corrected. Say what happened and stop; add no purpose or benefit they did not give ("ensuring ...", "enabling ...", "to support ..."). Never use filler such as optimize, streamline, leverage, seamless, scalable, robust, critical, cross-functional, data-driven, or end-to-end unless they wrote it. This holds for the summary too. Use an entry's own words for that entry only. Leave out anything private.
 - Use the jobs' "use where true" keywords in their exact wording wherever the résumé or the own words support them, the required ones first. Each keyword at most 3 times in the whole résumé.
 - Confirmed skills go in the skills list (and may go in the summary), never into an entry's bullets unless that entry or its own words mention them.
 - Never write a "never claim" keyword or anything else that neither the résumé nor the own words show.
@@ -126,7 +135,11 @@ Rules:
   schema: tailorResumeOutput,
   limits: { maxTokens: 3_000, totalTokens: 45_000, timeoutMs: 120_000 },
   prompt: (input) => {
-    const { company, base, evidence, jobs, words = [], repair } = input;
+    const { company, base, evidence, jobs, repair } = input;
+    // Only what they say they did, and nothing private (`claimedText`).
+    const words = (input.words ?? [])
+      .map((w) => ({ id: w.id, text: claimedText(w.text) }))
+      .filter((w) => w.text !== '');
     if (jobs.length < 1 || jobs.length > 3) throw new Error('tailor-resume: 1 to 3 jobs');
     const index = evidenceIndex(input);
     const jobText = jobs
@@ -187,7 +200,10 @@ export interface TailorAttempt {
 export interface TailorRun {
   /** ok: every job reaches MATCH_THRESHOLD; partial: kept, but some job is below it; failed: nothing passed the checks. */
   status: 'ok' | 'partial' | 'failed';
-  /** The best draft that passed every check (none when failed). */
+  /**
+   * The best draft that passed every check; else the best whose only fault is a keyword said once
+   * or twice too often (`REPEATS_FORGIVEN`). None when failed.
+   */
   best?: TailorAttempt;
   attempts: TailorAttempt[];
 }
@@ -251,7 +267,8 @@ export function scoreEdited(
 /**
  * One tailoring run (decision 0002): a draft, then a repair while a check fails or a job is
  * below MATCH_THRESHOLD with keywords the user has shown to be true still missing; at most
- * TAILOR_MAX_ITERATIONS task calls. Returns the best draft that passed every check.
+ * TAILOR_MAX_ITERATIONS task calls. Returns the best draft that passed every check, else the best
+ * honest one that only repeats a keyword a little too often.
  */
 export async function tailorResume(
   input: Omit<TailorInput, 'repair'>,
@@ -263,6 +280,7 @@ export async function tailorResume(
   const baseScores = input.jobs.map((job) => matchScore(job.keywords, baseIndex).score);
   const attempts: TailorAttempt[] = [];
   let best: TailorAttempt | undefined;
+  let clumsy: TailorAttempt | undefined;
   let repair: TailorInput['repair'];
   /** Issues of earlier drafts: a repair names them too, so a fixed one does not come back. */
   const earlier = new Map<string, string>();
@@ -306,7 +324,9 @@ export async function tailorResume(
           missingUnproven: missing.unproven.map((k) => k.term),
         };
       });
-      if (attempt.issues.length === 0 && better(attempt, best)) best = attempt;
+      if (attempt.issues.length === 0) {
+        if (better(attempt, best)) best = attempt;
+      } else if (onlyRepeats(attempt.issues) && better(attempt, clumsy)) clumsy = attempt;
       const fixes = [
         ...attempt.issues.map((i) => i.message),
         ...attempt.scores
@@ -336,6 +356,7 @@ export async function tailorResume(
     )
       break;
   }
+  best ??= clumsy;
   if (!best) return { status: 'failed', attempts };
   return { status: best.scores.every(reachesThreshold) ? 'ok' : 'partial', best, attempts };
 }
