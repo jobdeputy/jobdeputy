@@ -46,3 +46,8 @@ overrides:
   # the extension's build tool only (wxt > linkedom): never in a shipped bundle or a Lambda.
   # Remove once css-select's and htmlparser2's own ranges start at 4.1.0 or later.
   'domutils@>=1.3.0 <4.1.0': 4.1.0
+  # High GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (denial of service, both fixed in 8.23.2), Dec
+  # 2026, through openai (packages/llm) and happy-dom (the web app's tests), among others. 8.23.2 is
+  # the first fixed release and over two weeks old. Remove once every parent's own
+  # range starts at 8.23.2 or later.
+  'ws@>=8.0.0 <8.23.2': 8.23.2
