@@ -309,8 +309,10 @@ jobs:
     # the organisation, and measured on 2026-12-21 its places were all taken 40% of the time, the
     # browser parts holding 69% of them. Five on a PR (#622), which runs about half the tests
     # (three devices), so main's parts and two PRs' fit side by side. Each part pays about 80
-    # seconds of setup. Still a limit, so a hung run fails.
-    timeout-minutes: 30
+    # seconds of setup. Still a limit, so a hung run fails: 40 minutes, as the slowest part took 28
+    # or 29 on five runs of main up to 2026-12-30, and then one was cut off at 30, about 320 of its
+    # 336 tests done and none failed.
+    timeout-minutes: 40
     strategy:
       # Every part always finishes, so one run shows every failure.
       fail-fast: false

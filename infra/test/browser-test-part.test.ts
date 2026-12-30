@@ -210,3 +210,13 @@ describe('jobs below one that is often skipped (web.yml)', () => {
     expect(keep).toContain("needs.browser-tests.result == 'success'");
   });
 });
+
+describe('the time a part has', () => {
+  it('is a third more than the slowest took, so a slow runner is not cut off', () => {
+    const web = readFileSync(join(ROOT, '.github', 'workflows', 'web.yml'), 'utf8');
+    const part = web.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith('browser-tests:'));
+    const limit = Number(part?.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+    // Measured on main, 2026-12-28 to 30: 28 or 29 minutes.
+    expect(limit).toBeGreaterThanOrEqual(Math.ceil((29 * 4) / 3));
+  });
+});
