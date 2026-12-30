@@ -241,7 +241,7 @@ function ModelChoice({ model, say }: { model: AiModel; say: (words: string) => v
                   checked={checked}
                   disabled={!usable}
                   onChange={() => choose(option.source)}
-                  className="mt-0.5 size-[18px] shrink-0 cursor-pointer accent-green disabled:cursor-not-allowed"
+                  className="m-0 size-6 shrink-0 cursor-pointer accent-green disabled:cursor-not-allowed"
                 />
                 <span className="grid gap-0.5">
                   <span className="text-[0.9375rem] font-[680] text-ink">{option.label}</span>

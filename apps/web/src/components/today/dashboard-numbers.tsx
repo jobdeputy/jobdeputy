@@ -98,7 +98,7 @@ export function StatRow({ counts, recent }: { counts: StageCounts; recent: numbe
           className={cn(
             TILE,
             'relative grid min-w-0 content-start gap-1.5 transition-[translate] hover:-translate-y-0.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring',
-            '@max-[36rem]/stats:justify-items-center @max-[36rem]/stats:px-1 @max-[36rem]/stats:py-2.5 @max-[36rem]/stats:text-center',
+            '@max-[36rem]/stats:justify-items-center @max-[36rem]/stats:px-1 @max-[22rem]/stats:px-0 @max-[36rem]/stats:py-2.5 @max-[36rem]/stats:text-center',
           )}
         >
           <a

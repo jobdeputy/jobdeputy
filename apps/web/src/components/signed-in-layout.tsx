@@ -70,6 +70,9 @@ export function SignedInLayout({
   const scrolled = useScrolled();
   return (
     <div
+      // #1251: the app's pages in Inter, their dialogs too (styles/app-font.css). Not the set-up,
+      // which goes with the sign-in and public pages: those keep their fonts.
+      data-app-font={menu ? '' : undefined}
       data-mode={themed ? mode : undefined}
       className={cn(
         // #1204, #1238: the app's header is slimmer than the landing's (56px: its 44px buttons with
