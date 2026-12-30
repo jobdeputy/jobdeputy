@@ -6,6 +6,7 @@ import {
   matchScore,
   resumeIndex,
   type StructuredResume,
+  skillProof,
   TermIndex,
   tailoredParts,
 } from '@jobdeputy/shared';
@@ -113,7 +114,7 @@ const keywordList = (list: JobKeyword[]) =>
   list.map((k) => `${k.term}${k.required ? ' (required)' : ''}`).join('; ') || 'none';
 
 function evidenceIndex(input: Pick<TailorInput, 'base' | 'evidence' | 'words'>): TermIndex {
-  const own = (input.words ?? []).map((w) => claimedText(w.text));
+  const own = (input.words ?? []).map((w) => skillProof(claimedText(w.text)));
   return new TermIndex(evidenceText(input.base, [...input.evidence, ...own]));
 }
 

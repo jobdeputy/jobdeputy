@@ -44,7 +44,7 @@ import {
 import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
-import { modelLoader } from './ai-source.js';
+import { modelLoader, ownWordsLoader } from './ai-source.js';
 import { writeAnswers } from './tailoring/answers.js';
 import { isWrittenDraft, renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
@@ -233,7 +233,10 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
 
   // 3. Tailor: a draft and at most two repairs, the best honest draft kept.
   // #1267: from the person's own words where they wrote about a job, the résumé for the rest.
-  const words = wordsForResume(structured.experience, await deps.ownWords(userId));
+  const words = wordsForResume(
+    structured.experience,
+    await deps.ownWords(userId, doc.aiSource ?? 'none'),
+  );
   const short = jobs.map((job, i) => ({ id: `j${i + 1}`, job }));
   const tailored = await asking(() =>
     tailorResume(
@@ -459,7 +462,11 @@ function defaultDeps(): TailoringWorkerDeps {
         ...(p?.email ? { email: p.email } : {}),
       };
     },
-    ownWords: async (userId) => (await words.get(userId))?.jobs ?? [],
+    ownWords: ownWordsLoader({
+      keys,
+      words,
+      allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
+    }),
     allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
     model: modelLoader({
       keys,

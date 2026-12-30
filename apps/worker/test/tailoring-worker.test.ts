@@ -340,7 +340,7 @@ describe('tailoring worker', () => {
       }),
     });
     expect(await processRecord(record(), deps)).toBe('ready');
-    expect(ownWords).toHaveBeenCalledWith(USER);
+    expect(ownWords).toHaveBeenCalledWith(USER, 'stub');
     const tailoring = prompts.filter((p) => p.includes('Tailor the résumé for these'));
     expect(tailoring).toHaveLength(1);
     expect(tailoring[0]).toContain('e1: I ran the month-end reports.');

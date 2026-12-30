@@ -1,5 +1,5 @@
 import { type JobKeyword, KEYWORD_REPEAT_CAP, TermIndex, termKey } from './match-score.js';
-import { claimedText, type EntryWords } from './own-words.js';
+import { claimedText, type EntryWords, skillProof } from './own-words.js';
 import { printable, RESUME_HEADINGS, resumeText, type StructuredResume } from './resume.js';
 
 // #51 (decision 0015): the honesty checks on a tailored résumé, in code. Tailoring may only
@@ -171,7 +171,7 @@ export function checkTailored(
   // #1267: what the person says they did, never what they say they didn't (`claimedText`).
   const own = words.map((w) => ({ id: w.id, text: claimedText(w.text) }));
   const ownText = own.map((w) => w.text).join('\n');
-  const evidenceIndex = new TermIndex(evidenceText(base, [...evidence, ownText]));
+  const evidenceIndex = new TermIndex(evidenceText(base, [...evidence, skillProof(ownText)]));
 
   // Numbers: no invented metrics, years, or sizes ("Python 3" may come from a confirmed skill).
   // One in the own words is true of its own entry (and of the summary, about the whole person).
@@ -230,7 +230,7 @@ export function checkTailored(
               [
                 ...('title' in before ? [before.title, before.employer] : [before.name]),
                 ...before.bullets,
-                ...own.filter((w) => w.id === e.id).map((w) => w.text),
+                ...own.filter((w) => w.id === e.id).map((w) => skillProof(w.text)),
               ].join('\n'),
             ),
           },

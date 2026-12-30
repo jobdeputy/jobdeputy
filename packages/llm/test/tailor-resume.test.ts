@@ -541,6 +541,23 @@ describe('the person’s own words (#1267)', () => {
     expect(prompt).toContain('never claim: Airflow (required); Kafka (required)');
   });
 
+  it('never put a phone number, or a season as a skill, in the résumé', () => {
+    const own = [
+      { id: 'e2', text: 'In spring 2022 i moved it. Call me on 415-555-0100 for more.' },
+    ];
+    expect(found({ ...saying('e2', 'Moved it.'), summary: 'Call 415-555-0100.' }, own)).toContain(
+      'number',
+    );
+    const spring = checkTailored(
+      base,
+      saying('e2', 'Built Spring services.'),
+      [],
+      [hard('Spring')],
+      own,
+    );
+    expect(spring.map((i) => i.kind)).toContain('unsupported-keyword');
+  });
+
   it('may name a skill written like a site, when a job asks for it', () => {
     const own = [{ id: 'e2', text: 'I built the claims portal in ASP.NET.' }];
     const parts = saying('e2', 'Built the claims portal in ASP.NET.');

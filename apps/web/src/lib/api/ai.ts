@@ -29,6 +29,7 @@ export interface AiKey {
   consentAt: string;
   /** #857: since when the in-app chat may use this key. Absent: the person hasn't agreed to it. */
   chatConsentAt?: string;
+  ownWordsConsentAt?: string;
   updatedAt: string;
 }
 

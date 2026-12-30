@@ -61,6 +61,7 @@ const SAVE = {
   modelId: 'gpt-test',
   checkId: 'C1',
   chatConsent: false,
+  ownWordsConsent: false,
   maxChecksPerDay: 5,
   audit: AUDIT,
 };
@@ -107,9 +108,11 @@ describe('save', () => {
     const replaced = await repo(c).save(SAVE);
     expect(replaced).not.toHaveProperty('chatConsentAt');
     const [first, second] = transactions.map((t) => t[0]?.Update?.UpdateExpression ?? '');
-    expect(first).toMatch(/^SET .*chatConsentAt = :now.* REMOVE #reason, checkedAt$/);
+    expect(first).toMatch(
+      /^SET .*chatConsentAt = :now.* REMOVE #reason, checkedAt, ownWordsConsentAt$/,
+    );
     expect(second).toMatch(
-      /^SET (?!.*chatConsentAt = ).* REMOVE #reason, checkedAt, chatConsentAt$/,
+      /^SET (?!.*chatConsentAt = ).* REMOVE #reason, checkedAt, chatConsentAt, ownWordsConsentAt$/,
     );
   });
 

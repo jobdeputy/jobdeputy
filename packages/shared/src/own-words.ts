@@ -81,27 +81,123 @@ export interface EntryWords {
   text: string;
 }
 
-/** A sentence that says what the person did not do, or that someone else did. */
-const DENIED =
-  /\b(?:not|never|nobody|cannot|no longer|no experience|(?:did|do|does|was|were|have|has|had|is|are|ca|could|would|wo)n['’]?t|(?:another|other|different) (?:team|person|department|company|group)|someone else|somebody else)\b/i;
+/** A sentence that says what the person did not do, does not know, or that someone else did. */
+const DENIED = new RegExp(
+  [
+    String.raw`\b(?:not|never|nobody|cannot|neither|nor|none|hardly|barely|unfamiliar|no longer|yet to)\b`,
+    String.raw`\bno (?:\w+ )?(?:experience|exposure|knowledge|training|involvement|part|idea)\b`,
+    String.raw`\b(?:did|do|does|was|were|have|has|had|is|are|ca|could|would|wo)n['’]?t\b`,
+    String.raw`\b(?:another|other|different|separate) (?:teams?|person|people|departments?|company|group)\b`,
+    String.raw`\b(?:someone|somebody) else\b`,
+    String.raw`\b(?:colleagues?|co-?workers?|teammates?|contractors?|vendors?|managers?|boss|consultants?) (?:\w+ed|\w+s|ran|did|built|wrote|kept|led|set up|took)\b`,
+    String.raw`\b(?:want|wanted|hope|hoped|plan|planned|like|love) to (?:learn|try|use|get into|know)\b`,
+  ].join('|'),
+  'i',
+);
 
+/**
+ * A denial that only points back ("I never touched it", "That was another team"): what it denies
+ * is named in the sentence before it. One that names it itself ("the Kafka part was another team,
+ * I never used it") does not.
+ */
+const POINTS_BACK =
+  /^\W*(?:(?:but|and|though|although|so)\s+)?(?:(?:I|we)\b[^,;]*(?:\b(?:not|never|cannot)\b|n['’]?t\b)[^,;]*\b(?:it|that|this|them|those|these)\b|(?:it|that|this|they|those|these)\b)/i;
+
+/** "without Kafka", "without downtime": what comes after it was not there; the rest was. */
+const WITHOUT = /\s*\bwithout\b[^,;.!?]*/gi;
+
+const ILLNESS =
+  '(?:cancer|stroke|heart attack|surgery|operation|miscarriage|breakdown|depression|anxiety|illness|injury|accident|chemo\\w*|baby)';
 /** A sentence about the person's health, leave or how a job ended: never a résumé's business. */
-const PRIVATE =
-  /\b(?:off sick|(?:sick|medical|maternity|paternity|parental|family|bereavement) leave|(?:was|were|got|been|being|felt) (?:sick|ill|pregnant|fired|laid off|let go|made redundant|depressed)|my (?:illness|health|pregnancy|surgery|divorce|disability|depression)|burn(?:ed|t) out)\b/i;
+const PRIVATE = new RegExp(
+  [
+    String.raw`\boff (?:sick|work)\b|\b(?:on|took|sick|medical|maternity|paternity|parental|family|bereavement) leave\b`,
+    String.raw`\b(?:was|were|got|been|being|felt) (?:sick|ill|pregnant|fired|laid off|let go|made redundant|depressed|diagnosed|hospitali[sz]ed|in hospital)\b`,
+    String.raw`\bmy (?:health|pregnancy|divorce|disability|${ILLNESS})\b`,
+    String.raw`\bI (?:\w+ )?(?:had|have|got|suffered|survived)\b[^,]{0,20}\b${ILLNESS}\b`,
+    String.raw`\bburn(?:ed|t) out\b`,
+  ].join('|'),
+  'i',
+);
+
+/** A phone number, with or without a country code: whoever's it is, never a fact about the work. */
+const PHONE = /(?<![\w.,])\+?\(?\d(?:[\s().-]{0,2}\d){8,14}(?![\w,])|\b\d{3}[-.]\d{4}\b/g;
+
+/** Where a sentence ends: not after "e.g." and the like, or what follows would lose its start. */
+const SENTENCE_END =
+  /(?<=[.!?;])(?<!\b(?:e\.g|i\.e|eg|ie|etc|vs|incl|approx|dr|mr|mrs|ms|st|sr|jr|inc|ltd|co|corp)\.)\s+/i;
+const LIST_ITEM = /^\s*(?:[-•*–]|\d+[.)])\s+/;
 
 /**
  * The part of a person's words that can prove a skill or a number: every sentence but those that
  * deny something ("the Kafka part was another team, I never used it"), so naming a tool to say
- * they didn't use it never counts as using it. A sentence that does both proves nothing: too
- * little is safe here, too much is a false claim. English only: in other languages the model's
- * own rule stands alone. Private things (health, leave) are left out too. The model is given only
- * this part: shown the rest and told to leave it out, it still worked some of it in (#1267).
+ * they didn't use it never counts as using it. The list under a denied line goes with it, and so
+ * does the sentence a denial points back to ("There was also Kafka. I never touched it."). A
+ * sentence that does both proves nothing: too little is safe here, too much is a false claim.
+ * Private things (health, leave) and phone numbers are left out too. The model is given only this
+ * part: shown the rest and told to leave it out, it still worked some of it in (#1267).
+ *
+ * Best effort, by phrases, and English only: elsewhere the model's own rule stands alone. Read
+ * whole answers: one already cut may have lost its denial.
  */
 export function claimedText(text: string): string {
-  return text
-    .split(/(?<=[.!?;])\s+|\n+/)
-    .filter((sentence) => !DENIED.test(sentence) && !PRIVATE.test(sentence))
-    .join('\n');
+  const kept: string[] = [];
+  /** Under a denied line: 'list' until its items end, 'heading' (it ended in ":") until a gap. */
+  let under: 'list' | 'heading' | undefined;
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') {
+      if (under === 'heading') under = undefined;
+      continue;
+    }
+    if (under === 'heading' || (under === 'list' && LIST_ITEM.test(line))) continue;
+    under = undefined;
+    for (const whole of line.split(SENTENCE_END)) {
+      if (DENIED.test(whole) || PRIVATE.test(whole)) {
+        const words = whole.trim().split(/\s+/).length;
+        if (DENIED.test(whole) && (POINTS_BACK.test(whole) || words <= 3)) kept.pop();
+        under = /:\s*$/.test(whole) ? 'heading' : 'list';
+        continue;
+      }
+      under = undefined;
+      const sentence = whole.replace(WITHOUT, '').replace(PHONE, ' ').trim();
+      if (/[\p{L}\p{N}]/u.test(sentence)) kept.push(sentence);
+    }
+  }
+  return kept.join('\n');
+}
+
+/** Tools named by everyday words, so that prose can hold the word and not mean the tool. */
+const EVERYDAY =
+  /\b(?:spring|excel|swift|chef|react|express|rust|access|word|outlook|teams|slack|puppet|spark|helm|salt|oracle|dart|segment|sketch|notion|monday|beam|storm|flask|node|shell|lambda|glue|vault|unity|angular|assembly)\b/gi;
+const NAMES_A_TOOL =
+  /\b(?:uses?|used|using|microsoft|ms|apache|office|aws|learne?d|wrote|coded in)\s+$|\b(?:in|with)\s+$/i;
+
+/**
+ * Claimed words (`claimedText`) as proof of skills: "in spring 2022" is not Spring, nor "i excel
+ * at" Excel. An everyday word counts written as a name inside a sentence ("reports in Excel"), or
+ * after a word that makes it a tool ("i used excel").
+ */
+export function skillProof(claimed: string): string {
+  return claimed.replace(EVERYDAY, (word: string, at: number) => {
+    const before = claimed.slice(0, at);
+    const after = claimed.slice(at + word.length);
+    const named = /^\p{Lu}/u.test(word);
+    if (/^spring$/i.test(word)) {
+      if (/^\s+(?:boot|mvc|framework|security|cloud|data)\b/i.test(after)) return word;
+      if (/^\s+(?:of\s+)?(?:19|20)\d{2}\b/i.test(after)) return ' ';
+      if (/\b(?:last|next|this|each|every|early|late|the|in|by|since)\s+$/i.test(before) && !named)
+        return ' ';
+    }
+    const starts = /(?:^|[\n.!?;])\s*$/.test(before);
+    if (named && !starts) return word;
+    // "with teams", "in access": only a word that is not a plain noun there counts after in/with.
+    const plain = /^(?:teams|access|word|segment|storm|glue|unity|express|slack|spring)$/i.test(
+      word,
+    );
+    const tool = NAMES_A_TOOL.exec(before)?.[0];
+    if (!tool || (plain && /^(?:in|with)\s+$/i.test(tool))) return ' ';
+    return word;
+  });
 }
 
 /**
@@ -114,6 +210,18 @@ const nameKey = (value: string) =>
     .toLocaleLowerCase('en')
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
     .trim();
+
+/** One title is the other with more words, and neither is a trainee's alone. */
+function likeTitle(a: string, b: string): boolean {
+  const [one, two] = [a, b].map((title) => new Set(nameKey(title).split(' '))) as [
+    Set<string>,
+    Set<string>,
+  ];
+  const learner = (words: Set<string>) =>
+    ['intern', 'internship', 'trainee', 'apprentice', 'student'].some((word) => words.has(word));
+  const within = (x: Set<string>, y: Set<string>) => [...x].every((word) => y.has(word));
+  return learner(one) === learner(two) && (within(one, two) || within(two, one));
+}
 
 const yearOf = (date: string | undefined) => /\b(?:19|20)\d{2}\b/.exec(date ?? '')?.[0];
 
@@ -139,9 +247,10 @@ function shares(needs: readonly number[], room: number): number[] {
 /**
  * The words that belong to each experience entry of a résumé, in its order. The words are kept
  * with the person and not a file, so they are matched by employer, title and start; else by
- * employer and title where only one of each has them; else by an employer that both name once (a
- * title written another way). Never two that started in different years, and never a guess:
- * words that could be about two entries, or a job the résumé doesn't have, are left out.
+ * employer and title where only one of each has them; else by an employer that both name once,
+ * when one title is the other with more words ("Analyst", "Senior Analyst"). Never two that
+ * started in different years, and never a guess: words that could be about two entries, or a job
+ * the résumé doesn't have, are left out. Only what `claimedText` keeps, read before any cut.
  */
 export function wordsForResume(
   experience: StructuredResume['experience'],
@@ -161,12 +270,14 @@ export function wordsForResume(
     sameJob,
     sameEmployer,
   ]) {
+    const could = (a: Named, b: Named) => same(a, b) && !otherTime(a, b);
     for (const entry of experience) {
       if (matched.has(entry.id)) continue;
-      const found = jobs.filter((job) => same(entry, job));
+      const found = jobs.filter((job) => could(entry, job));
       const job = found[0];
-      if (!job || found.length > 1 || taken.has(job) || otherTime(entry, job)) continue;
-      if (experience.filter((other) => same(other, entry) || other === entry).length > 1) continue;
+      if (!job || found.length > 1 || taken.has(job)) continue;
+      if (experience.filter((other) => could(other, job)).length > 1) continue;
+      if (same === sameEmployer && !likeTitle(entry.title, job.title)) continue;
       matched.set(entry.id, job);
       taken.add(job);
     }
@@ -174,7 +285,9 @@ export function wordsForResume(
   // Cut each answer, not the end of all of them: the last says what changed, and is the shortest.
   const written = experience.flatMap(({ id }) => {
     const job = matched.get(id);
-    const answers = job ? OWN_WORDS_QUESTIONS.flatMap((question) => job[question] ?? []) : [];
+    const answers = job
+      ? OWN_WORDS_QUESTIONS.flatMap((question) => claimedText(job[question] ?? '') || [])
+      : [];
     return answers.length > 0 ? [{ id, answers }] : [];
   });
   const size = (answers: readonly string[]) =>

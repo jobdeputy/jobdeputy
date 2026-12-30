@@ -266,7 +266,13 @@ describe('Your own AI key (#197, #848)', () => {
         [
           'PUT',
           '/me/ai-keys/openai',
-          { apiKey: OPENAI_KEY, modelId: 'gpt-6-luna', consent: true, ...sent },
+          {
+            apiKey: OPENAI_KEY,
+            modelId: 'gpt-6-luna',
+            consent: true,
+            ownWordsConsent: true,
+            ...sent,
+          },
         ],
       ]);
       // Withdrawn beside the key, where the chat is and may use it.
