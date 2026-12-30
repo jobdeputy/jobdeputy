@@ -115,10 +115,24 @@ const POINTS_BACK = new RegExp(
 
 /**
  * "without Kafka", "without downtime": what comes after it was not there; the rest was. The whole
- * list goes ("without Kafka, Flink or Spark"), and a clause after a comma stays.
+ * list goes ("without Kafka, Flink or Spark"), and a clause after a comma stays. Word by word and
+ * not one pattern: on text made for it, a pattern for a list can take for ever.
  */
-const WITHOUT =
-  /\s*\bwithout\b[^,;]*(?:(?:,\s*[\w.+#-]+(?:\s[\w.+#-]+)?)*,?\s*\b(?:or|and|nor)\s[^,;]*)?/gi;
+function dropWithout(sentence: string): string {
+  const [first = '', ...rest] = sentence.split(/\bwithout\b/i);
+  const kept = rest.map((part) => {
+    const clauses = part.split(/(?=[,;])/);
+    let end = 1;
+    for (let i = 1; i < clauses.length; i++) {
+      const words = (clauses[i] ?? '').slice(1).trim().split(' ');
+      const joins = words.findIndex((word) => /^(?:or|and|nor)$/i.test(word));
+      if (joins >= 0 && joins <= 2) end = i + 1;
+      if (joins >= 0 || words.length > 2) break;
+    }
+    return clauses.slice(end).join('');
+  });
+  return [first.trimEnd(), ...kept].join('');
+}
 
 const ILLNESS =
   '(?:cancer|stroke|heart attack|surgery|operation|miscarriage|breakdown|depression|anxiety|illness|injury|accident|chemo\\w*|baby)';
@@ -182,17 +196,16 @@ export function claimedText(text: string): string {
     if (under && (under.heading || (indent !== undefined && indent > under.indent))) continue;
     under = undefined;
     // Without its marker: "3." is no number of the person's, and would stand between sentences.
-    for (const whole of line.replace(LIST_ITEM, '').split(SENTENCE_END)) {
+    for (const whole of line.replace(LIST_ITEM, '').replace(/\s+/g, ' ').split(SENTENCE_END)) {
       const denied = DENIED.test(whole);
       if (denied || PRIVATE.test(whole)) {
         const short = whole.trim().split(/\s+/).length <= 3;
         if (denied && (POINTS_BACK.test(whole) || short)) kept.pop();
-        under = { heading: /:\s*$/.test(whole), indent: indent ?? -1 };
+        under = { heading: whole.trimEnd().endsWith(':'), indent: indent ?? -1 };
         continue;
       }
       under = undefined;
-      const sentence = whole
-        .replace(WITHOUT, '')
+      const sentence = dropWithout(whole)
         .replace(DIGITS, (found: string, at: number, all: string) =>
           isPhone(found, all.slice(0, at)) ? ' ' : found,
         )
@@ -209,9 +222,25 @@ const EVERYDAY =
 /** Of those, the ones that in a list, or after "in" and "with", are hardly ever anything else. */
 const MOSTLY_TOOLS =
   /^(?:excel|react|puppet|spark|helm|dart|flask|node|lambda|angular|shell|sketch|oracle|r)$/i;
-/** Right after a word that makes it a tool, or further on in the list that word began. */
-const NAMED_AS_TOOL =
-  /\b(?:uses?|used|using|microsoft|ms|apache|office|aws|learne?d|wrote|coded in)\s+(?:[\w.+#-]+(?:\s[\w.+#-]+)?(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s*[/&]\s*))*$/i;
+const MAKES_A_TOOL =
+  /^(?:uses?|used|using|microsoft|ms|apache|office|aws|learned|learnt|learn|wrote)$/i;
+const JOINS = /^(?:[,/&]|and|or)$/i;
+/** Whether what comes next is right after a word that makes it a tool, or in the list it began. */
+function namedAsTool(before: string): boolean {
+  const words = before.slice(-200).replace(/[,/&]/g, ' $& ').trim().split(/\s+/);
+  let at = words.length - 1;
+  const word = () => words[at] ?? '';
+  const makes = () => MAKES_A_TOOL.test(word()) || /^coded in$/i.test(`${words[at - 1]} ${word()}`);
+  while (at >= 0) {
+    if (makes()) return true;
+    if (!JOINS.test(word())) return false;
+    while (at >= 0 && JOINS.test(word())) at--;
+    // The item before: a word, or two ("google sheets").
+    at--;
+    if (at >= 0 && !makes() && !JOINS.test(word())) at--;
+  }
+  return false;
+}
 const TOOL_NOUN =
   /^(?:\.js\b|\s+(?:js|native|reports?|spreadsheets?|sheets?|macros?|formulas?|dashboards?|scripts?|apps?|services?|jobs?|components?|charts?|boot|mvc|framework|security)\b)/i;
 
@@ -225,10 +254,10 @@ export function skillProof(claimed: string): string {
   return claimed.replace(EVERYDAY, (word: string, at: number) => {
     const before = claimed.slice(0, at);
     const after = claimed.slice(at + word.length);
-    const line = before.slice(before.lastIndexOf('\n') + 1);
+    const line = before.slice(before.lastIndexOf('\n') + 1).trimEnd();
     const lower = word.toLowerCase();
     const named = /^\p{Lu}/u.test(word);
-    const starts = /(?:^|[.!?;])\s*$/.test(line);
+    const starts = line === '' || /[.!?;]$/.test(line);
     if (lower === 'r' && /^\s*&\s*D\b/i.test(after)) return ' ';
     // "less effort", "used less": only the name, or beside the other style languages.
     if (lower === 'less') {
@@ -239,18 +268,17 @@ export function skillProof(claimed: string): string {
       return MOSTLY_TOOLS.test(word) || lower === 'spring' || named ? word : ' ';
     if (lower === 'spring') {
       if (/^\s+(?:of\s+)?(?:19|20)\d{2}\b/i.test(after)) return ' ';
-      if (/\b(?:last|next|this|each|every|early|late|the|by|since|during)\s+$/i.test(line))
-        return ' ';
-      if (/\bin\s+$/i.test(line))
+      if (/\b(?:last|next|this|each|every|early|late|the|by|since|during)$/i.test(line)) return ' ';
+      if (/\bin$/i.test(line))
         return named && /\b(?:built|build|wrote|written|coded|developed)\b/i.test(line)
           ? word
           : ' ';
     }
-    if ((named && !starts) || NAMED_AS_TOOL.test(line)) return word;
+    if ((named && !starts) || namedAsTool(line)) return word;
     if (!MOSTLY_TOOLS.test(word)) return ' ';
     const listed =
-      /(?:[,/&]|\b(?:and|or))\s*$/i.test(line) || /^\s*(?:[,/&]|(?:and|or)\b)/i.test(after);
-    return listed || /\b(?:in|with)\s+$/i.test(line) ? word : ' ';
+      /(?:[,/&]|\b(?:and|or))$/i.test(line) || /^\s*(?:[,/&]|(?:and|or)\b)/i.test(after);
+    return listed || /\b(?:in|with)$/i.test(line) ? word : ' ';
   });
 }
 

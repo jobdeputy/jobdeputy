@@ -301,6 +301,16 @@ describe('skillProof (#1267)', () => {
     expect(proves('Reports in R and SQL', 'r and sql')).toBe(true);
   });
 
+  it('reads text made to be slow without stalling the worker', () => {
+    // With one pattern for a list, these never finished (CodeQL): the test's own timeout fails it.
+    for (const slow of ['\tor\tor\t#&#', 'or\t#,', '\t', 'without a, ', 'used a, ', 'in ', '1 ']) {
+      const text = `used ${slow.repeat(2000 / slow.length)} excel`;
+      expect(typeof skillProof(text)).toBe('string');
+      expect(typeof skillProof(claimedText(text))).toBe('string');
+      expect(typeof claimedText(`${'\t'.repeat(1000)}without${text}`)).toBe('string');
+    }
+  });
+
   it('knows a season, less effort and R&D for what they are', () => {
     expect(proves('In Spring we moved offices', 'spring')).toBe(false);
     expect(proves('Since last Spring we moved offices', 'spring')).toBe(false);
