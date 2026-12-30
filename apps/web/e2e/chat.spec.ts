@@ -43,17 +43,13 @@ async function expectFits(page: Page) {
   await expectNoHorizontalScroll(page);
   const over = await chatPanel(page).evaluate((panel) => {
     const { left, right } = panel.getBoundingClientRect();
-    return (
-      [...panel.querySelectorAll('*')]
-        .filter((each) => !each.closest('.sr-only'))
-        // Cut to its circle: what is outside it never shows.
-        .filter((each) => !each.parentElement?.closest('[data-cropped]'))
-        .filter((each) => {
-          const box = each.getBoundingClientRect();
-          return box.width > 0 && (box.left < left - 1 || box.right > right + 1);
-        })
-        .map((each) => each.outerHTML.slice(0, 120))
-    );
+    return [...panel.querySelectorAll('*')]
+      .filter((each) => !each.closest('.sr-only'))
+      .filter((each) => {
+        const box = each.getBoundingClientRect();
+        return box.width > 0 && (box.left < left - 1 || box.right > right + 1);
+      })
+      .map((each) => each.outerHTML.slice(0, 120));
   });
   expect(over, 'wider than the page').toEqual([]);
 }
