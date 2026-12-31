@@ -143,6 +143,11 @@ export function jobTitle(post: string): string | null {
 const WAYS = new Map<string, readonly string[]>(
   [...TERMS, ...CERTIFICATES].map((names) => [names[0] as string, names]),
 );
+/** Every way the résumé may write a keyword; itself when no list has it. */
+export const waysOf = (term: string): readonly string[] => {
+  if (term === "Bachelor's degree" || term === "Master's degree") return [];
+  return term === 'Microsoft Excel' ? [term, 'Excel'] : (WAYS.get(term) ?? [term]);
+};
 const CASED = new Map(CASED_TERMS.map(({ term, as }) => [term, as]));
 
 /** What the post asks for, the required ones first. */
