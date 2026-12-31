@@ -34,6 +34,10 @@ overrides:
   # only fixed release and newer than two weeks. Remove once css-select's own range starts at
   # 8.1.0 or later.
   'css-what@>=2.0.0 <8.1.0': 8.1.0
+  # High ws advisories GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525, Dec 2026, through happy-dom
+  # (tests) and the openai SDK. 8.23.4 is the first release with both fixes and is newer than two
+  # weeks; no older release has them. Remove once their own ranges start at 8.23.4 or later.
+  'ws@>=8.0.0 <8.23.4': 8.23.4
   # glob and minimatch advisories, Dec 2026: moderate GHSA-g3hv-75wg-m249 (minimatch, fixed in
   # 11.0.1), GHSA-c859-jr93-m5j4 (minimatch, fixed in 11.0.8) and GHSA-qxr8-q827-836c (glob, fixed
   # in 14.0.6), and low GHSA-3924-r96c-gp9w (minimatch, fixed in 11.0.10), through nyc only (CI's
