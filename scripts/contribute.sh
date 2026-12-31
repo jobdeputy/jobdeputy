@@ -14,13 +14,19 @@ ENVIRONMENT='fork-integration'
 CI_STACK=jobdeputy-fork-ci
 KEYS_STACK=jobdeputy-dev-iad-keys
 USERS_STACK=jobdeputy-dev-iad-test-users
+TEST_STACK=jobdeputy-dev-pr1-iad
 # Written while --remove runs: the IDs of the key and the user pool, "None" for one never made.
 REMOVING=/jobdeputy/fork-removing
-SIGN_UP=https://aws.amazon.com/resources/create-account/
 # Never the default profile: that one is often a work account.
 profile="${JD_FORK_PROFILE:-jobdeputy-fork}"
 unset AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
+export AWS_PAGER=""
+use_region() { region="$1"; export AWS_REGION="$1" AWS_DEFAULT_REGION="$1"; }
+use_region us-east-1
+# AWS locks an account from its newer sign-up to one Region, chosen by country. JobDeputy's own is
+# first, so an account that may use it always does (and JobDeputy's own accounts are recognised).
+REGIONS="us-east-1 us-east-2 us-west-2 us-west-1 ca-central-1 sa-east-1 eu-west-1 eu-west-2 eu-west-3
+  eu-central-1 eu-north-1 ap-south-1 ap-southeast-1 ap-southeast-2 ap-northeast-1 ap-northeast-2 ap-northeast-3"
 
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
@@ -54,8 +60,8 @@ aws_() { aws --profile "$profile" "$@"; }
 cdk_() (
   config=$(mktemp)
   trap 'rm -f "$config"' EXIT
-  printf '[profile jobdeputy-fork-cdk]\nregion = us-east-1\ncredential_process = env AWS_CONFIG_FILE="%s" aws configure export-credentials --profile "%s" --format process\n' \
-    "${AWS_CONFIG_FILE:-$HOME/.aws/config}" "$profile" >"$config"
+  printf '[profile jobdeputy-fork-cdk]\nregion = %s\ncredential_process = env AWS_CONFIG_FILE="%s" aws configure export-credentials --profile "%s" --format process\n' \
+    "$region" "${AWS_CONFIG_FILE:-$HOME/.aws/config}" "$profile" >"$config"
   export AWS_CONFIG_FILE="$config" AWS_PROFILE=jobdeputy-fork-cdk
   cd infra
   pnpm exec cdk "$@"
@@ -82,28 +88,69 @@ resource() {
   [ "$answer" != None ] || answer=""
 }
 
-# Signs in to AWS and sets $account, refusing JobDeputy's own accounts.
+# Whether this account may use a Region. Only a refusal is a no.
+allowed_region() {
+  use_region "$1"
+  read_aws 'AccessDenied|explicit deny' cloudformation list-stacks --max-items 1 --query 'length(StackSummaries)' --output text
+}
+# Whether an earlier run set something up in $region, or a --remove there still has work to do.
+set_up_here() {
+  local stack
+  for stack in "$CI_STACK" "$KEYS_STACK" "$USERS_STACK" "$TEST_STACK"; do
+    if stack_exists "$stack"; then return 0; fi
+  done
+  read_aws ParameterNotFound ssm get-parameter --name "$REMOVING" --query Parameter.Value --output text
+}
+# Sets $region: JobDeputy's own where the account may use it, else the account's home Region (the
+# AWS CLI saves it at the sign-in), else the first one allowed.
+find_region() {
+  local candidate first=""
+  home_region=$(aws configure get region --profile "$profile" 2>/dev/null || true)
+  for candidate in us-east-1 $home_region $REGIONS; do
+    if allowed_region "$candidate"; then first="$candidate"; break; fi
+  done
+  [ -n "$first" ] || stop "This sign-in may not use CloudFormation in any AWS Region tried. Sign in as the account's owner. If you did, set its Region (the AWS console shows it at the top) and run this again: aws configure set region <region> --profile $profile"
+}
+# An account that was locked to one Region and is open to all now: what an earlier run made is
+# still in the first one, and must be found there, or its key would go on costing money.
+find_earlier_region() {
+  local candidate chosen="$region"
+  if set_up_here; then return 0; fi
+  if [ "${1:-}" = new ] && ! read_aws NoSuchEntity iam get-role --role-name jobdeputy-github-pr-integration; then return 0; fi
+  for candidate in $home_region $REGIONS; do
+    [ "$candidate" != "$chosen" ] || continue
+    if allowed_region "$candidate" && set_up_here; then return 0; fi
+  done
+  use_region "$chosen"
+}
+
+# Signs in to AWS and sets $account and $region, refusing JobDeputy's own accounts.
 sign_in_to_aws() {
   if ! aws_ sts get-caller-identity >/dev/null 2>&1; then
-    # `aws login` came with 2.32. Not `aws login help`: it fails where groff is not installed.
-    aws --version | awk -F'[/. ]' '{ exit !($2 > 2 || ($2 == 2 && $3 >= 32)) }' || stop "Update the AWS CLI to 2.32 or newer (https://aws.amazon.com/cli/), then run this again."
+    # 2.41 added `aws signup`, and saves the account's home Region. Not `aws login help`: it fails
+    # where groff is not installed.
+    aws --version | awk -F'[/. ]' '{ exit !($2 > 2 || ($2 == 2 && $3 >= 41)) }' || stop "Update the AWS CLI to 2.41 or newer (https://aws.amazon.com/cli/), then run this again."
     if [ "${1:-}" = new ] && ! ask "Do you have an AWS account of your own that holds nothing else?"; then
-      echo "  Create one: choose the advanced sign-up, then the FREE plan. On the free plan AWS doesn't"
-      echo "  charge you: test runs use the credits it gives you. Don't upgrade it."
-      open_page "$SIGN_UP"
-      read -r -p "  Press Enter once you can sign in to the AWS console. " _
+      echo "  Your browser opens AWS's sign-up. Take the FREE plan if AWS lets you choose: AWS doesn't"
+      echo "  charge you on it, and test runs use the credits it gives you. Don't upgrade it later, and"
+      echo "  don't activate its advanced features."
+      aws signup --profile "$profile"
+    else
+      echo "  Your browser opens: pick your account and allow the sign-in. If you are asked for a"
+      echo "  Region after it, press Enter."
+      aws login --profile "$profile" --region us-east-1
     fi
-    echo "  Your browser opens: pick your account and allow the sign-in."
-    aws login --profile "$profile" --region us-east-1
   fi
   account=$(aws_ sts get-caller-identity --query Account --output text)
+  find_region
   local stack
   for stack in jobdeputy-dev-iad jobdeputy-prod-iad; do
     if stack_exists "$stack"; then
       stop "AWS account $account runs JobDeputy itself ($stack). Use an account of your own: JD_FORK_PROFILE=<another profile> pnpm contribute"
     fi
   done
-  ok "AWS account $account"
+  find_earlier_region "${1:-}"
+  ok "AWS account $account, Region $region"
 }
 
 remove() {
@@ -252,19 +299,19 @@ esac
 log=$(mktemp)
 quiet() { "$@" >"$log" 2>&1 || { tail -40 "$log" >&2; stop "That step failed (full log: $log). Fix it and run this again."; }; }
 quiet pnpm install --frozen-lockfile
-quiet pnpm --filter @jobdeputy/web build # every shared-stage synth needs it
 export JD_ACCOUNT_DEV_IAD="$account"
-quiet cdk_ bootstrap "aws://$account/us-east-1" -c stage=dev
+quiet cdk_ bootstrap "aws://$account/$region" -c stage=dev -c "forkRegion=$region"
 ok "AWS is ready for deploys"
 quiet cdk_ deploy --exclusively --require-approval never -c stage=dev \
-  -c "forkSubject=$subject" -c "forkOidcProvider=$provider" \
+  -c "forkSubject=$subject" -c "forkOidcProvider=$provider" -c "forkRegion=$region" \
   "$KEYS_STACK" "$USERS_STACK" "$CI_STACK"
 ok "The role, the test users and the encryption key"
 role=$(aws_ cloudformation describe-stacks --stack-name "$CI_STACK" \
   --query "Stacks[0].Outputs[?OutputKey=='PrRoleArn'].OutputValue | [0]" --output text)
 gh api -X PUT "repos/$fork/environments/$ENVIRONMENT" --silent
 printf '%s' "$role" | gh secret set JD_FORK_ROLE_ARN -R "$fork" --env "$ENVIRONMENT"
-ok "Your fork knows the role (the secret JD_FORK_ROLE_ARN)"
+gh variable set JD_FORK_REGION -R "$fork" --body "$region"
+ok "Your fork knows the role and the Region (JD_FORK_ROLE_ARN, JD_FORK_REGION)"
 # A new account may run only 10 functions at once, too few for three test files at a time: ask AWS
 # for the usual 1,000 (free), and run one file at a time until it is there.
 lanes=3

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
+import { contributorRegionFromContext } from '../config/cells.js';
 import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
 import { WEB_DIST_DIR } from '../config/web.js';
 import {
@@ -19,6 +20,9 @@ const stage = stageFromContext(app.node.tryGetContext('stage'));
 const owner = app.node.tryGetContext('owner') as string | undefined;
 const cliCredentials = String(app.node.tryGetContext('cliCredentials')) === 'true';
 
+// #1228: `-c forkRegion=<Region>`, the Region of a contributor's own account.
+const contributorRegion = contributorRegionFromContext(app.node.tryGetContext('forkRegion'));
+
 // The web stack uploads the built app; buildApp fails if it has not been built.
 buildApp({
   app,
@@ -33,6 +37,7 @@ buildApp({
   prodThrottle: prodThrottleFromContext(app.node.tryGetContext('throttle')),
   // #1228: `-c malwareScan=stand-in` for a contributor's test stack.
   scanStandIn: scanStandInFromContext(app.node.tryGetContext('malwareScan')),
+  ...(contributorRegion ? { contributorRegion } : {}),
   ...(owner ? { owner } : {}),
 });
 
@@ -64,7 +69,7 @@ const forkSubject = app.node.tryGetContext('forkSubject') as string | undefined;
 if (forkSubject) {
   new CicdStack(app, 'jobdeputy-fork-ci', {
     env: {
-      region: 'us-east-1',
+      region: contributorRegion ?? 'us-east-1',
       ...(process.env.JD_ACCOUNT_DEV_IAD ? { account: process.env.JD_ACCOUNT_DEV_IAD } : {}),
     },
     ...forkCicdProps(forkSubject),

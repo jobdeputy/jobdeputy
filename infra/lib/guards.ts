@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type App, NestedStack } from 'aws-cdk-lib';
-import { ALL_REGIONS } from '../config/cells.js';
+import { ALL_REGIONS, CONTRIBUTOR_STACK } from '../config/cells.js';
 
 /** Resource types that cost money while idle or break Region isolation. */
 export const FORBIDDEN_RESOURCE_TYPES: readonly string[] = [
@@ -38,8 +38,11 @@ interface Template {
   Resources?: Record<string, { Type: string; Properties?: Record<string, unknown> }>;
 }
 
-/** Returns every guardrail violation across all stacks in the app, nested ones (#857) included. */
-export function checkGuards(app: App): GuardViolation[] {
+/**
+ * Returns every guardrail violation across all stacks in the app, nested ones (#857) included.
+ * `contributorRegion` (#1228): the one other Region a contributor's own test stacks may be in.
+ */
+export function checkGuards(app: App, contributorRegion?: string): GuardViolation[] {
   const assembly = app.synth();
   const violations: GuardViolation[] = [];
   const stacks = [
@@ -64,7 +67,9 @@ export function checkGuards(app: App): GuardViolation[] {
   for (const { stack, region, template } of stacks) {
     const text = JSON.stringify(template);
 
-    if (!ALL_REGIONS.includes(region)) {
+    const contributors =
+      region === contributorRegion && CONTRIBUTOR_STACK.test(stack.split('/')[0] ?? '');
+    if (!ALL_REGIONS.includes(region) && !contributors) {
       violations.push({ stack, message: `Region ${region} is not a JobDeputy cell Region.` });
     }
 

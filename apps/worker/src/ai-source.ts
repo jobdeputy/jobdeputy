@@ -1,10 +1,10 @@
 import type { KMSClient } from '@aws-sdk/client-kms';
 import { type AiKeyRepository, decryptAiKey } from '@jobdeputy/db';
-import { type ModelSource, resolveModel } from '@jobdeputy/llm';
+import { CELL_REGIONS, type ModelSource, resolveModel } from '@jobdeputy/llm';
 import { type AiSource, aiProvider } from '@jobdeputy/shared';
 
 /** Why an AI source has no model now (shown to the user by the caller). */
-export type ModelProblem = 'key_missing' | 'key_invalid';
+export type ModelProblem = 'key_missing' | 'key_invalid' | 'model_unavailable';
 
 export interface ModelLoaderDeps {
   keys: Pick<AiKeyRepository, 'get'>;
@@ -22,7 +22,12 @@ export interface ModelLoaderDeps {
  */
 export function modelLoader(deps: ModelLoaderDeps) {
   return async (userId: string, source: AiSource): Promise<ModelSource | ModelProblem> => {
-    if (source === 'platform') return resolveModel({ source: 'platform', region: deps.region });
+    if (source === 'platform') {
+      // #1228: a contributor's own test stack may be where the platform model is never called
+      // (decision 0037). The run ends and says so, rather than failing on every delivery.
+      const here = (CELL_REGIONS as readonly string[]).includes(deps.region);
+      return here ? resolveModel({ source, region: deps.region }) : 'model_unavailable';
+    }
     const provider = aiProvider(source, deps.allowTestProvider);
     if (!provider) return 'key_missing';
     const key = await deps.keys.get(userId, provider);

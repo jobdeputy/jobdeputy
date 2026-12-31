@@ -33,7 +33,8 @@ jobs:
     env:
       # Named as a PR stack, so the PR role, the shared test pool and the clean-up scripts apply.
       STACK: jobdeputy-dev-pr1-iad
-      AWS_REGION: us-east-1
+      # The Region `pnpm contribute` found the account may use.
+      AWS_REGION: ${{ vars.JD_FORK_REGION || 'us-east-1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +89,7 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         with:
           role-to-assume: ${{ secrets.JD_FORK_ROLE_ARN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
 
       - name: Deploy the temporary stack
@@ -101,8 +102,8 @@ jobs:
           export JD_ACCOUNT_DEV_IAD="$account"
           # The stand-in scanner: AWS's free plan has no GuardDuty. Dev tests the real one.
           pnpm cdk deploy "$STACK" -c stage=dev -c owner=pr1 -c cliCredentials=true \
-            -c malwareScan=stand-in \
-            --role-arn "arn:aws:iam::$account:role/cdk-hnb659fds-cfn-exec-role-$account-us-east-1" \
+            -c malwareScan=stand-in -c "forkRegion=$AWS_REGION" \
+            --role-arn "arn:aws:iam::$account:role/cdk-hnb659fds-cfn-exec-role-$account-$AWS_REGION" \
             --require-approval never
 
       - name: Integration tests (full suite)
@@ -127,7 +128,7 @@ jobs:
     timeout-minutes: 25
     env:
       STACK: jobdeputy-dev-pr1-iad
-      AWS_REGION: us-east-1
+      AWS_REGION: ${{ vars.JD_FORK_REGION || 'us-east-1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,7 +141,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ secrets.JD_FORK_ROLE_ARN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
       - name: Delete the temporary stack
         run: |
