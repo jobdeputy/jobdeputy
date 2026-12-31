@@ -2228,7 +2228,8 @@ export async function toPracticeSummary(page: Page) {
   await press(page.getByRole('button', { name: 'Skip this question' }));
   await page.getByText('Question 3 of 6').waitFor();
   await press(page.getByRole('button', { name: 'End practice' }));
-  await page.getByText('Prepare one short story about Kubernetes.').waitFor();
+  // Exactly: once all of it is there, the words read out hold it too.
+  await page.getByText('Prepare one short story about Kubernetes.', { exact: true }).waitFor();
   await page.getByText('Going over your answers…').first().waitFor({ state: 'detached' });
   await settled(page);
 }
