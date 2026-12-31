@@ -921,27 +921,28 @@ describe('the Résumés page’s parts (#1022)', () => {
     }
   });
 
-  it('previews the six designs, one at a time, and promises nothing it doesn’t keep yet', async () => {
+  it('lists the six designs by name, and draws a page only once its name is pressed (#1267)', async () => {
     await renderPage(['First.pdf']);
     const designs = within(screen.getByRole('region', { name: 'How your drafts look' }));
-    const items = within(designs.getByRole('list', { name: 'Résumé designs' })).getAllByRole(
-      'listitem',
+    const names = within(designs.getByRole('list', { name: 'Résumé designs' })).getAllByRole(
+      'button',
     );
-    expect(items).toHaveLength(6);
-    const buttons = designs.getAllByRole('button', { name: /^Preview(ing)? / });
-    expect(buttons).toHaveLength(6);
-    const pressed = () => buttons.filter((each) => each.getAttribute('aria-pressed') === 'true');
-    expect(pressed().map((each) => each.textContent)).toEqual(['✓Previewing Proven']);
-    // The review: the choice isn't saved yet, so the page says so.
+    expect(names).toHaveLength(6);
+    expect(names[0]?.textContent).toMatch(/^ProvenUsed now/);
+    // The choice isn't saved yet, so the page says so.
     expect(designs.getByText(/^Coming soon: your drafts in the design you choose\./)).toBeTruthy();
-    const other = buttons[1] as HTMLElement;
-    const name = (other.textContent ?? '').replace(/^Preview /, '');
-    other.focus();
-    fireEvent.click(other);
-    await waitFor(() => expect(statusText()).toContain(`${name} chosen for this preview.`));
-    expect(pressed()).toEqual([other]);
-    // The button stays, so the focus does too.
-    expect(document.activeElement).toBe(other);
+    expect(document.querySelectorAll('.resume-sheet')).toHaveLength(0);
+
+    const executive = designs.getByRole('button', { name: /^Executive/ });
+    fireEvent.click(executive);
+    const sheet = await screen.findByRole('dialog', { name: 'Executive' });
+    expect(within(sheet).getByText('ATS check 100')).toBeTruthy();
+    const pages = document.querySelectorAll('.resume-sheet');
+    expect([...pages].map((each) => each.getAttribute('data-design'))).toEqual(['executive']);
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(executive);
   });
 
   it('puts Add another résumé after the list, on screen and in the reading order (the review)', async () => {

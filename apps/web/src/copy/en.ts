@@ -4652,15 +4652,14 @@ export const en = {
     /** #1022 (design preview): how tailored résumés look, the six designs. */
     designs: {
       title: 'How your drafts look',
-      line: 'Every tailored résumé is laid into one design. All six stay readable by applicant tracking systems.',
+      line: 'Six designs, all readable by applicant tracking systems. Choose a name to see it.',
       listName: 'Résumé designs',
-      /** With the design's name after it, for everyone who hears the button alone. */
-      use: 'Preview',
-      /** The one shown (pressed). */
-      inUse: 'Previewing',
-      /** Said when one is chosen. */
-      chosen: '{name} chosen for this preview.',
+      /** Beside the design every draft uses now. */
+      inUse: 'Used now',
       score: 'ATS check {score}',
+      close: 'Close',
+      /** Under a design's page. */
+      sample: 'A sample with a made-up person.',
       /** #1022: the choice isn't saved yet, so the page says so instead of promising it. */
       note: 'Coming soon: your drafts in the design you choose. Until then they use Proven. The design changes the look only: your words, sections and facts stay the same.',
     },

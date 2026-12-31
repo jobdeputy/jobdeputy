@@ -1473,6 +1473,24 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Save name' }).waitFor();
     },
   },
+  // #1267: a design's page, opened from its name; at night the sheet is dark, the page stays paper.
+  {
+    name: 'resumes-design',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toResumeDesign,
+  },
+  {
+    name: 'resumes-design-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    windowOnly: true,
+    steps: toResumeDesign,
+  },
   // #1022: the check of the default résumé: all three groups, every finding shown; one with nothing
   // to change; one not read into sections yet.
   {
@@ -2151,6 +2169,13 @@ export async function toOwnWordsSaved(page: Page) {
   await page.getByRole('button', { name: /^Edit about Senior Software Engineer/ }).waitFor();
   // The press scrolled down: the side menu keeps its place in the window.
   await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** #1267: a design's page, in the sheet its name opens. */
+export async function toResumeDesign(page: Page) {
+  await toResumes(page);
+  await press(page.locator('#designs').getByRole('button', { name: /^Executive/ }));
+  await page.getByRole('dialog', { name: 'Executive' }).waitFor();
 }
 
 /** #1022: the check, under the Library. */
