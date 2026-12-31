@@ -26,6 +26,8 @@ export interface Document {
   version: number;
   sizeBytes?: number;
   error?: string;
+  /** Once read: `noText`, a scan or a picture, with no words to tailor from. */
+  text?: { noText: boolean };
   createdAt: string;
 }
 

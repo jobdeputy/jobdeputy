@@ -4545,6 +4545,31 @@ export const en = {
       moreUncounted: 'Show all companies',
       fewer: 'Show fewer companies',
     },
+    /** #1267: the card above the Library, until something is written or it is put away. */
+    why: {
+      title: 'Your own words make a better résumé',
+      line: 'If an AI tool wrote your résumé, rewriting it again makes it sound even less like you. Tell your deputy what you really did, and it has real details to use for each company.',
+      recommended: 'Recommended',
+      write: {
+        title: 'Write it here',
+        line: 'Three short questions about a job. Rough notes are fine.',
+        action: 'Write about my latest job',
+      },
+      upload: {
+        title: 'Upload one you wrote',
+        line: 'Have a résumé in your own words that you think is your best? It becomes your default, the one new résumés start from.',
+        action: 'Upload my best résumé',
+        full: 'Your library is full. Delete a résumé to make room for one you wrote.',
+        /** Until it is ready. */
+        checking:
+          '{name} is being checked. It becomes your default once it’s ready, while this page is open or when you come back to it.',
+        /** A scan or a picture: ready, but nothing in it can be read. */
+        noText:
+          'There are no words your deputy can read in this file, so it isn’t your default. Upload it as a PDF or DOCX with text you can select.',
+      },
+      noRush: 'No rush. Matches and tailoring already work with {resume}.',
+      notNow: 'Not now',
+    },
     /** #1267: what the person did in each job, which tailoring writes from first. */
     ownWords: {
       title: 'In your own words',

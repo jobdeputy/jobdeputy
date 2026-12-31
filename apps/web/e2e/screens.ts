@@ -1387,6 +1387,15 @@ export const SCREENS: Screen[] = [
   }),
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
+  // #1267: the card that says why the person's own words, at night (by day: `resumes`).
+  {
+    name: 'resumes-why-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toResumes,
+  },
   // #1267: with a résumé tailored for a company applied to: one table of both kinds.
   {
     name: 'resumes-companies',
@@ -1559,7 +1568,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toResumes(page);
-      await page.locator('input[type="file"]').setInputFiles([
+      await page.locator('input[type="file"]:not([data-own-resume])').setInputFiles([
         {
           name: 'still-checking.pdf',
           mimeType: 'application/pdf',
@@ -2137,7 +2146,7 @@ export const resumeCheck = (page: Page) =>
 /** #1022: a second résumé added on Résumés and made the default. */
 export async function toOtherDefault(page: Page, name: string) {
   await toResumes(page);
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"]:not([data-own-resume])').setInputFiles({
     name: `${name}.pdf`,
     mimeType: 'application/pdf',
     buffer: Buffer.alloc(184_320, 'a'),

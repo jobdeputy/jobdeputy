@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ownUploads } from '../src/components/resumes/own-upload.ts';
 import { ResumesPage } from '../src/components/resumes/resumes-page.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import type { Document, StartedUpload } from '../src/lib/api/documents.ts';
@@ -16,6 +17,8 @@ afterEach(() => {
   cleanup();
   vi.mocked(saveFile).mockClear();
   window.history.replaceState(null, '', '/');
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 type FakeApi = ReturnType<typeof createFakeApi>;
@@ -45,7 +48,7 @@ async function renderPage(
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  if (names.length) await screen.findByRole('table', { name: 'Your résumés' });
+  if ((await documents(api)).length > 0) await screen.findByRole('table', { name: 'Your résumés' });
   else await screen.findByText('No résumés yet');
   return Object.assign(api, { queries });
 }
@@ -770,6 +773,132 @@ describe('editing a résumé’s sections (#124)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await dialog.findByText('Nothing changed, so there’s nothing to save.');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('why the person’s own words (#1267)', () => {
+  const TITLE = 'Your own words make a better résumé';
+  const card = async () => within(await screen.findByRole('region', { name: TITLE }));
+  const pick = (name: string, selector = 'input[data-own-resume]') => {
+    const file = new File(['%PDF'], name, { type: 'application/pdf' });
+    fireEvent.change(document.querySelector(selector) as HTMLInputElement, {
+      target: { files: [file] },
+    });
+  };
+  const defaultOf = async (api: FakeApi) =>
+    (await documents(api)).find((each) => each.isDefault)?.title;
+  /** A default résumé read into jobs, as the worker does soon after an upload. */
+  async function renderRead() {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await upload(api, 'First.pdf');
+    await api.request('GET', '/me/profile/suggestions');
+    return renderPage([], api);
+  }
+
+  it('opens the questions on the latest job, and goes once something is written', async () => {
+    await renderRead();
+    fireEvent.click((await card()).getByRole('button', { name: 'Write about my latest job' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Senior Software Engineer')).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText('What did you do, day to day?'), {
+      target: { value: 'Kept the parcel tracking up.' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+  });
+
+  it('stays away after Not now, and leaves the jobs to write about', async () => {
+    const api = await renderRead();
+    fireEvent.click((await card()).getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Library' }));
+    cleanup();
+    await renderPage([], api);
+    await screen.findByRole('button', { name: /^Write it about Senior Software Engineer/ });
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  it('makes a résumé they wrote the default once it is ready, and no other upload', async () => {
+    const api = await renderRead();
+    await card();
+    pick('Other.pdf', 'input[type="file"]:not([data-own-resume])');
+    await waitFor(() => expect(rowOf('Other')).toBeTruthy());
+    expect(await defaultOf(api)).toBe('First');
+    const button = (await card()).getByRole('button', { name: 'Upload my best résumé' });
+    button.focus();
+    pick('Mine.pdf');
+    await waitFor(async () => expect(await defaultOf(api)).toBe('Mine'));
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    // The focus was on the card's button, which went with it.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Library' }));
+    await waitFor(() => expect(statusText()).toContain('Mine is your default'));
+  });
+
+  it('keeps the old default and the card when the change fails', async () => {
+    const api = await renderRead();
+    await card();
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation((method, path, body) => {
+      if (method === 'PUT') throw new ApiError('server', { status: 500 });
+      return request(method, path, body);
+    });
+    pick('Mine.pdf');
+    await waitFor(() => expect(rowOf('Mine')).toContain('That didn’t change your default'));
+    expect(await defaultOf(api)).toBe('First');
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('never makes a file with no words to read the default', async () => {
+    const api = await renderRead();
+    await card();
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request<{ documents?: Document[] }>(method, path, body);
+      for (const each of answer?.documents ?? []) {
+        if (each.title === 'Scan' && each.status === 'ready') each.text = { noText: true };
+      }
+      return answer as never;
+    });
+    pick('Scan.pdf');
+    await waitFor(() => expect(rowOf('Scan')).toContain('no words your deputy can read'));
+    expect(await defaultOf(api)).toBe('First');
+  });
+
+  it('makes it the default on coming back, when the page was left before it was ready', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await upload(api, 'First.pdf');
+    const { documentId } = await upload(api, 'Mine.pdf');
+    sessionStorage.setItem('jobdeputy.own-uploads', JSON.stringify([documentId]));
+    await renderPage([], api);
+    await waitFor(async () => expect(await defaultOf(api)).toBe('Mine'));
+  });
+
+  it('waits for all of them, then takes the latest that can be read', () => {
+    const file = (documentId: string, status: Document['status'], noText = false) =>
+      ({ documentId, status, text: { noText } }) as Document;
+    const ids = ['a', 'b', 'gone'];
+    const waiting = ownUploads(ids, [file('a', 'ready'), file('b', 'processing')]);
+    expect([waiting.next, waiting.checking?.documentId]).toEqual([undefined, 'b']);
+    const next = (...list: Document[]) => ownUploads(ids, list).next?.documentId;
+    expect(next(file('a', 'ready'), file('b', 'ready'))).toBe('b');
+    expect(next(file('a', 'ready'), file('b', 'rejected'))).toBe('a');
+    expect(next(file('a', 'ready'), file('b', 'ready', true))).toBe('a');
+    expect(next(file('x', 'ready'))).toBeUndefined();
+  });
+
+  it('takes no upload with a full library, and says why', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await upload(api, 'First.pdf');
+    await api.request('GET', '/me/profile/suggestions');
+    await renderPage(
+      Array.from({ length: 9 }, (_, i) => `More-${i}.pdf`),
+      api,
+    );
+    const why = await card();
+    expect(why.getByText(/^Your library is full/)).toBeTruthy();
+    const button = why.getByRole('button', { name: 'Upload my best résumé' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
   });
 });
 

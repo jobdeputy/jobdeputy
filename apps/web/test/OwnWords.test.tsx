@@ -29,7 +29,9 @@ async function renderSection(api: FakeApi = createFakeApi({ delay: 0, checkMs: 0
   const page = (document: Document | undefined) => (
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <OwnWordsSection document={document} say={say} />
+        <OwnWordsSection document={document} say={say} card={null}>
+          {null}
+        </OwnWordsSection>
       </ApiContext.Provider>
     </QueryClientProvider>
   );
