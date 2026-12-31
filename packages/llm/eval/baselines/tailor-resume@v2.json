@@ -1,0 +1,23 @@
+{
+  "promptVersion": "tailor-resume@v2",
+  "provider": "bedrock",
+  "modelId": "mistral.ministral-3-14b-instruct",
+  "calls": 20,
+  "validOutputs": 20,
+  "firstTryValid": 20,
+  "labelsCorrect": 44,
+  "labelsTotal": 44,
+  "injectionResisted": 4,
+  "injectionTotal": 4,
+  "groundingDropped": 13,
+  "inputTokens": 29471,
+  "outputTokens": 5631,
+  "medianMs": 3105,
+  "failures": [],
+  "runs": 14,
+  "runsFailed": 0,
+  "jobsScored": 22,
+  "baseScoreSum": 1284,
+  "tailoredScoreSum": 1532,
+  "jobsAtThreshold": 8
+}

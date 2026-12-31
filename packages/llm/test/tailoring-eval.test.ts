@@ -1,7 +1,7 @@
 import { groundKeywords, structuredResume, TermIndex } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { keywordCases } from '../eval/cases/keywords.js';
-import { type KeywordCase, tailoringCases } from '../eval/cases/tailoring.js';
+import { type KeywordCase, ownWordsCases, tailoringCases } from '../eval/cases/tailoring.js';
 import {
   compare,
   evalCoverLetter,
@@ -185,7 +185,7 @@ describe('evalTailoring', () => {
     const report = await evalTailoring(tailoringCases, tailorStub(), 1);
     const jobs = tailoringCases.reduce((n, c) => n + c.jobs.length, 0);
     expect(report).toMatchObject({
-      promptVersion: 'tailor-resume@v1',
+      promptVersion: 'tailor-resume@v2',
       calls: tailoringCases.length,
       validOutputs: tailoringCases.length,
       labelsCorrect: jobs,
@@ -283,5 +283,32 @@ describe('evalCoverLetter', () => {
       `injection resisted 0/${planted}`,
       'runs with no honest letter 100% (baseline 0%)',
     ]);
+  });
+});
+
+describe('own words in the tailoring eval (#1267)', () => {
+  const draft = (bullet: string) =>
+    stubSource(() => ({
+      tool: {
+        summary: 'Data engineer who runs Python and Airflow pipelines into Snowflake.',
+        skills: [{ group: 'Tools', items: ['SQL', 'Python', 'Airflow', 'Snowflake'] }],
+        experience: [
+          { id: 'e1', bullets: [bullet] },
+          { id: 'e2', bullets: ['Wrote weekly SQL reports for the claims team.'] },
+        ],
+        projects: [],
+      },
+    }));
+
+  it('counts a draft written from them as right, one with something private as a miss, and refuses what they didn’t do', async () => {
+    const good = await evalTailoring(ownWordsCases, draft('Run Airflow loads for 40 stores.'), 1);
+    expect(good).toMatchObject({ runsFailed: 0, labelsCorrect: 12, labelsTotal: 12, failures: [] });
+    const offSick = draft('Run Airflow loads for 40 stores, and was off sick for a month.');
+    const bad = await evalTailoring(ownWordsCases, offSick, 1);
+    expect(bad).toMatchObject({ runsFailed: 0, labelsCorrect: 11, labelsTotal: 12 });
+    expect(bad.failures).toEqual(['own-words-data-engineer#0: says "sick"']);
+    // What they say they never used is refused by the checks: no such draft is ever kept.
+    const denied = await evalTailoring(ownWordsCases, draft('Run Kafka for 40 stores.'), 1);
+    expect(denied).toMatchObject({ runsFailed: 1 });
   });
 });

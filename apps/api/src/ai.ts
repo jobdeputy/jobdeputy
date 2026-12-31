@@ -244,7 +244,7 @@ async function keyRoute(
       }
       const input = saveAiKeyInput(provider).safeParse(body);
       if (!input.success) return validationProblem(input.error, requestId);
-      const { apiKey, modelId, chatConsent = false } = input.data;
+      const { apiKey, modelId, chatConsent = false, ownWordsConsent = false } = input.data;
       if (chatConsent && !webScope) return webOnly(requestId);
       const ciphertext = await deps.encrypt(userId, provider, apiKey);
       try {
@@ -256,12 +256,13 @@ async function keyRoute(
           modelId,
           checkId: deps.newId(),
           chatConsent,
+          ownWordsConsent,
           maxChecksPerDay: KEY_CHECKS_PER_DAY,
           audit: deps.audit(
             'ai_key.saved',
             { type: 'ai_key', id: provider },
-            `Own ${provider} key saved for ${modelId}, with consent to send job data${chatConsent ? `, ${CHAT_DATA},` : ''} to ${provider}`,
-            { provider, modelId, chatConsent },
+            `Own ${provider} key saved for ${modelId}, with consent to send job data${ownWordsConsent ? ', their own words about their jobs' : ''}${chatConsent ? `, ${CHAT_DATA},` : ''} to ${provider}`,
+            { provider, modelId, chatConsent, ownWordsConsent },
           ),
         });
         logger.info('AI key saved', { provider });

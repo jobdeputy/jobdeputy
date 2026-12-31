@@ -2515,7 +2515,7 @@ export const en = {
       },
       gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
       /** Only keywords the résumé already backs: nothing to add, a re-tailor may fit them in. */
-      gapsLineProven: 'Your résumé backs these. Re-tailoring may fit them in.',
+      gapsLineProven: 'What you told your deputy backs these. Re-tailoring may fit them in.',
       showAll: 'Show all {count}',
       showFewer: 'Show fewer',
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
@@ -2538,7 +2538,7 @@ export const en = {
       approveFailed: 'That didn’t save. Try again.',
       startingLine: 'Starting a new version…',
       /** Keywords the résumé proves, that the draft could not fit. */
-      missingProven: 'In your résumé, but not fitted in',
+      missingProven: 'You have these, but they aren’t fitted in',
       /** Keywords the résumé doesn't show: only the user can say they have them. */
       missingUnproven: 'Not in your résumé',
       missingUnprovenLine: 'Only add a skill you really have. It’s saved to your profile.',
@@ -4221,10 +4221,10 @@ export const en = {
         model: 'Model',
         modelHint: 'As {provider} writes it. We recommend {model}.',
         consent:
-          'Send my job data and profile, including my whole résumé (to tailor it), to {provider} with this key. It leaves JobDeputy’s Region.',
+          'Send my job data and profile, including my whole résumé and what I write about my jobs (to tailor it), to {provider} with this key. It leaves JobDeputy’s Region.',
         /** #857: the same, where the site has the in-app chat: what the chat sends too. */
         consentWithChat:
-          'Send my job data and profile, including my whole résumé (to tailor it), and my chat messages and applications (to answer them), to {provider} with this key. It leaves JobDeputy’s Region.',
+          'Send my job data and profile, including my whole résumé and what I write about my jobs (to tailor it), and my chat messages and applications (to answer them), to {provider} with this key. It leaves JobDeputy’s Region.',
         consentRequired: 'Tick this to save the key: your data goes to {provider} with it.',
         /** Why the key or model typed won't be taken, before anything is sent. */
         keyMissing: 'Paste your {provider} key.',
@@ -7480,7 +7480,7 @@ export const en = {
           'Our own AI model runs on Amazon Web Services in the United States. If you add your own OpenAI or Anthropic key, a task’s text goes to that provider instead, and so do your chat messages.',
         details: [
           'By default, JobDeputy’s AI model runs on Amazon Web Services (Amazon Bedrock), in the same United States Region as your data. Amazon processes this text for us and does not use it to train AI models.',
-          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile and your résumé) goes to that provider, under its terms and privacy policy, for the tasks you start. The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider. JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out. We keep only counts: the messages you sent, and the AI tokens they used. We ask for your agreement before a key is first used, and before the chat first uses it, and you can remove a key at any time.',
+          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile, your résumé and what you write about your jobs) goes to that provider, under its terms and privacy policy, for the tasks you start. The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider. JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out. We keep only counts: the messages you sent, and the AI tokens they used. We ask for your agreement before a key is first used, and before the chat first uses it, and you can remove a key at any time.',
         ],
       },
       {

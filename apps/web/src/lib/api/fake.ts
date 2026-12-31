@@ -855,6 +855,7 @@ export function createFakeApi({
             modelId: checked.data.modelId,
             consentAt: at,
             ...(checked.data.chatConsent ? { chatConsentAt: at } : {}),
+            ...(checked.data.ownWordsConsent ? { ownWordsConsentAt: at } : {}),
             updatedAt: at,
             checkUntil: now() + checkMs,
           };
@@ -3167,6 +3168,7 @@ interface FakeAiKey {
   modelId: string;
   consentAt: string;
   chatConsentAt?: string;
+  ownWordsConsentAt?: string;
   updatedAt: string;
   /** When its current check ends. */
   checkUntil: number;

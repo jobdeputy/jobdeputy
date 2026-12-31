@@ -167,6 +167,7 @@ function setup(
     answers,
     documents,
     profile: async () => ({ name: 'Profile Name', skills: [] }),
+    ownWords: async () => [],
     model: vi.fn(async () => stubTailoringSource('stub-model')),
     files: {
       readText: vi.fn(async (key: string) => files.get(key) as string),
@@ -306,6 +307,44 @@ describe('tailoring worker', () => {
       expect.any(Array),
       MATCH_SCORE_VERSION,
     );
+  });
+
+  it('gives the model the person’s own words for a job the résumé has (#1267)', async () => {
+    const prompts: string[] = [];
+    const ownWords = vi.fn(async () => {
+      const job = { id: 'w', at: 'then', title: 'Engineer', employer: 'No Such Co' };
+      return [{ ...job, did: 'Words for a job this résumé lacks.' }, await wrote()];
+    });
+    /** Words for the résumé's first job, as the stub structures it. */
+    async function wrote() {
+      const json = files.get(structuredKey(USER, BASE, 'etag-1')) as string;
+      const { title, employer } = JSON.parse(json).experience[0];
+      return { id: 'v', at: 'then', title, employer, did: 'I ran the month-end reports.' };
+    }
+    const { deps, files } = setup({
+      ownWords,
+      model: vi.fn(async () => {
+        const source = stubTailoringSource('stub-model');
+        return {
+          ...source,
+          create: (options: Parameters<typeof source.create>[0]) => {
+            const model = source.create(options);
+            const stream = model.stream.bind(model);
+            model.stream = (messages, more) => {
+              prompts.push(JSON.stringify(messages));
+              return stream(messages, more);
+            };
+            return model;
+          },
+        };
+      }),
+    });
+    expect(await processRecord(record(), deps)).toBe('ready');
+    expect(ownWords).toHaveBeenCalledWith(USER, 'stub');
+    const tailoring = prompts.filter((p) => p.includes('Tailor the résumé for these'));
+    expect(tailoring).toHaveLength(1);
+    expect(tailoring[0]).toContain('e1: I ran the month-end reports.');
+    expect(tailoring[0]).not.toContain('Words for a job this résumé lacks.');
   });
 
   it('reuses the cached structure and keywords: one call, the tailoring draft', async () => {

@@ -195,6 +195,8 @@ describe('the chat agreement for a key (#857, 0036)', () => {
     }
     const saves = keys.save.mock.calls.map(([saved]) => saved);
     expect(saves.map((s) => s.chatConsent)).toEqual([true, false, false]);
+    // #1267: an older page doesn't name the person's own words, so nothing is agreed about them.
+    expect(saves.map((s) => s.ownWordsConsent)).toEqual([false, false, false]);
     const [agreed, not] = saves.map((s) => s.audit.entry);
     expect(agreed).toMatchObject({ detail: { chatConsent: true } });
     expect(agreed?.summary).toContain('chat messages');

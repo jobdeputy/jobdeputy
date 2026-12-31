@@ -17,6 +17,7 @@ import {
   isHidden,
   isUnusedDraft,
   JobRepository,
+  OwnWordsRepository,
   ProfileRepository,
   TailoringConflictError,
   TailoringRepository,
@@ -38,11 +39,12 @@ import {
   TAILORING_VERSIONS_KEPT,
   tailoringKeys,
   tailoringMessage,
+  wordsForResume,
 } from '@jobdeputy/shared';
 import { boardCompanyName } from '@jobdeputy/shared/board-name';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
-import { modelLoader } from './ai-source.js';
+import { modelLoader, ownWordsLoader } from './ai-source.js';
 import { writeAnswers } from './tailoring/answers.js';
 import { isWrittenDraft, renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
@@ -230,6 +232,11 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
   if (typeof keywords === 'string') return fail(run, deps, keywords);
 
   // 3. Tailor: a draft and at most two repairs, the best honest draft kept.
+  // #1267: from the person's own words where they wrote about a job, the résumé for the rest.
+  const words = wordsForResume(
+    structured.experience,
+    await deps.ownWords(userId, doc.aiSource ?? 'none'),
+  );
   const short = jobs.map((job, i) => ({ id: `j${i + 1}`, job }));
   const tailored = await asking(() =>
     tailorResume(
@@ -237,6 +244,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
         company,
         base: structured,
         evidence: profile.skills,
+        words,
         jobs: short.map(({ id, job }) => ({
           id,
           title: job.title,
@@ -420,6 +428,7 @@ function defaultDeps(): TailoringWorkerDeps {
   const client = documentClient();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   const profiles = new ProfileRepository(client, USERS_TABLE_NAME);
+  const words = new OwnWordsRepository(client, USERS_TABLE_NAME);
   const keys = new AiKeyRepository(client, {
     aiKeys: AI_KEYS_TABLE_NAME,
     usage: USAGE_TABLE_NAME,
@@ -453,6 +462,11 @@ function defaultDeps(): TailoringWorkerDeps {
         ...(p?.email ? { email: p.email } : {}),
       };
     },
+    ownWords: ownWordsLoader({
+      keys,
+      words,
+      allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
+    }),
     allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
     model: modelLoader({
       keys,

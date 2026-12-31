@@ -625,6 +625,7 @@ function KeyForm({
     apiKey: key,
     modelId,
     consent,
+    ownWordsConsent: consent,
     // With the save, not after: a new key is being checked, and takes no agreement meanwhile.
     ...(chat ? { chatConsent: consent } : {}),
   });
