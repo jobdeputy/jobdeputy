@@ -928,9 +928,14 @@ describe('the Résumés page’s parts (#1022)', () => {
       'button',
     );
     expect(names).toHaveLength(6);
-    expect(names[0]?.textContent).toMatch(/^ProvenUsed now/);
-    // The choice isn't saved yet, so the page says so.
-    expect(designs.getByText(/^Coming soon: your drafts in the design you choose\./)).toBeTruthy();
+    // The choice isn't saved yet, and the drafts' files are in none of the six (the worker's
+    // render-pdf.ts has a layout of its own), so the page says so and marks none as used.
+    expect(
+      designs.getByText(
+        /^Coming soon: your drafts in the design you choose\. Until then they all use one plain layout\./,
+      ),
+    ).toBeTruthy();
+    expect(designs.queryByText('Used now')).toBeNull();
     expect(document.querySelectorAll('.resume-sheet')).toHaveLength(0);
 
     const executive = designs.getByRole('button', { name: /^Executive/ });

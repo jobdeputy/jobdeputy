@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  doubleText,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   expectTapTarget,
@@ -36,3 +37,26 @@ for (const [name, paper] of [
     await expectNoHorizontalScroll(page);
   });
 }
+
+test('a design’s sheet fits a small phone with the text doubled, and can still be closed', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const screen = SCREENS.find((each) => each.name === 'resumes-design');
+  if (!screen) throw new Error('No screen resumes-design');
+  await showScreen(page, screen);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await doubleText(page);
+  const sheet = page.getByRole('dialog', { name: 'Executive' });
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // The name in one piece: beside Close it had been left too narrow, and broke inside the word.
+  const lines = await sheet
+    .getByRole('heading', { name: 'Executive' })
+    .evaluate(
+      (el) =>
+        el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight),
+    );
+  expect(Math.round(lines)).toBe(1);
+  await press(sheet.getByRole('button', { name: 'Close' }));
+  await expect(sheet).toBeHidden();
+});

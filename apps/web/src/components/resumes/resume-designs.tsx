@@ -65,14 +65,7 @@ export function ResumeDesigns() {
               className="flex min-h-[64px] w-full cursor-pointer items-center gap-3 rounded-[13px] border-0 bg-transparent px-2 py-3 text-left text-ink transition-colors hover:bg-green-wash focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid"
             >
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex flex-wrap items-center gap-x-2 text-[0.9375rem] font-[700]">
-                  {gallery.designs[id].name}
-                  {id === DEFAULT_DESIGN && (
-                    <span className="rounded-full border border-green-line px-2 py-0.5 text-xs font-[650] text-green-ink">
-                      {text.inUse}
-                    </span>
-                  )}
-                </span>
+                <span className="text-[0.9375rem] font-[700]">{gallery.designs[id].name}</span>
                 <span className="text-[0.8125rem] text-muted-foreground">
                   {gallery.designs[id].line}
                 </span>
@@ -96,9 +89,9 @@ export function ResumeDesigns() {
             opener.current?.focus();
           }}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="grid gap-1.5">
-              <SheetTitle className="m-0 font-display text-[2rem] leading-none font-medium tracking-[-0.04em]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="grid min-w-[min(12rem,100%)] flex-1 gap-1.5">
+              <SheetTitle className="m-0 font-display text-[clamp(1.5rem,9vw,2rem)] leading-none font-medium tracking-[-0.04em]">
                 {name}
               </SheetTitle>
               <SheetDescription className="m-0 text-sm text-muted-foreground">

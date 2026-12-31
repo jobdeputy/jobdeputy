@@ -4654,14 +4654,12 @@ export const en = {
       title: 'How your drafts look',
       line: 'Six designs, all readable by applicant tracking systems. Choose a name to see it.',
       listName: 'Résumé designs',
-      /** Beside the design every draft uses now. */
-      inUse: 'Used now',
       score: 'ATS check {score}',
       close: 'Close',
       /** Under a design's page. */
       sample: 'A sample with a made-up person.',
       /** #1022: the choice isn't saved yet, so the page says so instead of promising it. */
-      note: 'Coming soon: your drafts in the design you choose. Until then they use Proven. The design changes the look only: your words, sections and facts stay the same.',
+      note: 'Coming soon: your drafts in the design you choose. Until then they all use one plain layout. The design changes the look only: your words, sections and facts stay the same.',
     },
     library: {
       title: 'Library',
