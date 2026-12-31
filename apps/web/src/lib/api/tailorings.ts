@@ -164,6 +164,23 @@ export function useWaitingTailorings() {
 }
 
 /**
+ * #1267: `GET /me/tailorings?latest=company`: the résumé each company has now (its newest ready
+ * version), newest first, at most 500; `total` counts them all. Read each time the page opens.
+ */
+export function useLatestTailorings() {
+  const api = useApi();
+  const query = new URLSearchParams({ latest: 'company' });
+  return useQuery({
+    queryKey: ['latest-tailorings'],
+    queryFn: () => api.request<WaitingTailorings>('GET', `/me/tailorings?${query.toString()}`),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/**
  * The companies whose newest run was last seen at work, from the cached version lists: Matches
  * follows them again when it opens anew (another tab and back) while a run is still going.
  */

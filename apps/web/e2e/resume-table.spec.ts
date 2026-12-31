@@ -47,3 +47,23 @@ for (const name of ['resumes-companies', 'resumes-companies-night']) {
     await expectNoHorizontalScroll(page);
   });
 }
+
+test('a résumé tailored and not applied with yet is in the table, with the way to its job', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const screen = SCREENS.find((each) => each.name === 'resumes-tailored');
+  if (!screen) throw new Error('No screen resumes-tailored');
+  await showScreen(page, screen);
+  await expectNoAccessibilityViolations(page);
+  const link = page.getByRole('table', { name: 'Your résumés' }).getByRole('link', {
+    name: 'Senior Backend Engineer',
+  });
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(link).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  }
+  await press(link);
+  await expect(page.getByRole('dialog', { name: /Senior Backend Engineer/ })).toBeVisible();
+});

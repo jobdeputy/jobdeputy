@@ -4526,7 +4526,7 @@ export const en = {
       check: 'Readiness',
       designs: 'Templates',
     },
-    /** #1267: in the same table, one row a company: the résumé tailored for the jobs applied to. */
+    /** #1267: in the same table, one row a company: the résumé tailored for it, and the jobs applied to with it. */
     companies: {
       loading: 'Loading the résumés for companies',
       loadFailed: 'The résumés for companies didn’t load.',
@@ -4539,6 +4539,14 @@ export const en = {
       match: '{score}% match',
       /** The day the newest of its jobs was applied to: "Applied Dec 2". */
       applied: 'Applied {day}',
+      /** Tailored, with no application of it to show. */
+      tailored: 'Tailored {day}',
+      /** None of the jobs it was made for is in Jobs for you now (closed, put aside, filtered out). */
+      notListed: 'Its jobs aren’t in Jobs for you now.',
+      /** Scored against skills only (an assistant's draft the person chose). */
+      skillsMatch: 'Skills match: {score}%',
+      /** Past the most the page shows. */
+      newestOnly: 'Only the newest {count} companies are shown here.',
       /** Fewer companies shown at first. */
       more: 'Show all {count} companies',
       /** While some are still being read. */
@@ -4660,7 +4668,7 @@ export const en = {
       title: 'Library',
       line: 'One is your default. Keep up to {max}.',
       /** #1267: once there are both kinds. */
-      summary: '{count} résumés: {yours} you added, {companies} for companies you applied to.',
+      summary: '{count} résumés: {yours} you added, {companies} for companies.',
       show: {
         name: 'Show',
         /** Each with its number after it, once known: "All 4". */

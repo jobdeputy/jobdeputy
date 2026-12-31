@@ -1069,6 +1069,53 @@ describe('PUT /me/tailorings/{documentId}/approval (#249, decision 0028)', () =>
   });
 });
 
+describe('GET /me/tailorings?latest=company (#1267)', () => {
+  const id = (n: number) => `01J8ZQ4Y3N5W6X7Y8Z9A0B1${String(n).padStart(3, '0')}`;
+  const at = (n: number, over: Partial<GeneratedDocument> = {}) =>
+    version({ documentId: id(n), status: 'ready', ...over });
+  const read = (deps: Parameters<typeof route>[1], latest: Record<string, string>) =>
+    route(event('GET /me/tailorings', { queryStringParameters: latest }), deps);
+
+  it('gives each company’s newest ready version, newest first, applied with or not', async () => {
+    const { deps, runs } = setup();
+    const agent = { grantId: 'G1', platform: 'claude' };
+    runs.list.mockResolvedValueOnce([
+      at(1),
+      at(2, { appliedJobIds: new Set([job(1)]) }),
+      // Newer, and not their résumé: being made, failed, and an assistant's draft not chosen.
+      at(3, { status: 'processing', createdAt: deps.now().toISOString() }),
+      at(4, { status: 'failed', error: 'model_unavailable' }),
+      at(5, { tailoring: { calls: 0, attempts: 0, agent } }),
+      at(6, { companyKey: 'greenhouse:beta' }),
+      at(7, { companyKey: 'greenhouse:none', status: 'failed', error: 'model_unavailable' }),
+    ]);
+    const res = await read(deps, { latest: 'company' });
+    expect(res.statusCode).toBe(200);
+    expect(runs.list).toHaveBeenCalledWith('user-a');
+    const b = body(res);
+    expect(b.tailorings.map((v: { documentId: string }) => v.documentId)).toEqual([id(6), id(2)]);
+    expect(b.total).toBe(2);
+    expect(b.allowance).toBeUndefined();
+  });
+
+  it('gives 500 companies at most, and counts them all', async () => {
+    const { deps, runs } = setup();
+    runs.list.mockResolvedValueOnce(
+      Array.from({ length: 503 }, (_, n) => at(n, { companyKey: `greenhouse:c${n}` })),
+    );
+    const b = body(await read(deps, { latest: 'company' }));
+    expect([b.tailorings.length, b.total]).toEqual([500, 503]);
+  });
+
+  it('refuses another value, or a company with it', async () => {
+    const { deps, runs } = setup();
+    expect((await read(deps, { latest: 'all' })).statusCode).toBe(400);
+    const both = { latest: 'company', companyKey: 'greenhouse:acme' };
+    expect((await read(deps, both)).statusCode).toBe(400);
+    expect(runs.list).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /me/tailorings?waiting=review (#889)', () => {
   // ULIDs sort by time: a later letter is a newer version.
   const id = (c: string) => `01J8ZQ4Y3N5W6X7Y8Z9A0B1C${c}`;

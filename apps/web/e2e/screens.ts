@@ -1404,6 +1404,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toResumesCompanies,
   },
+  // #1267: tailored and not applied with yet: in the table already.
+  {
+    name: 'resumes-tailored',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toResumesTailored,
+  },
   {
     name: 'resumes-companies-night',
     path: '/',
@@ -1890,13 +1898,19 @@ export async function toResumesCompanies(page: Page) {
   await page.getByRole('table', { name: 'Your résumés' }).getByText('86% match').waitFor();
 }
 
-async function toResumesEdit(page: Page) {
+/** #1267: a company's résumé tailored, and nothing applied to yet. */
+export async function toResumesTailored(page: Page) {
   await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
   // #121: the job's sheet is modal; close it to reach the page's own links.
   const sheet = page.getByRole('dialog');
   await press(sheet.getByRole('button', { name: /Close|Back to Jobs for you/ }));
   await sheet.waitFor({ state: 'detached' });
   await openResumes(page);
+  await page.getByRole('button', { name: 'For companies 1' }).waitFor();
+}
+
+async function toResumesEdit(page: Page) {
+  await toResumesTailored(page);
   // The set-up's résumé, ready already (#650: a second one added here was shot mid-upload).
   const list = page.getByRole('table', { name: 'Your résumés' });
   await press(list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }));

@@ -34,6 +34,8 @@ import {
   type HttpResponse,
   isTailoringStale,
   json,
+  LATEST_TAILORINGS_PAGE,
+  latestTailoringsQuery,
   nextUtcMonthStart,
   parseJsonBody,
   problem,
@@ -201,6 +203,23 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
 }
 
 /**
+ * The person's résumé for each company as it is now: the newest ready version, by company. An
+ * assistant's draft counts once the person chose it (`isUnusedDraft`).
+ */
+export function newestForCompanies(
+  versions: GeneratedDocument[],
+  now: Date,
+): Map<string, GeneratedDocument> {
+  const newest = new Map<string, GeneratedDocument>();
+  for (const v of versions) {
+    if (isUnusedDraft(v) || tailoringView(v, now).status !== 'ready') continue;
+    const seen = newest.get(v.companyKey);
+    if (!seen || v.documentId > seen.documentId) newest.set(v.companyKey, v);
+  }
+  return newest;
+}
+
+/**
  * #889: the résumé versions waiting for the person's review, across companies, newest first
  * (Today's *For you to review*). Only ready versions, and of them:
  * - an assistant's draft the person hasn't chosen (`isUnusedDraft`), and
@@ -214,12 +233,7 @@ export function waitingForReview(versions: GeneratedDocument[], now: Date): Gene
   const editedFrom = new Set(
     versions.flatMap((v) => (v.tailoring.edit ? [v.tailoring.edit.fromDocumentId] : [])),
   );
-  const newestOwn = new Map<string, GeneratedDocument>();
-  for (const v of versions) {
-    if (isUnusedDraft(v) || !ready(v)) continue;
-    const seen = newestOwn.get(v.companyKey);
-    if (!seen || v.documentId > seen.documentId) newestOwn.set(v.companyKey, v);
-  }
+  const newestOwn = newestForCompanies(versions, now);
   const untouched = (v: GeneratedDocument) =>
     v.tailoring.agent === undefined &&
     v.tailoring.edit === undefined &&
@@ -475,6 +489,19 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
             .slice(0, WAITING_TAILORINGS_PAGE)
             .map((v) => ({ ...tailoringView(v, now), ...draftUsable(v, base) })),
           total: shown.length,
+        });
+      }
+      if ('latest' in params) {
+        // #1267: the same one query, with no company.
+        const latest = latestTailoringsQuery.safeParse(params);
+        if (!latest.success) return validationProblem(latest.error, requestId);
+        const now = deps.now();
+        const newest = [...newestForCompanies(await deps.runs.list(userId), now).values()].sort(
+          (a, b) => b.documentId.localeCompare(a.documentId),
+        );
+        return json(200, {
+          tailorings: newest.slice(0, LATEST_TAILORINGS_PAGE).map((v) => tailoringView(v, now)),
+          total: newest.length,
         });
       }
       const query = tailoringsQuery.safeParse(params);
