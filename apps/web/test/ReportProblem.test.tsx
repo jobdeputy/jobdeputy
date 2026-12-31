@@ -63,7 +63,7 @@ describe('Report a problem (#164)', () => {
     const sheet = await open();
     fireEvent.change(sheet.getByLabelText('What happened?'), { target: { value: 'Again.' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
-    await waitFor(() => expect(sheet.getByText(/dashboard’s 5 reports/)).toBeTruthy());
+    await waitFor(() => expect(sheet.getByText(/today’s 5 reports/)).toBeTruthy());
   });
 
   it('forgets what it would attach once the person signs out', async () => {
