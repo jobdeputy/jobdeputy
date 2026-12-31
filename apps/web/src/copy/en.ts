@@ -4605,9 +4605,12 @@ export const en = {
       deleted: 'Your words about {employer} are deleted.',
       saveFailed: 'That didn’t save. Your words are still here: press Save to try again.',
       deleteFailed: 'That wasn’t deleted. Try again.',
-      /** Saved in another tab meanwhile. */
-      changed:
-        'This job’s words were changed elsewhere. Copy what you typed here, then reload the page to see the newer ones.',
+      /** Saved in another tab meanwhile; the words saved now follow. */
+      changed: 'These words were changed elsewhere. Save replaces what is saved now:',
+      gone: 'These words were deleted elsewhere. Save keeps the ones here.',
+      /** Two jobs with the same names and no dates to tell them apart. */
+      twoAlike:
+        'Two of your jobs look the same here. Give each its own start date with Edit in your Library, then write about them.',
       /** The key was saved before its agreement named these words. */
       oldKey:
         'Your {provider} key was added before you could write here, so your words aren’t sent to {provider}, and résumés made with that key don’t use them. To change that, add the key again and agree.',

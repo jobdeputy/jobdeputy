@@ -2,6 +2,7 @@ import {
   MAX_OWN_WORDS_JOBS,
   OWN_WORDS_MAX,
   OWN_WORDS_QUESTIONS,
+  type OwnWords,
   type OwnWordsJob,
 } from '@jobdeputy/shared/own-words';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ import { type Document, getStructured, structuredKey } from '@/lib/api/documents
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import {
   type Answers,
+  canWriteAbout,
   type Experience,
   OWN_WORDS_KEY,
   saveWords,
@@ -44,11 +46,34 @@ const answersOf = (job: OwnWordsJob | undefined): Answers => ({
 });
 const firstWords = (job: OwnWordsJob) => job.did ?? job.proud ?? job.changed ?? '';
 const rowKey = (row: WordsRow) => (row.entry ? row.entry.id : row.job.id);
-/** What was typed is kept by job, not entry ID: another default résumé uses the same IDs. */
-const draftKey = ({ entry, job }: WordsRow) =>
-  job?.id ?? JSON.stringify([entry?.employer, entry?.title, entry?.start]);
 const datesOf = ({ start, end }: { start?: string | undefined; end?: string | undefined }) =>
   [start, end].filter(Boolean).join(' – ');
+
+/** The job by its names, which stay the same once it has words. */
+const namesKey = (row: WordsRow) => {
+  const { employer, title, start } = row.entry ?? row.job;
+  return JSON.stringify([employer, title, start]);
+};
+
+/** What was typed about a job and not saved, and which saved words it was typed over. */
+interface Draft {
+  jobId: string | undefined;
+  names: string;
+  base: string | undefined;
+  answers: Answers;
+}
+const isAbout = (row: WordsRow) => (draft: Draft) =>
+  (draft.jobId !== undefined && draft.jobId === row.job?.id) || draft.names === namesKey(row);
+
+/** The job the sheet is open on. */
+interface Asked {
+  row: WordsRow;
+  experience: Experience;
+  /** When the words shown as saved were saved. */
+  base: string | undefined;
+  /** What was typed is older than the words saved now (`gone`: deleted meanwhile). */
+  newer?: OwnWordsJob | 'gone' | undefined;
+}
 
 /**
  * #1267: "In your own words": the default résumé's jobs, each with what the person wrote about it
@@ -65,6 +90,8 @@ export function OwnWordsSection({
   say: (words: string) => void;
 }) {
   const api = useApi();
+  const queries = useQueryClient();
+  const night = useNightMode();
   const words = useOwnWords();
   const id = document?.documentId ?? '';
   const copyQuery = useQuery({
@@ -83,10 +110,81 @@ export function OwnWordsSection({
       copyQuery.error.code === 'not_structured' &&
       !copyQuery.data;
   if (isNotYet !== notYet) setNotYet(isNotYet);
+  // Kept here and not with the list, which goes while another résumé is read: the job asked about
+  // (also while the sheet slides away), and what was typed and not saved.
+  const [asked, setAsked] = useState<Asked>();
+  const [open, setOpen] = useState(false);
+  const [drafts, setDrafts] = useState<readonly Draft[]>([]);
+  const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  function ask(row: WordsRow, experience: Experience, from: HTMLElement) {
+    opener.current = from;
+    const draft = drafts.find(isAbout(row));
+    const base = row.job?.at;
+    const newer = draft && draft.base !== base ? (row.job ?? 'gone') : undefined;
+    setAsked({ row, experience, base, newer });
+    setError(null);
+    setOpen(true);
+  }
+
+  function typed({ row, base }: Asked, answers: Answers) {
+    const saved = answersOf(row.job);
+    setDrafts((was) => {
+      const before = was.find(isAbout(row));
+      const rest = was.filter((draft) => draft !== before);
+      // Back to what is saved: nothing left to save.
+      if (OWN_WORDS_QUESTIONS.every((each) => answers[each] === saved[each])) return rest;
+      const typedOver = before ? before.base : base;
+      return [...rest, { jobId: row.job?.id, names: namesKey(row), base: typedOver, answers }];
+    });
+  }
+
+  async function show(list: OwnWords) {
+    await queries.cancelQueries({ queryKey: OWN_WORDS_KEY });
+    queries.setQueryData(OWN_WORDS_KEY, list);
+  }
+
+  async function save({ row, experience, base }: Asked, answers: Answers | null) {
+    if (busy) return;
+    setError(null);
+    setBusy(answers ? 'save' : 'delete');
+    try {
+      await show(await saveWords(api, row, experience, answers, base));
+      setDrafts((was) => was.filter((draft) => !isAbout(row)(draft)));
+      setOpen(false);
+      const { employer } = row.entry ?? row.job;
+      say(fill(answers ? text.saved : text.deleted, { employer }));
+    } catch (failure) {
+      if (failure instanceof WordsChangedError) {
+        // Shown beside what was typed; Save again then replaces them, knowingly.
+        const { job, saved } = failure;
+        await show(saved);
+        setAsked({
+          row: row.entry ? { entry: row.entry, job } : { job: job ?? row.job },
+          experience,
+          base: job?.at,
+          newer: job ?? 'gone',
+        });
+      } else {
+        setError(
+          isFinal(failure) || (failure instanceof ApiError && failure.kind === 'too-many')
+            ? refusalText(failure)
+            : answers
+              ? text.saveFailed
+              : text.deleteFailed,
+        );
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // No résumé to write about, and nothing written.
-  if (!document && !words.data?.jobs.length) return null;
+  if (!document && !words.data?.jobs.length && !open) return null;
 
   return (
     <Section
@@ -115,7 +213,7 @@ export function OwnWordsSection({
             !document || isNotYet ? (
               <div className="grid gap-4">
                 {document && <p className="m-0 text-[0.9375rem] text-ink">{text.notYet}</p>}
-                <Jobs experience={[]} jobs={jobs} heading={heading} say={say} />
+                <Jobs experience={[]} jobs={jobs} drafts={drafts} onAsk={ask} />
               </div>
             ) : (
               <QueryRegion
@@ -132,12 +230,12 @@ export function OwnWordsSection({
                   />
                 }
               >
-                {({ resume }) => (
+                {({ resume: { experience } }) => (
                   <>
-                    {resume.experience.length === 0 && (
+                    {experience.length === 0 && (
                       <p className="m-0 mb-4 text-[0.9375rem] text-ink">{text.none}</p>
                     )}
-                    <Jobs experience={resume.experience} jobs={jobs} heading={heading} say={say} />
+                    <Jobs experience={experience} jobs={jobs} drafts={drafts} onAsk={ask} />
                   </>
                 )}
               </QueryRegion>
@@ -145,125 +243,6 @@ export function OwnWordsSection({
           }
         </QueryRegion>
       </div>
-    </Section>
-  );
-}
-
-function Jobs({
-  experience,
-  jobs,
-  heading,
-  say,
-}: {
-  experience: Experience;
-  jobs: readonly OwnWordsJob[];
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  say: (words: string) => void;
-}) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const night = useNightMode();
-  const rows = wordsRows(experience, jobs);
-  // The job asked about (kept while the sheet slides away), and what was typed and not saved, by
-  // job: closing the sheet never loses it.
-  const [asked, setAsked] = useState<WordsRow>();
-  const [open, setOpen] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, Answers>>({});
-  const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const title = useRef<HTMLHeadingElement>(null);
-
-  function ask(row: WordsRow, from: HTMLElement) {
-    opener.current = from;
-    setAsked(row);
-    setError(null);
-    setOpen(true);
-  }
-
-  async function save(row: WordsRow, answers: Answers | null) {
-    if (busy) return;
-    setError(null);
-    setBusy(answers ? 'save' : 'delete');
-    try {
-      const next = await saveWords(api, row, experience, answers);
-      await queries.cancelQueries({ queryKey: OWN_WORDS_KEY });
-      queries.setQueryData(OWN_WORDS_KEY, next);
-      setDrafts(({ [draftKey(row)]: _, ...rest }) => rest);
-      setOpen(false);
-      const { employer } = row.entry ?? row.job;
-      say(fill(answers ? text.saved : text.deleted, { employer }));
-    } catch (failure) {
-      if (failure instanceof WordsChangedError) {
-        void queries.invalidateQueries({ queryKey: OWN_WORDS_KEY });
-        setError(text.changed);
-      } else {
-        setError(
-          isFinal(failure) || (failure instanceof ApiError && failure.kind === 'too-many')
-            ? refusalText(failure)
-            : answers
-              ? text.saveFailed
-              : text.deleteFailed,
-        );
-      }
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <>
-      <KeyNote />
-      {rows.length > 0 && (
-        <ul aria-label={text.listName} className="m-0 grid list-none gap-2 p-0">
-          {rows.map((row) => {
-            const { title: role, employer, ...dates } = row.entry ?? row.job;
-            const draft = drafts[draftKey(row)] !== undefined;
-            return (
-              <li
-                key={rowKey(row)}
-                className="flex min-w-0 flex-wrap items-center gap-x-[13px] gap-y-3 rounded-[13px] border border-line bg-surface p-[13px]"
-              >
-                <div className="grid min-w-0 grow basis-60 gap-1">
-                  <p className="m-0 text-[0.9375rem] font-[650] wrap-anywhere">{role}</p>
-                  <p className="m-0 flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
-                    <span
-                      className={cn(
-                        'inline-flex min-h-6 items-center rounded-full px-[9px] text-xs font-[650]',
-                        row.job && !draft
-                          ? 'bg-green-wash text-green-ink'
-                          : 'bg-paper-deep text-ink',
-                      )}
-                    >
-                      {draft ? text.unsaved : row.job ? text.yours : text.fromResume}
-                    </span>
-                    <span className="min-w-0 wrap-anywhere">
-                      {[employer, datesOf(dates)].filter(Boolean).join(' · ')}
-                    </span>
-                  </p>
-                  {row.job && (
-                    <p className="m-0 line-clamp-2 text-sm text-ink-soft wrap-anywhere">
-                      “{firstWords(row.job)}”
-                    </p>
-                  )}
-                  {!row.entry && experience.length > 0 && (
-                    <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.notOnResume}</p>
-                  )}
-                </div>
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  aria-haspopup="dialog"
-                  onClick={(event) => ask(row, event.currentTarget)}
-                >
-                  {row.job ? text.edit : text.write}
-                  <span className="sr-only"> {fill(text.about, { title: role, employer })}</span>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
       <Sheet
         open={open}
         onOpenChange={(next) => {
@@ -297,18 +276,11 @@ function Jobs({
           </div>
           {asked && (
             <Questions
-              row={asked}
-              full={!asked.job && jobs.length >= MAX_OWN_WORDS_JOBS}
-              answers={drafts[draftKey(asked)] ?? answersOf(asked.job)}
-              onChange={(answers) =>
-                setDrafts(({ [draftKey(asked)]: _, ...rest }) => {
-                  const saved = answersOf(asked.job);
-                  // Back to what is saved: nothing left to save.
-                  return OWN_WORDS_QUESTIONS.every((each) => answers[each] === saved[each])
-                    ? rest
-                    : { ...rest, [draftKey(asked)]: answers };
-                })
-              }
+              row={asked.row}
+              newer={asked.newer}
+              full={!asked.base && (words.data?.jobs.length ?? 0) >= MAX_OWN_WORDS_JOBS}
+              answers={drafts.find(isAbout(asked.row))?.answers ?? answersOf(asked.row.job)}
+              onChange={(answers) => typed(asked, answers)}
               busy={busy}
               error={error}
               onSave={(answers) => void save(asked, answers)}
@@ -320,6 +292,79 @@ function Jobs({
           )}
         </SheetContent>
       </Sheet>
+    </Section>
+  );
+}
+
+function Jobs({
+  experience,
+  jobs,
+  drafts,
+  onAsk,
+}: {
+  experience: Experience;
+  jobs: readonly OwnWordsJob[];
+  drafts: readonly Draft[];
+  onAsk: (row: WordsRow, experience: Experience, from: HTMLElement) => void;
+}) {
+  const rows = wordsRows(experience, jobs);
+  return (
+    <>
+      <KeyNote />
+      {rows.length > 0 && (
+        <ul aria-label={text.listName} className="m-0 grid list-none gap-2 p-0">
+          {rows.map((row) => {
+            const { title: role, employer, ...dates } = row.entry ?? row.job;
+            const draft = drafts.some(isAbout(row));
+            const canWrite = !row.entry || row.job || canWriteAbout(row.entry, experience, jobs);
+            return (
+              <li
+                key={rowKey(row)}
+                className="flex min-w-0 flex-wrap items-center gap-x-[13px] gap-y-3 rounded-[13px] border border-line bg-surface p-[13px]"
+              >
+                <div className="grid min-w-0 grow basis-60 gap-1">
+                  <p className="m-0 text-[0.9375rem] font-[650] wrap-anywhere">{role}</p>
+                  <p className="m-0 flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
+                    <span
+                      className={cn(
+                        'inline-flex min-h-6 items-center rounded-full px-[9px] text-xs font-[650]',
+                        row.job && !draft
+                          ? 'bg-green-wash text-green-ink'
+                          : 'bg-paper-deep text-ink',
+                      )}
+                    >
+                      {draft ? text.unsaved : row.job ? text.yours : text.fromResume}
+                    </span>
+                    <span className="min-w-0 wrap-anywhere">
+                      {[employer, datesOf(dates)].filter(Boolean).join(' · ')}
+                    </span>
+                  </p>
+                  {row.job && (
+                    <p className="m-0 line-clamp-2 text-sm text-ink-soft wrap-anywhere">
+                      “{firstWords(row.job)}”
+                    </p>
+                  )}
+                  {!canWrite && <p className="m-0 text-[0.8125rem] text-ink">{text.twoAlike}</p>}
+                  {!row.entry && experience.length > 0 && (
+                    <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.notOnResume}</p>
+                  )}
+                </div>
+                {canWrite && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    aria-haspopup="dialog"
+                    onClick={(event) => onAsk(row, experience, event.currentTarget)}
+                  >
+                    {row.job ? text.edit : text.write}
+                    <span className="sr-only"> {fill(text.about, { title: role, employer })}</span>
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }
@@ -352,6 +397,7 @@ function KeyNote() {
 /** The sheet's form: the job, what the résumé says, an example, and the three questions. */
 function Questions({
   row,
+  newer,
   full,
   answers,
   onChange,
@@ -362,6 +408,7 @@ function Questions({
   onClose,
 }: {
   row: WordsRow;
+  newer: Asked['newer'];
   /** As many jobs written about as are kept. */
   full: boolean;
   answers: Answers;
@@ -466,6 +513,23 @@ function Questions({
       >
         {full ? fill(text.full, { max: String(MAX_OWN_WORDS_JOBS) }) : error}
       </p>
+      {newer && (
+        <div
+          role="alert"
+          className="grid gap-2 rounded-[13px] border border-line-strong p-4 text-sm"
+        >
+          <p className="m-0 font-[650] text-ink">{newer === 'gone' ? text.gone : text.changed}</p>
+          {newer !== 'gone' &&
+            OWN_WORDS_QUESTIONS.map(
+              (question) =>
+                newer[question] && (
+                  <p key={question} className="m-0 whitespace-pre-line text-ink-soft wrap-anywhere">
+                    “{newer[question]}”
+                  </p>
+                ),
+            )}
+        </div>
+      )}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" size="lg" pending={busy === 'save'} pendingLabel={text.saving}>
           {text.save}

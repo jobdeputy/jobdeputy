@@ -44,37 +44,71 @@ export function wordsRows(experience: Experience, jobs: readonly OwnWordsJob[]):
   ];
 }
 
+/**
+ * Whether tailoring would know new words about this entry as its own. Not when the résumé has two
+ * jobs it can't tell apart: words about one would be used for neither, so none are asked for.
+ */
+export function canWriteAbout(
+  entry: Experience[number],
+  experience: Experience,
+  jobs: readonly OwnWordsJob[],
+): boolean {
+  const { title, employer, start, end } = entry;
+  const written: OwnWordsJob = { id: '', title, employer, start, end, did: '-', at: '' };
+  return matchOwnWords(experience, [...jobs, written]).get(entry.id) === written;
+}
+
 /** The job's words were changed elsewhere since the page read them: not written over. */
-export class WordsChangedError extends Error {}
+export class WordsChangedError extends Error {
+  readonly saved: OwnWords;
+  /** The job as it is saved now, if it still is. */
+  readonly job: OwnWordsJob | undefined;
+  constructor(saved: OwnWords, job: OwnWordsJob | undefined) {
+    super('own words changed elsewhere');
+    this.saved = saved;
+    this.job = job;
+  }
+}
 
 /**
  * Saves one job's answers (`null`: deletes its words) on the list as it is saved now, so another
- * job written elsewhere is kept; tried once more over a save made meanwhile.
+ * job written elsewhere is kept; tried once more over a save made meanwhile. `base`: when the
+ * words the person saw were saved (`at`; none: there were none). A save that did go through, its
+ * answer lost on the way, is found done and not called a change.
  */
 export async function saveWords(
   api: ApiClient,
   row: WordsRow,
   experience: Experience,
   answers: Answers | null,
+  base: string | undefined,
 ): Promise<OwnWords> {
   for (let tries = 1; ; tries += 1) {
-    const { version, jobs } = await api.request<OwnWords>('GET', '/me/own-words');
+    const saved = await api.request<OwnWords>('GET', '/me/own-words');
+    const { version, jobs } = saved;
     const now = row.job
       ? jobs.find((job) => job.id === row.job?.id)
       : matchOwnWords(experience, jobs).get(row.entry?.id ?? '');
-    if (now?.at !== row.job?.at) throw new WordsChangedError();
+    if (now?.at !== base) {
+      const done = answers
+        ? now && OWN_WORDS_QUESTIONS.every((each) => (now[each] ?? '') === answers[each].trim())
+        : !now;
+      if (done) return saved;
+      throw new WordsChangedError(saved, now);
+    }
     const { title, employer, start, end } = row.entry ?? row.job;
-    const said = OWN_WORDS_QUESTIONS.flatMap((question) => {
-      const words = answers?.[question].trim();
-      return words ? [[question, words]] : [];
-    });
     const next = answers && {
       id: now?.id ?? crypto.randomUUID(),
       title,
       employer,
       ...(start ? { start } : {}),
       ...(end ? { end } : {}),
-      ...Object.fromEntries(said),
+      ...Object.fromEntries(
+        OWN_WORDS_QUESTIONS.flatMap((each) => {
+          const words = answers[each].trim();
+          return words ? [[each, words]] : [];
+        }),
+      ),
     };
     const kept = jobs.map(({ at: _, ...job }) => (job.id === now?.id ? next : job));
     try {

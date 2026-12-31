@@ -2126,6 +2126,8 @@ export async function toOwnWordsSaved(page: Page) {
     );
   await press(page.getByRole('dialog').getByRole('button', { name: 'Save' }));
   await page.getByRole('button', { name: /^Edit about Senior Software Engineer/ }).waitFor();
+  // The press scrolled down: the side menu keeps its place in the window.
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 /** #1022: the check, under the Library. */

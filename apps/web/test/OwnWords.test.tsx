@@ -7,6 +7,7 @@ import { ApiError } from '../src/lib/api/client.ts';
 import type { Document, StartedUpload } from '../src/lib/api/documents.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
+import { canWriteAbout } from '../src/lib/api/own-words.ts';
 
 afterEach(cleanup);
 
@@ -25,14 +26,16 @@ async function renderSection(api: FakeApi = createFakeApi({ delay: 0, checkMs: 0
   const { documents } = await api.request<{ documents: Document[] }>('GET', '/me/documents');
   const say = vi.fn();
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const page = (document: Document | undefined) => (
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <OwnWordsSection document={has ? documents[0] : undefined} say={say} />
+        <OwnWordsSection document={document} say={say} />
       </ApiContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { api, say };
+  const resume = documents[0] as Document;
+  const { rerender } = render(page(has ? resume : undefined));
+  return { api, say, resume, show: (document: Document) => rerender(page(document)) };
 }
 
 const LATEST = 'about Senior Software Engineer, Example Logistics';
@@ -104,28 +107,89 @@ describe('In your own words (#1267)', () => {
     await screen.findByText('“Half a thought”');
   });
 
-  it('never writes over the same job changed elsewhere, and keeps another job’s words', async () => {
+  const elsewhere = (id: string, title: string, employer: string, start: string) => ({
+    id: `00000000-0000-4000-8000-00000000000${id}`,
+    title,
+    employer,
+    start,
+    did: 'Elsewhere',
+  });
+  const BANK = elsewhere('1', 'Software Engineer', 'Sample Bank', '2018');
+  const LOGISTICS = elsewhere('2', 'Senior Software Engineer', 'Example Logistics', 'Mar 2021');
+  const dids = async (api: FakeApi) => (await read(api)).jobs.map((each) => each.did);
+
+  it('keeps another job’s words written elsewhere meanwhile', async () => {
     const { api } = await renderSection();
     const dialog = await open(`Write it ${LATEST}`);
     type(dialog, DID, 'Typed here');
-    const job = (id: string, title: string, employer: string, start: string) => ({
-      id: `00000000-0000-4000-8000-00000000000${id}`,
-      title,
-      employer,
-      start,
-      did: 'Elsewhere',
-    });
-    const bank = job('1', 'Software Engineer', 'Sample Bank', '2018');
-    const logistics = job('2', 'Senior Software Engineer', 'Example Logistics', 'Mar 2021');
-    await api.request('PUT', '/me/own-words', { version: 0, jobs: [bank, logistics] });
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
-    await dialog.findByText(/changed elsewhere/);
-    expect((await read(api)).jobs.map((each) => each.did)).toEqual(['Elsewhere', 'Elsewhere']);
-    // Without the clash, the other job's words stay.
-    await api.request('PUT', '/me/own-words', { version: 1, jobs: [bank] });
+    await api.request('PUT', '/me/own-words', { version: 0, jobs: [BANK] });
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
     await screen.findByText('“Typed here”');
-    expect((await read(api)).jobs.map((each) => each.did)).toEqual(['Elsewhere', 'Typed here']);
+    expect(await dids(api)).toEqual(['Elsewhere', 'Typed here']);
+  });
+
+  it('shows the same job’s newer words before replacing them, and never loses what was typed', async () => {
+    const { api } = await renderSection();
+    let dialog = await open(`Write it ${LATEST}`);
+    type(dialog, DID, 'Typed here');
+    await api.request('PUT', '/me/own-words', { version: 0, jobs: [LOGISTICS] });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByText(/changed elsewhere/);
+    expect(dialog.getByText('“Elsewhere”')).toBeTruthy();
+    expect(await dids(api)).toEqual(['Elsewhere']);
+    // Closed and opened again: still typed, and still said to be older than what is saved.
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await screen.findByText('Not saved yet');
+    dialog = await open(`Edit ${LATEST}`);
+    expect(dialog.getByLabelText<HTMLTextAreaElement>(DID).value).toBe('Typed here');
+    expect(dialog.getByText(/changed elsewhere/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await screen.findByText('“Typed here”');
+    expect(await dids(api)).toEqual(['Typed here']);
+  });
+
+  it('finds a save done when only its answer was lost', async () => {
+    const { api } = await renderSection();
+    const dialog = await open(`Write it ${LATEST}`);
+    type(dialog, DID, 'Sent once');
+    const request = api.request.bind(api);
+    const lost = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      if (method === 'PUT') throw new ApiError('offline');
+      return answer as never;
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByText(/^That didn’t save/);
+    lost.mockRestore();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await screen.findByText('“Sent once”');
+    expect(await dids(api)).toEqual(['Sent once']);
+  });
+
+  it('keeps what was typed while another résumé is made the default', async () => {
+    const { show, resume } = await renderSection();
+    const dialog = await open(`Write it ${LATEST}`);
+    type(dialog, DID, 'Half a thought');
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await screen.findByText('Not saved yet');
+    show({ ...resume, documentId: 'another' });
+    await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+    show(resume);
+    await screen.findByText('Not saved yet');
+  });
+
+  it('asks for no words about two jobs it couldn’t tell apart', () => {
+    const entry = (id: string, start?: string) => ({
+      id,
+      title: 'Consultant',
+      employer: 'Acme',
+      bullets: [],
+      ...(start ? { start } : {}),
+    });
+    const alike = [entry('e1'), entry('e2')];
+    expect(alike.map((each) => canWriteAbout(each, alike, []))).toEqual([false, false]);
+    const dated = [entry('e1', '2018'), entry('e2', '2021')];
+    expect(dated.map((each) => canWriteAbout(each, dated, []))).toEqual([true, true]);
   });
 
   it('asks before deleting, and lists words for a job the résumé doesn’t have', async () => {
