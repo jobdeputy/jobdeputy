@@ -3055,7 +3055,7 @@ export const en = {
       'practice-no-job': 'This job isn’t in your applications any more. Choose another one.',
       'practice-no-posting':
         'JobDeputy doesn’t have this job’s posting, so there is nothing to ask about. Choose another job.',
-      'practice-no-resume': 'You have no résumé to practise with yet. Add one on Résumés first.',
+      'practice-no-resume': 'You have no résumé to practise with yet. Add your résumé first.',
       'practice-resume-not-read':
         'Your default résumé hasn’t been read yet. Tailor a résumé for any job once, then come back.',
       'practice-minute-limit': 'That was a lot in one minute. Try again in {wait}.',
