@@ -6007,7 +6007,7 @@ export const en = {
     eyebrow: 'Free ATS checker',
     titleLines: ['Will an ATS read your résumé?', 'Let your deputy check.'],
     subline:
-      'See what an applicant tracking system sees, your match score and what to fix. Free, in 30 seconds.',
+      'See the text an applicant tracking system gets from your file, how it matches a job, and what to fix. Free, in 30 seconds.',
     trust: ['Free', 'No signup to try', 'Stays on your device'],
     /** The deputy over the tool card: his line and his status pill for each moment. */
     deputy: {
@@ -6047,7 +6047,6 @@ export const en = {
       read: 'Read {words} words from your résumé',
       sections: 'Found {found} of {total} sections',
       layout: 'Checked the layout: {issues} risky parts',
-      layoutPdf: 'Read the PDF’s text in order',
       keywords: 'Matched {matched} of {total} keywords from the job',
       score: 'Worked out your score',
     },
@@ -6055,16 +6054,33 @@ export const en = {
     resultTitle: 'Your result',
     score: 'ATS score',
     meaning: {
-      good: 'Most systems will read this well.',
-      mid: 'An ATS can read most of it.',
+      good: 'Your résumé reads well.',
+      mid: 'Most of your résumé reads well.',
       low: 'An ATS may miss parts of this résumé.',
+    },
+    /** With a job post: what the match says. */
+    meaningJob: {
+      good: 'It reads well and shows most of what this job asks for.',
+      mid: 'It shows some of what this job asks for.',
+      low: 'It shows little of what this job asks for.',
+    },
+    /** Beside each part of the score: its points of the most it can have. */
+    partPoints: '{points} of {of}',
+    /** The file has text, but it doesn't read as a résumé: no score, and no free check used. */
+    notResume: {
+      title: 'This doesn’t look like a résumé',
+      line: 'We read {words} words, but found no sections, contact details or job titles. So there’s no score, and this didn’t use a free check.',
+      hint: 'Is it the right file? If it is, add headings such as “Experience”, “Education” and “Skills”.',
+      again: 'Choose another file',
     },
     fixesCount: '{count} fixes will make it stronger.',
     howScore: 'How this score works',
     weightsJob: 'Keywords 50% · Formatting 30% · Sections 20%',
     weightsNoJob: 'Formatting 60% · Sections 40% (paste a job post to add keywords)',
+    weightsLow:
+      'If your résumé shows under a third of the job’s keywords, the score stays under 50, however well it reads.',
     weightsNote:
-      'Different checkers weigh things differently. Use this to compare versions of your own résumé.',
+      'This is our own score, not an employer’s. Different checkers weigh things differently. Use this to compare versions of your own résumé.',
     parts: { keywords: 'Keywords', formatting: 'Formatting', sections: 'Sections' },
     sees: 'What an ATS sees',
     original: 'Your file',
@@ -6077,7 +6093,7 @@ export const en = {
       headerContact: 'Contact details in your page header or footer: many ATS skip them.',
       images: 'Images or icons: an ATS can’t read their text.',
       textBoxes: 'Text boxes: their text is often skipped.',
-      columns: 'Two columns: an ATS reads across them, so your lines mix (see the order below).',
+      columns: 'Two columns: some ATS read straight across them, so your lines can mix.',
       tables: 'Tables: text inside them may come out jumbled.',
     },
     riskyHeading: 'Unusual heading',
@@ -6100,7 +6116,12 @@ export const en = {
       unusual: 'unusual heading',
     },
     tabsLabel: 'Your report',
-    tabs: { keywords: 'Keywords', formatting: 'Formatting', sections: 'Sections' },
+    tabs: {
+      keywords: 'Keywords',
+      formatting: 'Formatting',
+      sections: 'Sections',
+      writing: 'Writing',
+    },
     keywordsNoJob: 'Paste a job post above to see keywords.',
     honest: 'Only add skills you really have.',
     inResume: 'In your résumé',
@@ -6117,7 +6138,8 @@ export const en = {
     required: 'Required',
     preferred: 'Nice to have',
     noKeywords:
-      'We found no skills to match in this post. The checker works best for tech roles today.',
+      'We found too few skills in this post to give a fair match, so the score covers your résumé only. Paste the whole post, with its requirements.',
+    keywordsNote: 'Read from the post by fixed rules, so check the post for anything we missed.',
     pass: 'Pass',
     fail: 'Fix',
     unknown: 'Can’t check',
@@ -6137,7 +6159,28 @@ export const en = {
       fileSize: ['File size', 'Keep it under 5 MB.'],
       headings: ['Standard section headings', 'Use “Experience”, “Education” and “Skills”.'],
     },
-    pdfLayout: 'A PDF’s layout can’t be read here: check “What an ATS sees” for jumbled lines.',
+    /** The Writing tab: advice for the people who read it, never part of the score. */
+    writingNote: 'Advice for the person who reads it. It doesn’t change your score.',
+    writing: {
+      dates: ['Dates on every job', 'Add a start and end date to:'],
+      verbs: ['Points start with what you did', 'Start with a verb, such as “Built” or “Led”:'],
+      numbers: ['Points show a result', 'Add a number where you have one:'],
+      firstPerson: ['No “I” or “my”', 'Leave them out:'],
+      cliches: ['No empty phrases', 'Show it with a result instead of:'],
+      longBullets: ['Points are short', 'Keep each under 35 words:'],
+      length: ['A good length', 'Aim for 250 to 1,200 words. Yours has {words}.'],
+      stuffed: ['No keyword repeated too often', 'Use each up to 4 times:'],
+    },
+    writingUnknown: {
+      dates: 'We found no job titles under “Experience” to check.',
+      points: 'We found no points under “Experience” to check.',
+    },
+    uncheckedTitle: 'What we can’t check',
+    unchecked: {
+      fonts: 'Your fonts. Arial, Calibri or Georgia are safe.',
+      headerPdf: 'Whether a PDF’s contact details sit in a page header. Keep them in the body.',
+      employer: 'How one employer’s system is set up, or how it ranks people.',
+    },
     sections: {
       contact: 'Contact',
       summary: 'Summary (optional)',
@@ -6189,8 +6232,7 @@ export const en = {
     signIn: 'Sign in',
     checksEyebrow: 'What gets checked',
     checksTitle: 'What your deputy checks',
-    checksLine:
-      'The same things an ATS such as Workday, Greenhouse or Lever needs to read your résumé.',
+    checksLine: 'The common things that stop software, or a busy recruiter, from reading a résumé.',
     checks: [
       { title: 'Keywords', line: 'The job’s skills and titles, and which ones your résumé has.' },
       {
@@ -6202,7 +6244,7 @@ export const en = {
         title: 'Contact details',
         line: 'Your name, email, phone and LinkedIn, where an ATS can find them.',
       },
-      { title: 'Dates', line: 'Job dates in a format an ATS can turn into a timeline.' },
+      { title: 'Dates', line: 'Whether each job has its dates, in a clear format.' },
     ],
     howTitle: 'From your résumé to your fixes',
     howEyebrow: 'How it works',
@@ -6285,11 +6327,11 @@ export const en = {
       ],
       [
         'What score should I aim for?',
-        '75 or more: an ATS reads your résumé well and finds most of the job’s keywords. From 50 to 74, a few fixes will help. Under 50, start with the fixes at the top of your report.',
+        '75 or more: an ATS reads your résumé well and finds most of the job’s keywords. From 50 to 74, a few fixes will help. Under 50, start with the fixes at the top of your report. It’s our own score, so no employer sees it.',
       ],
       [
         'PDF or Word: which is better?',
-        'Both work with most systems. A Word file lets the checker see your layout too (columns, tables, text boxes), so check the Word version if you have one. Whichever you send, export it from Word or Google Docs, not as a scan.',
+        'Both work with most systems. We look for columns, tables and images in either one. Whichever you send, export it from Word or Google Docs, not as a scan.',
       ],
       [
         'Is it free?',

@@ -51,10 +51,11 @@ describe('sections and fields', () => {
 });
 
 describe('formatting', () => {
-  it('can’t read a PDF’s layout or any file’s fonts, so says so (null)', () => {
-    const pdf = formattingOf([], true, true, sectionsOf(RESUME));
-    expect(pdf.columns).toBeNull();
-    expect(pdf.tables).toBeNull();
+  it('reads a PDF’s layout, but not its page header or any file’s fonts, so says so (null)', () => {
+    const pdf = formattingOf(['columns'], true, true, sectionsOf(RESUME));
+    expect(pdf.columns).toBe(false);
+    expect(pdf.tables).toBe(true);
+    expect(pdf.headerContact).toBeNull();
     expect(pdf.fonts).toBeNull();
     const docx = formattingOf(['tables', 'textBoxes'], false, true, sectionsOf(RESUME));
     expect(docx.tables).toBe(false);
@@ -73,8 +74,8 @@ describe('the page’s score and fixes', () => {
     expect(hasKeywords(report)).toBe(false);
     expect(pageScore(report, clean, sections)).toBe(100);
     const tables = formattingOf(['tables'], false, true, sections);
-    // 6 of 7 known rows pass: 60 × 6/7 + 40 = 91.
-    expect(pageScore(report, tables, sections)).toBe(91);
+    // 4 of the 5 rows that count pass: 60 × 4/5 + 40 = 88.
+    expect(pageScore(report, tables, sections)).toBe(88);
   });
 
   it('with a job post, keywords count half; a required keyword weighs twice', () => {

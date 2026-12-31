@@ -46,9 +46,11 @@ import {
   formattingOf,
   hasKeywords,
   lineMarks,
+  looksLikeResume,
   pageScore,
   type Section,
   type SectionState,
+  scoreParts,
   sectionsOf,
 } from '@/lib/ats-view.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
@@ -100,7 +102,18 @@ function Mark({
   );
 }
 
-function Row({ name, state, fix }: { name: string; state: FormatState; fix: string }) {
+function Row({
+  name,
+  state,
+  fix,
+  lines = [],
+}: {
+  name: string;
+  state: FormatState;
+  fix: string;
+  /** The person's own lines the fix is about. */
+  lines?: string[];
+}) {
   return (
     <li className="grid gap-1 border-b border-line-soft py-3 text-sm last:border-b-0 sm:grid-cols-[1fr_auto] sm:gap-4">
       <span className="font-[620]">
@@ -108,6 +121,12 @@ function Row({ name, state, fix }: { name: string; state: FormatState; fix: stri
         {state !== true && (
           <span className="mt-0.5 block font-normal text-muted-foreground">{fix}</span>
         )}
+        {state === false &&
+          lines.map((line) => (
+            <span key={line} className="mt-1 block font-normal break-words">
+              “{line}”
+            </span>
+          ))}
       </span>
       <span className="sm:justify-self-end">
         <Mark state={state === null ? 'unknown' : state ? 'yes' : 'no'}>
@@ -310,6 +329,97 @@ function SignUpCard({
   );
 }
 
+/** The file has text but reads as no résumé: said plainly, with no score. */
+function NotResume({ resume, onAgain }: { resume: Resume; onAgain: () => void }) {
+  const words = String(resume.text.split(/\s+/).filter(Boolean).length);
+  return (
+    <section
+      aria-labelledby="ats-not-resume"
+      className="grid justify-items-start gap-3 rounded-[28px] border border-line-soft bg-white/95 p-5 shadow-panel sm:p-8"
+    >
+      <h2
+        id="ats-not-resume"
+        tabIndex={-1}
+        className="m-0 scroll-mt-36 text-2xl font-[680] outline-none"
+      >
+        {text.notResume.title}
+      </h2>
+      <p className="m-0 max-w-[60ch]">{fill(text.notResume.line, { words })}</p>
+      <p className="m-0 max-w-[60ch] text-muted-foreground">{text.notResume.hint}</p>
+      <Button type="button" size="lg" onClick={onAgain}>
+        {text.notResume.again}
+      </Button>
+    </section>
+  );
+}
+
+/** Each part of the score as a bar with its points: where the points were lost. */
+function ScoreParts({ parts }: { parts: ReturnType<typeof scoreParts> }) {
+  return (
+    <ul className="m-0 grid max-w-[34rem] list-none gap-2 p-0 text-sm">
+      {parts.map(({ part, points, of }) => (
+        <li key={part} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
+          <span className="font-[620]">{text.parts[part]}</span>
+          <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-ink/10">
+            <span
+              className={cn(
+                'block h-full rounded-full',
+                points / of >= 0.75 ? 'bg-green' : points / of >= 0.5 ? 'bg-sun' : 'bg-danger-ink',
+              )}
+              style={{ width: `${(100 * points) / of}%` }}
+            />
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {fill(text.partPoints, { points: String(Math.round(points)), of: String(of) })}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The Writing tab: each check, with the lines to change. */
+function Writing({ report, words }: { report: AtsReport; words: number }) {
+  const length = report.checks.find((c) => c.id === 'length');
+  const rows: { id: keyof typeof text.writing; state: FormatState; lines: string[] }[] = [
+    {
+      id: 'dates',
+      state: report.roles.total === 0 ? null : report.roles.undated.length === 0,
+      lines: report.roles.undated,
+    },
+    ...report.writing.map((c) => ({
+      id: c.id,
+      // Failed with nothing to show: no points were found to check.
+      state: c.ok ? true : c.examples.length > 0 ? false : null,
+      lines: c.examples,
+    })),
+    { id: 'length', state: length?.ok ?? null, lines: [] },
+    { id: 'stuffed', state: report.stuffed.length === 0, lines: report.stuffed },
+  ];
+  return (
+    <>
+      <p className="m-0 text-sm text-muted-foreground">{text.writingNote}</p>
+      <ul className="m-0 list-none p-0">
+        {rows.map(({ id, state, lines }) => (
+          <Row
+            key={id}
+            name={text.writing[id][0]}
+            state={state}
+            fix={
+              state === null
+                ? id === 'dates'
+                  ? text.writingUnknown.dates
+                  : text.writingUnknown.points
+                : fill(text.writing[id][1], { words: words.toLocaleString('en-US') })
+            }
+            lines={lines}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
 type Tab = keyof typeof text.tabs;
 const TABS = Object.keys(text.tabs) as Tab[];
 
@@ -343,6 +453,7 @@ function Report({
   const allFixes = fixesOf(report, formatting, sections, resume.text, declined, 99).length;
   const withJob = hasKeywords(report);
   const band = score >= 75 ? 'good' : score >= 50 ? 'mid' : 'low';
+  const words = resume.text.split(/\s+/).filter(Boolean).length;
   // A keyword is one of: open, "I have this" or "I don't"; pressing a pressed toggle reopens it.
   const toggle = (term: string, to: 'have' | 'dont') => {
     const on = to === 'have' ? !have.has(term) : !declined.has(term);
@@ -379,14 +490,16 @@ function Report({
         <ScoreRing score={score} label={text.score} />
         <div className="grid gap-2">
           <p className="m-0 text-lg font-[620]">
-            {text.meaning[band]}{' '}
+            {(withJob ? text.meaningJob : text.meaning)[band]}{' '}
             {allFixes > 0 && fill(text.fixesCount, { count: String(Math.min(allFixes, 3)) })}
           </p>
+          <ScoreParts parts={scoreParts(report, formatting, sections)} />
           <details className="text-sm">
             <summary className="min-h-10 cursor-pointer content-center font-[650]">
               {text.howScore}
             </summary>
             <p className="m-0 mt-1">{withJob ? text.weightsJob : text.weightsNoJob}</p>
+            {withJob && <p className="m-0 mt-1">{text.weightsLow}</p>}
             <p className="m-0 mt-1 text-muted-foreground">{text.weightsNote}</p>
           </details>
         </div>
@@ -495,7 +608,9 @@ function Report({
               <p className="m-0 text-sm text-muted-foreground">{text.noKeywords}</p>
             ) : (
               <>
-                <p className="m-0 text-sm font-[650]">{text.honest}</p>
+                <p className="m-0 text-sm">
+                  <span className="font-[650]">{text.honest}</span> {text.keywordsNote}
+                </p>
                 <Found keywords={report.matched} />
                 <section className="grid gap-2">
                   <h4 className="m-0 text-sm font-[680]">
@@ -570,10 +685,10 @@ function Report({
               </>
             ))}
           {tab === 'formatting' && (
-            <>
-              {resume.pdf && <p className="m-0 text-sm text-muted-foreground">{text.pdfLayout}</p>}
-              <ul className="m-0 list-none p-0">
-                {(Object.entries(formatting) as [FormatRow, FormatState][]).map(([row, state]) => (
+            <ul className="m-0 list-none p-0">
+              {(Object.entries(formatting) as [FormatRow, FormatState][])
+                .filter(([, state]) => state !== null)
+                .map(([row, state]) => (
                   <Row
                     key={row}
                     name={text.formatting[row][0]}
@@ -581,9 +696,9 @@ function Report({
                     fix={text.formatting[row][1]}
                   />
                 ))}
-              </ul>
-            </>
+            </ul>
           )}
+          {tab === 'writing' && <Writing report={report} words={words} />}
           {tab === 'sections' && (
             <ul className="m-0 list-none p-0">
               {(Object.entries(sections) as [Section, SectionState][]).map(([section, state]) => (
@@ -611,6 +726,17 @@ function Report({
           )}
         </div>
       </div>
+
+      <section aria-labelledby="ats-unchecked" className="grid gap-2 rounded-[22px] bg-ink/4 p-5">
+        <h3 id="ats-unchecked" className="m-0 text-sm font-[680]">
+          {text.uncheckedTitle}
+        </h3>
+        <ul className="m-0 grid gap-1 ps-5 text-sm">
+          <li>{text.unchecked.employer}</li>
+          <li>{text.unchecked.fonts}</li>
+          {resume.pdf && <li>{text.unchecked.headerPdf}</li>}
+        </ul>
+      </section>
 
       <SignUpCard signedIn={signedIn} onSignUp={onSignUp} onAgain={onAgain} />
     </section>
@@ -775,9 +901,7 @@ function logOf(resume: Resume, report: AtsReport): string[] {
   const lines = [
     fill(text.log.read, { words: String(words) }),
     fill(text.log.sections, { found: String(found), total: String(Object.keys(sections).length) }),
-    resume.pdf
-      ? text.log.layoutPdf
-      : fill(text.log.layout, { issues: String(resume.layout.length) }),
+    fill(text.log.layout, { issues: String(resume.layout.length) }),
   ];
   if (hasKeywords(report)) {
     const all = report.matched.length + report.missing.length;
@@ -785,7 +909,7 @@ function logOf(resume: Resume, report: AtsReport): string[] {
       fill(text.log.keywords, { matched: String(report.matched.length), total: String(all) }),
     );
   }
-  lines.push(text.log.score);
+  if (report.isResume) lines.push(text.log.score);
   return lines;
 }
 
@@ -822,7 +946,7 @@ export function AtsCheckerPage({
   const run = (r: Resume, post: string) => {
     setLimit(false);
     setReport(null);
-    const next = atsReport(r.text, post, r.layout);
+    const next = atsReport(r.text, post, r.layout, r.inOrder);
     const lines = logOf(r, next);
     setLog(lines);
     setChecking(true);
@@ -881,7 +1005,8 @@ export function AtsCheckerPage({
     event.preventDefault();
     if (!resume) return;
     setError(null);
-    if (!signedIn) {
+    // A file that is no résumé gets no score, so it uses no free check.
+    if (!signedIn && looksLikeResume(resume.text, sectionsOf(resume.text))) {
       if (used >= FREE_ATS_CHECKS) {
         // The 4th: not run. The résumé and the post stay in the card.
         setReport(null);
@@ -937,17 +1062,19 @@ export function AtsCheckerPage({
       ? 'checking'
       : limit
         ? 'limit'
-        : report
-          ? score >= 75
-            ? 'good'
-            : score >= 50
-              ? 'mid'
-              : 'low'
-          : error && !resume
-            ? 'problem'
-            : resume
-              ? 'ready'
-              : 'idle';
+        : report && !report.isResume
+          ? 'problem'
+          : report
+            ? score >= 75
+              ? 'good'
+              : score >= 50
+                ? 'mid'
+                : 'low'
+            : error && !resume
+              ? 'problem'
+              : resume
+                ? 'ready'
+                : 'idle';
   const left = Math.max(0, FREE_ATS_CHECKS - used);
 
   return (
@@ -1056,6 +1183,8 @@ export function AtsCheckerPage({
       <div ref={result} aria-live="polite">
         {limit ? (
           <LimitCard id="ats-limit" text={text} onSignUp={signUp} />
+        ) : report && resume && !report.isResume ? (
+          <NotResume resume={resume} onAgain={again} />
         ) : report && resume ? (
           <>
             <Report

@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'unpdf/pdfjs';
-import { pageText } from '@/lib/pdf-reading.ts';
+import { hasPhone } from '@/lib/ats-contact.ts';
+import { type PdfPiece, pageLayout, pageText } from '@/lib/pdf-reading.ts';
 
 /**
  * #561: reads a résumé file in the browser for the ATS checker: PDF or Word (DOCX), with the
@@ -18,6 +19,11 @@ export type LayoutIssue = 'tables' | 'textBoxes' | 'images' | 'headerContact' | 
 export interface ReadResume {
   text: string;
   layout: LayoutIssue[];
+  /**
+   * #1290: a PDF's text in the order a person reads it, for the checks on the writing and the
+   * dates: a browser's PDF stores its bullets after everything else.
+   */
+  inOrder?: string;
 }
 
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
@@ -45,7 +51,8 @@ export async function docxLayout(bytes: Uint8Array): Promise<LayoutIssue[]> {
   if (body.includes('<w:txbxContent')) issues.push('textBoxes');
   if (body.includes('<w:drawing') || body.includes('<w:pict')) issues.push('images');
   if (/<w:cols [^>]*w:num="[2-9]"/.test(body)) issues.push('columns');
-  if (/@|\+?\d[\d\s().-]{7,}\d/.test(edges.replace(/<[^>]+>/g, ' '))) issues.push('headerContact');
+  const edgeText = edges.replace(/<[^>]+>/g, ' ');
+  if (edgeText.includes('@') || hasPhone(edgeText)) issues.push('headerContact');
   return issues;
 }
 
@@ -78,31 +85,43 @@ export async function docxWithMarks(bytes: Uint8Array): Promise<Uint8Array> {
   return zipSync({ ...parts, 'word/document.xml': strToU8(marked) });
 }
 
+/** A page's text, piece by piece, each with where it sits. */
+async function piecesOf(pdf: PDFDocumentProxy, n: number): Promise<PdfPiece[]> {
+  const { items } = await (await pdf.getPage(n)).getTextContent();
+  return items.flatMap((item) =>
+    'str' in item
+      ? [
+          {
+            str: item.str,
+            hasEOL: item.hasEOL,
+            x: item.transform[4],
+            y: item.transform[5],
+            width: item.width,
+            height: item.height,
+          },
+        ]
+      : [],
+  );
+}
+
 /** #912: a PDF's text, each page's lines in the order a person reads them. */
 async function textInReadingOrder(pdf: PDFDocumentProxy): Promise<string> {
   const pages: string[] = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const { items } = await (await pdf.getPage(n)).getTextContent();
-    pages.push(
-      pageText(
-        items.flatMap((item) =>
-          'str' in item
-            ? [
-                {
-                  str: item.str,
-                  hasEOL: item.hasEOL,
-                  x: item.transform[4],
-                  y: item.transform[5],
-                  width: item.width,
-                  height: item.height,
-                },
-              ]
-            : [],
-        ),
-      ),
-    );
-  }
+  for (let n = 1; n <= pdf.numPages; n++) pages.push(pageText(await piecesOf(pdf, n)));
   return pages.join('\n');
+}
+
+/** #1290: a PDF's columns, tables and pictures, page by page. */
+async function pdfLayout(pdf: PDFDocumentProxy): Promise<LayoutIssue[]> {
+  const { OPS } = await import('unpdf/pdfjs');
+  const found = new Set<LayoutIssue>();
+  for (let n = 1; n <= pdf.numPages; n++) {
+    for (const issue of pageLayout(await piecesOf(pdf, n))) found.add(issue);
+    const { fnArray } = await (await pdf.getPage(n)).getOperatorList();
+    if (fnArray.some((op) => op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject))
+      found.add('images');
+  }
+  return [...found];
 }
 
 /** The file's text and layout, or why it can't be read. The real type comes from its bytes. */
@@ -120,6 +139,7 @@ export async function readResumeFile(
     let text: string;
     let layout: LayoutIssue[] = [];
     let isPdf = false;
+    let inOrder: string | undefined;
     if (startsWith(bytes, PDF_MAGIC)) {
       const { extractText, getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(bytes.slice());
@@ -128,6 +148,10 @@ export async function readResumeFile(
         ? await textInReadingOrder(pdf)
         : (await extractText(pdf, { mergePages: true })).text;
       isPdf = true;
+      if (!readingOrder) {
+        layout = await pdfLayout(pdf);
+        inOrder = await textInReadingOrder(pdf);
+      }
     } else if (startsWith(bytes, ZIP_MAGIC)) {
       layout = await docxLayout(bytes);
       const mammoth = (await import('mammoth')).default;
@@ -139,7 +163,7 @@ export async function readResumeFile(
       return 'type';
     }
     if (!text.trim()) return isPdf ? 'scanned' : 'empty';
-    return { text, layout };
+    return { text, layout, ...(inOrder ? { inOrder } : {}) };
   } catch {
     return 'unreadable';
   }
