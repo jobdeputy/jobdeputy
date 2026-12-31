@@ -85,7 +85,7 @@ On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai
 
 **The practice** is in `sessionStorage` under `jobdeputy.practice:<user ID>:<job ID>`, and nowhere else: the questions, the answers, the feedback, the summary and what is being written (`lib/practice/kept.ts`).
 
-- It is there again after another page or a reload, so a person can go and add credit to their key. It goes with the tab, at sign-out, with **Practise again**, and when someone else signs in in the same tab.
+- It is there again after another page or a reload, so a person can go and add credit to their key. It goes with the tab, at sign-out in that tab (another open tab keeps its own until it is closed or reloaded), with **Practise again**, and when someone else signs in in the same tab.
 - One for each job: a practice for another job leaves it as it was.
 - What storage gives back is untrusted: one that doesn't fit is dropped.
 
@@ -97,7 +97,7 @@ On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai
 
 - **Stored:** the counters `GRANT#practice#MIN#…` and `GRANT#practice#DAY#…`, and the month's tokens (`AI#<month>#own#…`, task `practice`), all in `usage`.
 - **Logged:** the outcome, the reason of a failure, the time taken and the token counts. Never the job, a question, an answer, the feedback or the key.
-- **Never sent to the model:** the person's name and contacts, and an application's contact and note.
+- **Never sent to the model:** the résumé's contact block (name, email, phone, links), and an application's contact and note. What the person wrote in the résumé's own text, a name or a link too, does go.
 
 ## Where the code is
 

@@ -339,10 +339,10 @@ describe('the privacy policy (#304)', () => {
     const { container } = render(<PrivacyPage />);
     for (const words of [
       'when you agreed to use it, to use it for the chat, and to use it for interview practice.',
-      'and an open chat conversation or interview practice in the tab’s storage until you close the tab or sign out.',
+      'and an open chat conversation or interview practice in the tab’s storage until you close the tab or sign out in it.',
       'a task’s text goes to that provider instead, and so do your chat messages and interview practice.',
       'The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider.',
-      'JobDeputy passes your messages on and doesn’t keep them',
+      'JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out in it.',
       'JobDeputy doesn’t receive your conversations with an assistant you connect',
       '(The chat inside JobDeputy is different: see “Which AI models see it?”.)',
     ]) {
@@ -355,8 +355,8 @@ describe('the privacy policy (#304)', () => {
     const { container } = render(<PrivacyPage />);
     for (const words of [
       `Effective ${copy.privacyPage.date}`,
-      'Interview practice, too, works only with your own key: the job’s posting, your résumé without its name and contact details, the skills you confirmed, the questions and your answers go to that provider.',
-      'JobDeputy passes your answers on and doesn’t keep them, the questions or the feedback: they stay in your browser tab and are gone when you close the tab or sign out.',
+      'Interview practice, too, works only with your own key: the job’s posting, your résumé (not the name and contact details at its top), the skills you confirmed, the questions and your answers go to that provider.',
+      'JobDeputy passes your answers on and doesn’t keep them, the questions or the feedback: they stay in your browser tab and are gone when you close the tab or sign out in it.',
       'before the chat first uses it, and before interview practice first uses it',
     ]) {
       expect(container.textContent).toContain(words);

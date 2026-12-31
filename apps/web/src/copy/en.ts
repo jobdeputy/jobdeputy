@@ -6055,13 +6055,13 @@ export const en = {
     chat: {
       title: 'Can I chat with my deputy?',
       summary:
-        'Yes, with your own OpenAI or Anthropic key. Ask in your own words what to apply to, what is waiting on you, or about a job. Your deputy can read your profile, jobs, résumés and applications to answer. It never changes anything by itself: when it suggests a change, you see it and choose. It can’t apply for you. You can send up to {count} messages a day. Conversations aren’t kept: closing the tab or signing out clears them.',
+        'Yes, with your own OpenAI or Anthropic key. Ask in your own words what to apply to, what is waiting on you, or about a job. Your deputy can read your profile, jobs, résumés and applications to answer. It never changes anything by itself: when it suggests a change, you see it and choose. It can’t apply for you. You can send up to {count} messages a day. Conversations aren’t kept: closing the tab, or signing out in it, clears them.',
     },
     /** #1213: where the chat is, too. */
     practice: {
       title: 'Can I practise an interview?',
       summary:
-        'Yes, for a job you applied to, with your own OpenAI or Anthropic key. Open Interview prep and choose the job. Your deputy asks you {questions} questions from its posting and your résumé, one at a time, says how to make each answer stronger, and ends with what to work on. You type your answers, and there are no scores. It’s practice: a real interviewer may ask other things. You can do about {practices} practices a day. Your answers aren’t kept: closing the tab or signing out clears them.',
+        'Yes, for a job you applied to, with your own OpenAI or Anthropic key. Open Interview prep and choose the job. Your deputy asks you {questions} questions from its posting and your résumé, one at a time, says how to make each answer stronger, and ends with what to work on. You type your answers, and there are no scores. It’s practice: a real interviewer may ask other things. You can do about {practices} practices a day. Your answers aren’t kept: closing the tab, or signing out in it, clears them.',
     },
     permissions: {
       title: 'What can a connected assistant do?',
@@ -7824,7 +7824,7 @@ export const en = {
               'Automatically, when you use the Services: your IP address and browser, which our hosting sees on every visit. We use them only to deliver the Services and keep them secure, and they can appear in service logs.',
             ],
           },
-          'We use no advertising or analytics tools and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in, and an open chat conversation or interview practice in the tab’s storage until you close the tab or sign out. We don’t track you across other sites, so we treat every visit the same whether or not your browser sends a Do Not Track signal.',
+          'We use no advertising or analytics tools and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in, and an open chat conversation or interview practice in the tab’s storage until you close the tab or sign out in it. We don’t track you across other sites, so we treat every visit the same whether or not your browser sends a Do Not Track signal.',
         ],
       },
       {
@@ -7846,8 +7846,8 @@ export const en = {
           'Our own AI model runs on Amazon Web Services in the United States. If you add your own OpenAI or Anthropic key, a task’s text goes to that provider instead, and so do your chat messages and interview practice.',
         details: [
           'By default, JobDeputy’s AI model runs on Amazon Web Services (Amazon Bedrock), in the same United States Region as your data. Amazon processes this text for us and does not use it to train AI models.',
-          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile, your résumé and what you write about your jobs) goes to that provider, under its terms and privacy policy, for the tasks you start. The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider. JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out. We keep only counts: the messages you sent, and the AI tokens they used.',
-          'Interview practice, too, works only with your own key: the job’s posting, your résumé without its name and contact details, the skills you confirmed, the questions and your answers go to that provider. JobDeputy passes your answers on and doesn’t keep them, the questions or the feedback: they stay in your browser tab and are gone when you close the tab or sign out. We keep only counts: the practice steps you used, and the AI tokens they used.',
+          'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile, your résumé and what you write about your jobs) goes to that provider, under its terms and privacy policy, for the tasks you start. The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider. JobDeputy passes your messages on and doesn’t keep them: a conversation stays in your browser tab and is gone when you close the tab or sign out in it. We keep only counts: the messages you sent, and the AI tokens they used.',
+          'Interview practice, too, works only with your own key: the job’s posting, your résumé (not the name and contact details at its top), the skills you confirmed, the questions and your answers go to that provider. JobDeputy passes your answers on and doesn’t keep them, the questions or the feedback: they stay in your browser tab and are gone when you close the tab or sign out in it. We keep only counts: the practice steps you used, and the AI tokens they used.',
           'We ask for your agreement before a key is first used, before the chat first uses it, and before interview practice first uses it. You can remove a key at any time.',
         ],
       },
