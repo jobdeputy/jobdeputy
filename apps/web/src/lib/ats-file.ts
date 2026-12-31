@@ -20,8 +20,8 @@ export interface ReadResume {
   text: string;
   layout: LayoutIssue[];
   /**
-   * #1290: a PDF's text in the order a person reads it, for the checks on the writing and the
-   * dates: a browser's PDF stores its bullets after everything else.
+   * #1290: the text as a person reads it, for the checks on the writing and the dates: a PDF's
+   * lines in order (a browser's PDF stores its bullets last), a Word file's bullets marked.
    */
   inOrder?: string;
 }
@@ -155,10 +155,12 @@ export async function readResumeFile(
     } else if (startsWith(bytes, ZIP_MAGIC)) {
       layout = await docxLayout(bytes);
       const mammoth = (await import('mammoth')).default;
-      const docx = readingOrder ? await docxWithMarks(bytes) : bytes;
+      const marked = await docxWithMarks(bytes);
+      const rawText = async (docx: Uint8Array) =>
+        (await mammoth.extractRawText({ arrayBuffer: docx.slice().buffer as ArrayBuffer })).value;
       // Raw text only: never mammoth's HTML, so nothing from the file is rendered as markup.
-      text = (await mammoth.extractRawText({ arrayBuffer: docx.slice().buffer as ArrayBuffer }))
-        .value;
+      text = await rawText(readingOrder ? marked : bytes);
+      if (!readingOrder) inOrder = await rawText(marked);
     } else {
       return 'type';
     }

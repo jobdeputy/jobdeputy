@@ -305,7 +305,6 @@ type Tab = keyof typeof text.tabs;
 const TABS = Object.keys(text.tabs) as Tab[];
 
 /** More than this at once is a wall; the notes below have the rest. */
-const MAX_FINDINGS = 6;
 
 function Report({
   report,
@@ -340,7 +339,7 @@ function Report({
   const fields = fieldsOf(resume.text, resume.layout, sections);
   const score = pageScore(report, formatting, sections);
   const fixes = fixesOf(report, formatting, sections, resume.text, declined, 99);
-  const findings = findingsOf(report, fixes, resume.text).slice(0, MAX_FINDINGS);
+  const findings = findingsOf(report, fixes, resume.text);
   const wordsOf = (finding: Finding) => findingWords(finding, fixWords);
   const withJob = hasKeywords(report);
   const band = score >= 75 ? 'good' : score >= 50 ? 'mid' : 'low';
@@ -380,6 +379,12 @@ function Report({
       return { id: k.term, what: fill(what, { term: k.term }), how, ...(points ? { points } : {}) };
     }),
   ].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+  const asked = withJob ? report.missing.filter((k) => k.kind !== 'title') : [];
+  const empty = asked.some((k) => open.includes(k))
+    ? text.desk.planAsk
+    : gaps.length > 0
+      ? text.desk.planGaps
+      : text.desk.planEmpty;
   const answer = (term: string, to: 'have' | 'dont' | 'undo') =>
     toggle(term, to === 'undo' ? (have.has(term) ? 'have' : 'dont') : to);
   const desk = (
@@ -406,7 +411,7 @@ function Report({
       }
       findings={findings}
       words={wordsOf}
-      asked={withJob ? report.missing.filter((k) => k.kind !== 'title') : []}
+      asked={asked}
       have={have}
       declined={declined}
       onAnswer={answer}
@@ -421,6 +426,7 @@ function Report({
         score={score}
         after={planScore(report, formatting, sections, have)}
         steps={plan}
+        empty={empty}
         actions={
           <>
             {!signedIn && (
@@ -890,6 +896,7 @@ export function AtsCheckerPage({
   }, [signedIn]);
 
   const choose = async (file: File | undefined) => {
+    if (resume === SAMPLE) setJob(own.current.job);
     setResume(null);
     setReport(null);
     setLimit(false);
@@ -912,16 +919,20 @@ export function AtsCheckerPage({
     });
   };
   const remove = () => {
-    if (resume === SAMPLE) setJob('');
-    setResume(null);
+    // The sample goes, and what the person had put in comes back.
+    const back = resume === SAMPLE ? own.current : null;
+    if (back) setJob(back.job);
+    setResume(back?.resume ?? null);
     setReport(null);
     setLimit(false);
     setError(null);
-    if (fileInput.current) fileInput.current.value = '';
+    if (fileInput.current && !back?.resume) fileInput.current.value = '';
   };
-  // The made-up check: never counted, and its post goes with it.
+  // The made-up check: never counted, and it only borrows the form.
+  const own = useRef<{ resume: Resume | null; job: string }>({ resume: null, job: '' });
   const watchSample = () => {
     setError(null);
+    if (resume !== SAMPLE) own.current = { resume, job };
     setResume(SAMPLE);
     setJob(SAMPLE_JOB);
     run(SAMPLE, SAMPLE_JOB);
@@ -1100,6 +1111,7 @@ export function AtsCheckerPage({
         onClear={() => {
           window.clearTimeout(timer.current);
           setChecking(false);
+          own.current = { resume: null, job: '' };
           remove();
           setJob('');
         }}

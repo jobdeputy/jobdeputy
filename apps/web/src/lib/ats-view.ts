@@ -80,6 +80,11 @@ const NAMED: Record<Exclude<Section, 'contact'>, RegExp> = {
   education: /\beducation\b/i,
   skills: /\bskills\b/i,
 };
+const NOT_THE_SECTION =
+  /\b(?:user|customer|client|candidate|employee|developer|digital|guest|patient|brand) experience\b/i;
+/** After the word that names the section: nothing, another part, or a word like "history". */
+const ENDS_THE_NAME =
+  /\b(?:summary|profile|experience|employment|work history|education|skills)\b(?=\s*(?:$|[&/,(–-]|and\b|(?:history|highlights|summary|background|profile|overview|section|details|record)\b|(?:contact|experience|education|skills)\b))/i;
 const SMALL_WORD = /^(and|of|the|&|\/|-|–)$/i;
 /**
  * #1290: a heading of the person's own that still names its section: "Clinical Skills", "Work
@@ -88,6 +93,8 @@ const SMALL_WORD = /^(and|of|the|&|\/|-|–)$/i;
  */
 function namesSection(heading: string, section: Exclude<Section, 'contact'>): boolean {
   if (!NAMED[section].test(heading) || /\d/.test(heading) || isJobTitle(heading)) return false;
+  // "User Experience Research", "Customer Experience", "Employment Law": work, not a section.
+  if (NOT_THE_SECTION.test(heading) || !ENDS_THE_NAME.test(heading)) return false;
   const words = heading.split(' ');
   if (!words.every((word) => SMALL_WORD.test(word) || /^\p{Lu}/u.test(word))) return false;
   const named = [/\bcontact\b/i, NAMED.experience, NAMED.education, NAMED.skills];
@@ -176,7 +183,14 @@ export function lineMarks(text: string): { line: string; mark: LineMark }[] {
 }
 
 /** The lines under a section's heading, up to the next one; empty when it has no heading. */
-export function linesUnder(text: string, section: 'experience' | 'education'): string[] {
+export const linesUnder = (text: string, section: 'experience' | 'education'): string[] =>
+  numberedUnder(text, section).map(({ line }) => line);
+
+/** The same lines, each with its place in the text. */
+export function numberedUnder(
+  text: string,
+  section: 'experience' | 'education',
+): { line: string; at: number }[] {
   const lines = text.split('\n');
   const starts = (line: string, one: Exclude<Section, 'contact'>) => {
     const t = clean(line);
@@ -197,7 +211,9 @@ export function linesUnder(text: string, section: 'experience' | 'education'): s
   if (from < 0) return [];
   const rest = lines.slice(from + 1);
   const to = rest.findIndex(other);
-  return (to < 0 ? rest : rest.slice(0, to)).map((l) => l.trim()).filter(Boolean);
+  return (to < 0 ? rest : rest.slice(0, to))
+    .map((line, i) => ({ line: line.trim(), at: from + 1 + i }))
+    .filter(({ line }) => line);
 }
 
 /**
@@ -236,7 +252,8 @@ export function formattingOf(
     fileType: true,
     fileSize: sizeOk,
     headings:
-      !Object.values(sections).includes('unusual') &&
+      // The summary is optional: its heading costs nothing.
+      !(['experience', 'education', 'skills'] as const).some((s) => sections[s] === 'unusual') &&
       (['experience', 'education', 'skills'] as const).some((s) => sections[s] === 'found'),
   };
 }

@@ -1,14 +1,16 @@
 import type { JobKeyword } from '@jobdeputy/shared/match-score';
 import { fill } from '@jobdeputy/shared/text';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
 import { AgentLog } from '@/components/public/tool-page.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import type { AtsReport } from '@/lib/ats-check.ts';
-import { type Finding, markKeywords } from '@/lib/ats-desk.ts';
+import type { Finding } from '@/lib/ats-desk.ts';
 import { drawFirstPage, type ReadResume } from '@/lib/ats-file.ts';
+import { markKeywords } from '@/lib/ats-keywords.ts';
 import { sectionsOf } from '@/lib/ats-view.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -31,6 +33,8 @@ function Sheet({
   findings,
   chosen,
   sheet,
+  view,
+  setView,
 }: {
   resume: DeskResume;
   scanning: boolean;
@@ -38,8 +42,9 @@ function Sheet({
   findings: readonly Finding[];
   chosen: string | null;
   sheet: RefObject<HTMLElement | null>;
+  view: 'text' | 'file';
+  setView: (view: 'text' | 'file') => void;
 }) {
-  const [view, setView] = useState<'text' | 'file'>('text');
   const canvas = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   const canDraw = resume.pdf && resume.bytes !== undefined;
@@ -248,14 +253,20 @@ export function AtsDesk({
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [skipped, setSkipped] = useState(false);
+  const [view, setView] = useState<'text' | 'file'>('text');
   const sheet = useRef<HTMLElement>(null);
   const question = useRef<HTMLParagraphElement>(null);
   const answered = asked.filter((k) => have.has(k.term) || declined.has(k.term));
-  const next = skipped ? undefined : asked.find((k) => !answered.includes(k));
+  const open = asked.find((k) => !answered.includes(k));
+  const next = skipped ? undefined : open;
   const band = moment === 'good' ? 'good' : moment === 'mid' ? 'mid' : 'low';
   const pose: PandaPose = !report ? 'search' : band === 'good' ? 'magic' : 'pending';
   const show = (finding: Finding) => {
-    setChosen(finding.id);
+    // The marks are on the text: from "Your file", back to it first.
+    flushSync(() => {
+      setView('text');
+      setChosen(finding.id);
+    });
     const box = sheet.current;
     const line = box?.querySelector<HTMLElement>(`[data-line="${finding.line}"]`);
     if (!box || !line) return;
@@ -280,6 +291,8 @@ export function AtsDesk({
           findings={findings}
           chosen={chosen}
           sheet={sheet}
+          view={view}
+          setView={setView}
         />
       </div>
       <div className="grid min-w-0 content-start gap-3">
@@ -398,7 +411,10 @@ export function AtsDesk({
                               term: k.term,
                               answer: yes ? text.yes : text.no,
                             })}
-                            onClick={() => onAnswer(k.term, 'undo')}
+                            onClick={() => {
+                              onAnswer(k.term, 'undo');
+                              setSkipped(false);
+                            }}
                             className={cn(
                               'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-[650] outline-none focus-visible:outline-2 focus-visible:outline-ring',
                               yes
@@ -465,11 +481,14 @@ export function AtsPlan({
   score,
   after,
   steps,
+  empty,
   actions,
 }: {
   score: number;
   after: number;
   steps: readonly PlanStep[];
+  /** What it says with no step in it. */
+  empty: string;
   actions: ReactNode;
 }) {
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
@@ -498,9 +517,7 @@ export function AtsPlan({
           <h3 id="ats-plan" className="m-0 font-display text-3xl font-normal">
             {text.planTitle}
           </h3>
-          <p className="m-0 text-muted-foreground">
-            {steps.length > 0 ? text.planLine : text.planEmpty}
-          </p>
+          <p className="m-0 text-muted-foreground">{steps.length > 0 ? text.planLine : empty}</p>
         </div>
         {after > score && (
           <p className="m-0 flex items-center gap-4" aria-live="polite">

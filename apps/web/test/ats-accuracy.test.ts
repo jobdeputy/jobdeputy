@@ -245,7 +245,7 @@ Data Analyst, Sample Bank
 - Wrote 12 reports
 Education
 BSc, 2018`;
-    expect(rolesOf(resume)).toEqual({ total: 2, undated: ['Data Analyst, Sample Bank'] });
+    expect(rolesOf(resume)).toMatchObject({ total: 2, undated: ['Data Analyst, Sample Bank'] });
     expect(rolesOf(NURSE).undated).toEqual([]);
   });
 

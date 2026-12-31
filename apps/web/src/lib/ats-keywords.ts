@@ -16,19 +16,39 @@ const MAX_OWN_NAMES = 10;
 export const MIN_JOB_KEYWORDS = 3;
 
 const REQUIRED =
-  /^(?:(?:key|minimum|basic|essential|job|core|required|technical)\s+)*(?:requirements?|qualifications?|required|essentials?|must[- ]haves?|skills|skills (?:and|&) (?:experience|qualifications)|experience|what you(?:['’]ll| will)? (?:need|bring|have)|what we(?:['’]re| are) looking for|who you are|you have|about you|your (?:profile|background|skills)|(?:the )?ideal candidate)\b.{0,25}$/i;
+  /^(?:(?:key|minimum|basic|essential|job|core|required|technical)\s+)*(?:requirements?|qualifications?|required|essentials?|must[- ]haves?|skills|skills (?:and|&) (?:experience|qualifications)|experience|what you(?:['’]ll| will)? (?:need|bring|have)|what we(?:['’]re| are) looking for|who you are|you have|about you|your (?:profile|background|skills)|(?:the )?ideal candidate)\b/i;
 const PREFERRED =
-  /^(?:preferred|nice[- ]to[- ]haves?|bonus|pluses|desired|desirable|good[- ]to[- ]have|it(?:['’]s| is) a plus|extra credit)\b.{0,30}$/i;
+  /^(?:preferred|nice[- ]to[- ]haves?|bonus|pluses|desired|desirable|good[- ]to[- ]have|it(?:['’]s| is) a plus|extra credit)\b/i;
 /** Not what the job asks of a person: nothing here is a keyword. */
 const ASIDE =
-  /^(?:benefits|perks|what we offer|we offer|why (?:join|work)|compensation|salary|pay|about (?:us|the company|our)|who we are|our (?:values|culture|company)|equal (?:opportunity|employment)|eeo|diversity|how to apply|to apply|privacy)\b.{0,40}$/i;
+  /^(?:benefits|perks|what we offer|we offer|why (?:join|work)|compensation|salary|pay|about (?:us|the company|our)|who we are|our (?:values|culture|company)|equal (?:opportunity|employment)|eeo|diversity|how to apply|to apply|privacy)\b/i;
 const DUTIES =
-  /^(?:(?:key|main|your|core)\s+)*(?:responsibilities|duties|what you(?:['’]ll| will) (?:do|be doing)|the role|about the (?:role|job|position)|job (?:description|summary)|overview|day to day)\b.{0,25}$/i;
+  /^(?:(?:key|main|your|core)\s+)*(?:responsibilities|duties|what you(?:['’]ll| will) (?:do|be doing)|the role|about the (?:role|job|position)|job (?:description|summary)|overview|day to day)\b/i;
 /** A line that says so itself, whatever heading it is under. */
 const SAYS_PREFERRED =
   /\b(?:preferred|nice to have|a (?:big |strong )?plus|bonus|desirable|advantageous)\b/i;
 
 type Part = 'required' | 'preferred' | 'duties' | 'aside' | 'other';
+const HEADS: readonly [RegExp, Part][] = [
+  [ASIDE, 'aside'],
+  [PREFERRED, 'preferred'],
+  [REQUIRED, 'required'],
+  [DUTIES, 'duties'],
+];
+/** What a heading may go on with. "Experience with Kafka" is an item of a list, not a heading. */
+const HEADING_REST =
+  /^(?:[\s,/&()–-]|\b(?:and|or|for|of|in|to|the|this|a|our|your|you|you['’]ll|us|we|with|as|at|role|job|position|team|company|skills?|experience|qualifications?|requirements?|required|preferred|education|knowledge|abilities|competencies|background|certifications?|responsibilities|duties|need|bring|have|do|offer|succeed|success|join|benefits|perks|compensation|salary|pay|range|package|transparency|culture|values|mission|employer|statement|inclusion|equity|opportunity|notice|policy)\b)*$/i;
+/** The part of the post a heading opens; undefined when the line is no heading. */
+function headingPart(line: string): Part | undefined {
+  const heading = line.replace(/^[#*\s]+/, '').replace(/[:：*\s]+$/, '');
+  if (!heading || heading.length > 60 || /[.!?]$/.test(heading) || /^[-•*▪]\s/.test(line)) return;
+  // Written as one ("Experience you bring to Acme:"), it needn't be all heading words.
+  const written = /[:：]\**\s*$|^#/.test(line);
+  return HEADS.find(([re]) => {
+    const start = re.exec(heading)?.[0];
+    return start !== undefined && (written || HEADING_REST.test(heading.slice(start.length)));
+  })?.[1];
+}
 interface Line {
   text: string;
   part: Part;
@@ -38,20 +58,12 @@ function partsOf(post: string): Line[] {
   let part: Part = 'other';
   return post.split(/\r?\n/).flatMap((raw) => {
     const text = raw.trim();
-    const heading = text.replace(/^[#*\s]+/, '').replace(/[:：*\s]+$/, '');
-    if (!heading) return [];
-    const starts: [RegExp, Part][] = [
-      [ASIDE, 'aside'],
-      [PREFERRED, 'preferred'],
-      [REQUIRED, 'required'],
-      [DUTIES, 'duties'],
-    ];
-    const next =
-      /[.!?]$/.test(heading) || /^[-•*▪]/.test(text)
-        ? undefined
-        : starts.find(([re]) => re.test(heading));
-    if (next) part = next[1];
-    return [{ text, part: part !== 'aside' && SAYS_PREFERRED.test(text) ? 'preferred' : part }];
+    if (!text) return [];
+    part = headingPart(text) ?? part;
+    // "Requirements: Java, SQL": the heading and what is under it, on this line only.
+    const inline = /^([^:：]{3,45})[:：]\s+\S/.exec(text)?.[1];
+    const here = (inline && headingPart(inline)) || part;
+    return [{ text, part: here !== 'aside' && SAYS_PREFERRED.test(text) ? 'preferred' : here }];
   });
 }
 
@@ -68,9 +80,20 @@ const NOT_A_NAME = new Set(
     'remote hybrid onsite monday tuesday wednesday thursday friday saturday sunday january february ' +
     'march april may june july august september october november december required preferred ' +
     'requirements qualifications skills years year new york london india california texas america ' +
-    'united states kingdom communication teamwork leadership bonus plus ideally candidate candidates'
+    'united states kingdom communication teamwork leadership attention detail transportation organization organizational bonus plus ideally candidate candidates'
   ).split(' '),
 );
+
+/** Where a skill we know stood in a line: the words beside it are part of its name. */
+const KNOWN_HERE = '§';
+/** "Excellent Attention To Detail": in title case, a capital says nothing. */
+function inTitleCase(words: readonly string[]): boolean {
+  const generic = (word = '') => NOT_A_NAME.has(word.toLowerCase());
+  const rest = words.slice(1).filter((word) => /^\p{L}/u.test(word));
+  const capitals = rest.filter((word) => /^\p{Lu}/u.test(word));
+  if (rest.length === 0 || capitals.length / rest.length <= 0.7) return false;
+  return generic(words[0]) || rest.some((word) => /^\p{Lu}\p{Ll}/u.test(word) && generic(word));
+}
 
 /** Names a requirement line uses that no list has: acronyms, "HubSpot"-style and capitalised ones. */
 function ownNames(line: string): string[] {
@@ -79,9 +102,11 @@ function ownNames(line: string): string[] {
   for (const sentence of text.split(/[.!?;:]\s+/)) {
     for (const [at, item] of sentence.split(/\s*[,()/|]\s*|\s+(?:and|or)\s+/).entries()) {
       const words = item.split(/\s+/).filter(Boolean);
+      const titled = inTitleCase(words);
       let run: string[] = [];
       const close = () => {
-        if (run.length > 0 && run.length <= 3) names.push(run.join(' '));
+        if (run.length > 0 && run.length <= 3 && !run.includes(KNOWN_HERE))
+          names.push(run.join(' '));
         run = [];
       };
       words.forEach((raw, i) => {
@@ -89,8 +114,10 @@ function ownNames(line: string): string[] {
         const acronym = /^[A-Z][A-Z0-9&+-]{1,6}$/.test(word);
         const camel = /^[A-Za-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(word);
         // The sentence's own first word has a capital anyway, unless it stands alone in a list.
-        const capital = /^[A-Z][a-z0-9]{2,}$/.test(word) && (i > 0 || at > 0);
-        if ((acronym || camel || capital) && !NOT_A_NAME.has(word.toLowerCase())) run.push(word);
+        const capital = !titled && /^[A-Z][a-z0-9]{2,}$/.test(word) && (i > 0 || at > 0);
+        if (word.includes(KNOWN_HERE)) run.push(KNOWN_HERE);
+        else if ((acronym || camel || capital) && !NOT_A_NAME.has(word.toLowerCase()))
+          run.push(word);
         else close();
       });
       close();
@@ -100,7 +127,9 @@ function ownNames(line: string): string[] {
 }
 
 const BACHELOR =
-  /\b(?:bachelor(?:['’]?s)?|b\.?sc|b\.?tech|b\.?eng?|bsn|bba|undergraduate degree)\b|\bB\.?[SA]\.?(?=\s|\/|,|$)/i;
+  /\b(?:bachelor(?:['’]?s)?|b\.?sc|b\.?tech|b\.?eng|bsn|bba|undergraduate degree)\b/i;
+/** The short ones, with their capitals only: "be", "Ben" and "as" are words. */
+const SHORT_BACHELOR = /\bB\.?E\b|\bB\.?[SA]\.?(?=\s|\/|,|$)/;
 const MASTER =
   /\bmaster(?:['’]?s\b(?=\s+(?:degree|in|or|level))|\s+of\b)|\bM\.?Sc\b|\bM\.?Tech\b|\bMBA\b|\bMSN\b/i;
 const DOCTOR = /\bph\.?\s?d\b|\bdoctorate\b/i;
@@ -108,7 +137,10 @@ const ANY_DEGREE =
   /\b(?:a|college|university|relevant|related|\p{L}+ing|science)\s+degree\b(?!\s+of\b)/iu;
 
 function degreeIn(line: string): string | null {
-  if (BACHELOR.test(line.replace(/\bBA\b(?!\s*[/,]|\s+(?:in|or|degree))/g, '')))
+  if (
+    BACHELOR.test(line) ||
+    SHORT_BACHELOR.test(line.replace(/\bBA\b(?!\s*[/,]|\s+(?:in|or|degree))/g, ''))
+  )
     return "Bachelor's degree";
   if (MASTER.test(line)) return "Master's degree";
   if (DOCTOR.test(line)) return 'PhD';
@@ -126,7 +158,7 @@ export function jobTitle(post: string): string | null {
   const reads = (l: string) =>
     l.split(/\s+/).length <= 9 && !/[.!?:]$/.test(l) && !/^[-•*]/.test(l);
   const first = lines[0] ?? '';
-  const boilerplate = [REQUIRED, PREFERRED, ASIDE, DUTIES].some((re) => re.test(first));
+  const boilerplate = headingPart(first) !== undefined;
   const found =
     named ??
     lines.find((l) => reads(l) && isJobTitle(l)) ??
@@ -148,7 +180,28 @@ export const waysOf = (term: string): readonly string[] => {
   if (term === "Bachelor's degree" || term === "Master's degree") return [];
   return term === 'Microsoft Excel' ? [term, 'Excel'] : (WAYS.get(term) ?? [term]);
 };
-const CASED = new Map(CASED_TERMS.map(({ term, as }) => [term, as]));
+const CASED = new Map(CASED_TERMS.map((one) => [one.term, one]));
+
+const escaped = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A line cut where these keywords are, in any way they are written. */
+export function markKeywords(
+  line: string,
+  terms: readonly string[],
+): { text: string; hit: boolean; at: number }[] {
+  const ways = terms.flatMap(waysOf).sort((a, b) => b.length - a.length);
+  if (ways.length === 0) return [{ text: line, hit: false, at: 0 }];
+  const any = new RegExp(
+    `(?<![\\p{L}\\p{N}])(${ways.map(escaped).join('|')})(?![\\p{L}\\p{N}+#])`,
+    'giu',
+  );
+  let at = 0;
+  return line.split(any).flatMap((text, i) => {
+    const part = { text, hit: i % 2 === 1, at };
+    at += text.length;
+    return text ? [part] : [];
+  });
+}
 
 /** What the post asks for, the required ones first. */
 export function readJobPost(post: string): JobKeyword[] {
@@ -182,20 +235,25 @@ export function readJobPost(post: string): JobKeyword[] {
       });
     }
   }
-  for (const { term, as } of CASED_TERMS) {
-    if (as.test(text)) add(term, 'hard_skill', (l) => as.test(l));
+  for (const { term, as, kind = 'hard_skill' } of CASED_TERMS) {
+    if (!found.has(term.toLowerCase()) && as.test(text)) add(term, kind, (l) => as.test(l));
   }
 
   // The post's own names, from what it asks for only (its story names people and places).
   const known = new TermIndex(
     [...found.values()].flatMap((k) => WAYS.get(k.term) ?? [k.term]).join('\n'),
   );
+  const ways = [...found.values()].flatMap((k) => waysOf(k.term));
+  const withoutKnown = (line: string) =>
+    markKeywords(line, ways)
+      .map((part) => (part.hit ? KNOWN_HERE : part.text))
+      .join('');
   const asks = lines.filter((l) =>
     headed ? l.part === 'required' || l.part === 'preferred' : /^[-•*▪]/.test(l.text),
   );
   let own = 0;
   for (const { text: line } of asks) {
-    for (const name of ownNames(line)) {
+    for (const name of ownNames(withoutKnown(line))) {
       if (own >= MAX_OWN_NAMES) break;
       const same = known.has(name) || found.has(name.toLowerCase()) || name === title;
       if (same || [...found.values()].some((k) => new TermIndex(name).has(k.term))) continue;
@@ -271,7 +329,9 @@ export class ResumeTerms extends TermIndex {
 
   override matches(keyword: JobKeyword): boolean {
     if (keyword.kind === 'education' && keyword.term === 'Degree') return this.anyDegree;
-    if (this.skills.has(keyword.term) || CASED.get(keyword.term)?.test(this.text)) return true;
+    const cased = CASED.get(keyword.term);
+    if (this.skills.has(keyword.term) || cased?.as.test(this.text)) return true;
+    if (cased?.only) return false;
     return super.matches(keyword);
   }
 }

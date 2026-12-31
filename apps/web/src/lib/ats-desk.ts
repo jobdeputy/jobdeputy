@@ -1,10 +1,10 @@
 import type { AtsReport } from '@/lib/ats-check.ts';
-import { waysOf } from '@/lib/ats-keywords.ts';
 import {
   type Fix,
   type FormatRow,
   type FormatState,
   lineMarks,
+  numberedUnder,
   pageScore,
   type Section,
   type SectionState,
@@ -29,7 +29,11 @@ function lineOf(lines: readonly string[], example: string): number | null {
   return at < 0 ? null : at;
 }
 
-/** What to fix, the scored ones first, then jobs without dates and the first line of each slip. */
+/** Advice past the scored fixes: up to this many findings in all, and always room for a little. */
+const MAX_FINDINGS = 6;
+const MIN_ADVICE = 2;
+
+/** What to fix: every scored one, then jobs without dates and the first line of each slip. */
 export function findingsOf(report: AtsReport, fixes: readonly Fix[], text: string): Finding[] {
   const lines = text.split('\n');
   const marks = lineMarks(text);
@@ -40,19 +44,25 @@ export function findingsOf(report: AtsReport, fixes: readonly Fix[], text: strin
         )
       : -1;
   const odd = marks.findIndex((m) => m.mark === 'date');
-  const onLines: Finding[] = [
-    ...fixes.flatMap((fix): Finding[] =>
-      fix.kind === 'keyword'
-        ? []
-        : [
-            {
-              kind: 'fix',
-              id: `fix-${JSON.stringify(fix)}`,
-              fix,
-              line: markedAs(fix) < 0 ? null : markedAs(fix),
-            },
-          ],
-    ),
+  const under = numberedUnder(text, 'experience');
+  /** The job's own line: a headline under the name may read the same. */
+  const jobLine = (example: string, nth: number) => {
+    const same = under.filter(({ line }) => line === example);
+    return (same[nth] ?? same[0])?.at ?? lineOf(lines, example);
+  };
+  const scored: Finding[] = fixes.flatMap((fix): Finding[] =>
+    fix.kind === 'keyword'
+      ? []
+      : [
+          {
+            kind: 'fix',
+            id: `fix-${JSON.stringify(fix)}`,
+            fix,
+            line: markedAs(fix) < 0 ? null : markedAs(fix),
+          },
+        ],
+  );
+  const advice: Finding[] = [
     ...(odd < 0
       ? []
       : [
@@ -64,11 +74,11 @@ export function findingsOf(report: AtsReport, fixes: readonly Fix[], text: strin
           },
         ]),
     ...report.roles.undated.map(
-      (example): Finding => ({
+      (example, i): Finding => ({
         kind: 'dates',
-        id: `dates-${example}`,
+        id: `dates-${i}-${example}`,
         example,
-        line: lineOf(lines, example),
+        line: jobLine(example, report.roles.undatedNth[i] ?? 0),
       }),
     ),
     ...report.writing.flatMap((check): Finding[] => {
@@ -86,7 +96,8 @@ export function findingsOf(report: AtsReport, fixes: readonly Fix[], text: strin
     }),
   ];
   // The ones about the whole file first, then down the page, so their numbers run in order.
-  return onLines.sort((a, b) => (a.line ?? -1) - (b.line ?? -1));
+  const room = Math.max(MIN_ADVICE, MAX_FINDINGS - scored.length);
+  return [...scored, ...advice.slice(0, room)].sort((a, b) => (a.line ?? -1) - (b.line ?? -1));
 }
 
 /** The score once the plan is done: every layout and section fix, and the keywords they have. */
@@ -112,25 +123,4 @@ export function planScore(
     fixed,
     whole,
   );
-}
-
-const escaped = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** A line cut where the job's keywords are, so they can be marked on the résumé. */
-export function markKeywords(
-  line: string,
-  terms: readonly string[],
-): { text: string; hit: boolean; at: number }[] {
-  const ways = terms.flatMap(waysOf).sort((a, b) => b.length - a.length);
-  if (ways.length === 0) return [{ text: line, hit: false, at: 0 }];
-  const any = new RegExp(
-    `(?<![\\p{L}\\p{N}])(${ways.map(escaped).join('|')})(?![\\p{L}\\p{N}+#])`,
-    'giu',
-  );
-  let at = 0;
-  return line.split(any).flatMap((text, i) => {
-    const part = { text, hit: i % 2 === 1, at };
-    at += text.length;
-    return text ? [part] : [];
-  });
 }

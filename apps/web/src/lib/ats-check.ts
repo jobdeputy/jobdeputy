@@ -169,7 +169,12 @@ export interface AtsReport extends MatchScore {
   /** The file reads as a résumé: if not, the page gives no score (#1290). */
   isResume: boolean;
   /** The jobs under Experience, and those with no dates beside them. */
-  roles: { total: number; undated: string[] };
+  roles: {
+    total: number;
+    undated: string[];
+    /** For each undated one: how many lines before it, under Experience, read the same. */
+    undatedNth: number[];
+  };
   writing: WritingCheck[];
   layout: LayoutIssue[];
   /** 0–100 from the format, layout and writing checks. */
@@ -260,7 +265,14 @@ export function workLines(resumeText: string): string[] {
   const out: string[] = [];
   let open = false;
   for (const line of lines) {
-    const goesOn = open && !MARK.test(line) && /^[\p{Ll}\d$£€₹(]/u.test(line);
+    // With marks, an unmarked line goes on from the one before, unless it is the next job's dates.
+    // Without them only a small letter after a full line says so ("iOS app" starts a line).
+    const goesOn =
+      open &&
+      !MARK.test(line) &&
+      (marked
+        ? /^[\p{Ll}\d$£€₹(]/u.test(line) && !STARTS_WITH_DATES.test(line)
+        : /^\p{Ll}+\b/u.test(line) && wordCount(out.at(-1) ?? '') >= 10);
     if (goesOn) out[out.length - 1] += ` ${line}`;
     else if (MARK.test(line) || (!marked && line.split(/\s+/).length >= 6 && !DATED.test(line))) {
       out.push(line.replace(MARK, ''));
@@ -270,12 +282,18 @@ export function workLines(resumeText: string): string[] {
   return out;
 }
 
+const STARTS_WITH_DATES =
+  /^(?:\d{1,2}[/.])?(?:19|20)\d{2}\s*(?:$|[-–—|,]|to\b)|^\d{1,2}\/\d{2}\s*(?:$|[-–—]|to\b)/i;
 const DATED = /\b(19|20)\d{2}\b|\bpresent\b|['’]\d{2}\b|\b\d{1,2}\/\d{2,4}\b/i;
 /** The jobs under Experience: each needs its dates on its own line or one beside it. */
 export function rolesOf(resumeText: string): AtsReport['roles'] {
   const lines = linesUnder(resumeText, 'experience');
   const isRole = (l: string) =>
-    !MARK.test(l) && l.split(/\s+/).length <= 14 && !/[.!?]$/.test(l) && isJobTitle(l);
+    !MARK.test(l) &&
+    l.split(/\s+/).length <= 14 &&
+    !/[.!?]$/.test(l) &&
+    isJobTitle(l) &&
+    !saysWhatWasDone(l);
   const roles = lines.flatMap((line, i) => (isRole(line) ? [{ line, i }] : []));
   const undated = roles.filter(({ i }) => {
     const near = [lines[i]];
@@ -289,8 +307,29 @@ export function rolesOf(resumeText: string): AtsReport['roles'] {
     }
     return !near.some((l) => l && DATED.test(l));
   });
-  return { total: roles.length, undated: undated.map((r) => r.line).slice(0, 3) };
+  // Two jobs may have one title: which of the lines that read the same it is.
+  const nth = (at: number) => lines.slice(0, at).filter((l) => l === lines[at]).length;
+  const some = undated.slice(0, 3);
+  return {
+    total: roles.length,
+    undated: some.map((r) => r.line),
+    undatedNth: some.map((r) => nth(r.i)),
+  };
 }
+
+/** "Reported to the director": a duty that names a job. "Registered Nurse" is one. */
+function saysWhatWasDone(line: string): boolean {
+  const first = /^[\p{L}-]+/u.exec(line)?.[0].toLowerCase() ?? '';
+  if (
+    /^(registered|certified|licen[sc]ed|chartered|advanced|skilled|qualified|accredited|embedded|distributed|applied|unlimited|limited|related|retired|based)$/.test(
+      first,
+    )
+  )
+    return false;
+  return ACTION_VERBS.has(first) || /[a-z]{2}ed$/.test(first) || PAST_VERBS.test(first);
+}
+const PAST_VERBS =
+  /^(ran|won|made|set|taught|gave|kept|found|oversaw|drew|brought|spoke|held|wrote|rebuilt|began|chose|took|met|beat)$/;
 
 /** Starts with what the person did: a verb we know, or a past tense. */
 const startsWithVerb = (line: string) => {

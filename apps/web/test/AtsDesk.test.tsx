@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AtsCheckerPage } from '@/components/public/ats-checker-page.tsx';
+import { AtsDesk, AtsPlan } from '@/components/public/ats-desk.tsx';
 import { atsReport, usedAtsChecks } from '@/lib/ats-check.ts';
-import { findingsOf, markKeywords, planScore } from '@/lib/ats-desk.ts';
+import { findingsOf, planScore } from '@/lib/ats-desk.ts';
+import { markKeywords } from '@/lib/ats-keywords.ts';
 import { fixesOf, formattingOf, pageScore, sectionsOf } from '@/lib/ats-view.ts';
 
 // Reduced motion: his work shows at once.
@@ -63,6 +65,64 @@ describe('the deputy’s desk', () => {
     expect(document.querySelector('[data-line].outline-2')?.textContent).toContain(
       'Responsible for',
     );
+  });
+
+  it('asks again when an answer is taken back after skipping', async () => {
+    await watch();
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip the rest' }));
+    fireEvent.click(screen.getByRole('button', { name: /: No\. Change my answer$/ }));
+    expect(screen.getByRole('button', { name: 'Yes, I have it' })).toBeTruthy();
+  });
+
+  it('gives back the post a person had pasted before the sample', async () => {
+    render(<AtsCheckerPage signedIn={false} />);
+    fireEvent.change(screen.getByLabelText(/The job post/), { target: { value: 'My own post' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Watch a sample check' }));
+    await screen.findByRole('heading', { name: 'Here’s what I found' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check another version' }));
+    expect((screen.getByLabelText(/The job post/) as HTMLTextAreaElement).value).toBe(
+      'My own post',
+    );
+  });
+
+  it('never calls a résumé ready while the job’s skills are missing', () => {
+    render(<AtsPlan score={40} after={40} steps={[]} empty="Say yes above" actions={null} />);
+    expect(screen.getByText('Say yes above')).toBeTruthy();
+    expect(screen.queryByText('Nothing to fix. It’s ready to send.')).toBeNull();
+  });
+
+  it('goes back to the text to show a finding from the file’s own view', () => {
+    const report = atsReport('Sam Example\nExperience\nEngineer', '');
+    const finding = { kind: 'dates', id: 'd', example: 'Engineer', line: 2 } as const;
+    render(
+      <AtsDesk
+        resume={{
+          name: 'r.pdf',
+          pdf: true,
+          bytes: new Uint8Array(),
+          layout: [],
+          text: 'Sam Example\nExperience\nEngineer',
+        }}
+        report={report}
+        steps={[]}
+        still
+        moment="mid"
+        score={50}
+        withJob={false}
+        details={null}
+        findings={[finding]}
+        words={() => ['No dates', 'Add them']}
+        asked={[]}
+        have={new Set()}
+        declined={new Set()}
+        onAnswer={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Your file' }));
+    expect(document.querySelector('[data-line="2"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Show me finding/ }));
+    expect(document.querySelector('[data-line="2"]')?.className).toContain('outline-2');
   });
 
   it('clears the sample and its post for the person’s own', async () => {

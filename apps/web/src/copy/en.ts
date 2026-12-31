@@ -6119,6 +6119,10 @@ export const en = {
       planTitle: 'Your plan',
       planLine: 'I’ve put it in order of what helps most. Tick things off as you go.',
       planEmpty: 'Nothing to fix. It’s ready to send.',
+      planAsk:
+        'Nothing to fix in the file itself. Say yes above to any skill you have, and I’ll add it here.',
+      planGaps:
+        'Nothing to fix in the file itself. The job still asks for skills you said you don’t have.',
       now: 'Now',
       after: 'With this plan',
       addKeyword: ['Add “{term}”.', 'Put it in your Skills, and in the job where you used it.'],
