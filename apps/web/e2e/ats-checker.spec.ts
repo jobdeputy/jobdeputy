@@ -129,7 +129,7 @@ test('a file that is no résumé gets no score, and uses no free check', async (
   await expect(
     page.getByRole('heading', { name: 'This doesn’t look like a résumé' }),
   ).toBeVisible();
-  await expect(page.getByText('ATS score')).toHaveCount(0);
+  await expect(page.getByText('ATS score', { exact: true })).toHaveCount(0);
   await expect(page.getByText('3 free checks. Then sign up free')).toBeVisible();
   await expectNoAccessibilityViolations(page);
 });

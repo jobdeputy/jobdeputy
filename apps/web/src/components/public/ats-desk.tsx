@@ -126,7 +126,7 @@ function Sheet({
                       part.hit ? (
                         <mark
                           key={part.at}
-                          className="rounded bg-green-soft px-0.5 font-[620] text-green-ink"
+                          className="rounded bg-green-soft px-0.5 font-[620] text-ink"
                         >
                           {part.text}
                         </mark>
