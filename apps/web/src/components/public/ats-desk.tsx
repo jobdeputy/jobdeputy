@@ -307,14 +307,14 @@ export function AtsDesk({
         </div>
 
         {report ? (
-          <details className="rounded-[18px] bg-ink px-4 text-paper">
+          <details className="rounded-[18px] border border-line-soft bg-white/70 px-4">
             <summary className="min-h-11 cursor-pointer content-center text-sm font-[620]">
               {fill(text.stepsDone, { count: String(steps.length) })}
             </summary>
-            <ol className="m-0 grid list-none gap-1.5 p-0 pb-4 font-mono text-read-sm text-paper/90">
+            <ol className="m-0 grid list-none gap-1.5 p-0 pb-4 font-mono text-read-sm">
               {steps.map((step) => (
                 <li key={step}>
-                  <span aria-hidden="true" className="me-2 text-green">
+                  <span aria-hidden="true" className="me-2 text-green-ink">
                     ✓
                   </span>
                   {step}
@@ -489,29 +489,31 @@ export function AtsPlan({
   return (
     <section
       aria-labelledby="ats-plan"
-      className="grid gap-6 rounded-[28px] bg-ink p-5 text-paper sm:p-8"
+      className="grid gap-6 rounded-[28px] border border-line-soft bg-white/95 p-5 shadow-panel sm:p-8"
     >
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="grid gap-1">
           <h3 id="ats-plan" className="m-0 font-display text-3xl font-normal">
             {text.planTitle}
           </h3>
-          <p className="m-0 text-paper/80">{steps.length > 0 ? text.planLine : text.planEmpty}</p>
+          <p className="m-0 text-muted-foreground">
+            {steps.length > 0 ? text.planLine : text.planEmpty}
+          </p>
         </div>
         {after > score && (
           <p className="m-0 flex items-center gap-4" aria-live="polite">
             <span className="grid text-center">
-              <span className="text-xs text-paper/80">{text.now}</span>
-              <span className="font-display text-3xl text-paper/80">{score}</span>
+              <span className="text-xs text-muted-foreground">{text.now}</span>
+              <span className="font-display text-3xl text-muted-foreground">{score}</span>
             </span>
             <span aria-hidden="true" className="text-2xl">
               →
             </span>
             <span className="grid text-center">
-              <span className="text-xs text-paper/80">{text.after}</span>
+              <span className="text-xs text-muted-foreground">{text.after}</span>
               <span
                 key={after}
-                className="motion-safe:animate-fade-in font-display text-5xl leading-none"
+                className="motion-safe:animate-fade-in font-display text-5xl leading-none text-green-ink"
               >
                 {after}
               </span>
@@ -523,24 +525,24 @@ export function AtsPlan({
         <ul className="m-0 grid list-none gap-2 p-0 md:grid-cols-2">
           {steps.map((step) => (
             <li key={step.id} className="motion-safe:animate-fade-in">
-              <label className="flex h-full min-h-14 cursor-pointer items-start gap-3 rounded-[16px] border border-paper/20 bg-paper/8 p-4 text-sm has-focus-visible:outline-2 has-focus-visible:outline-ring">
+              <label className="flex h-full min-h-14 cursor-pointer items-start gap-3 rounded-[16px] border border-line-soft bg-green-wash p-4 text-sm has-focus-visible:outline-2 has-focus-visible:outline-ring">
                 <input
                   type="checkbox"
                   checked={done.has(step.id)}
                   onChange={() => tick(step.id)}
-                  className="mt-0.5 size-5 shrink-0 cursor-pointer scheme-light accent-green outline-none"
+                  className="mt-0.5 size-5 shrink-0 cursor-pointer accent-green outline-none"
                 />
                 <span
                   className={cn(
                     'grid min-w-0 flex-1 gap-0.5',
-                    done.has(step.id) && 'line-through decoration-paper/60',
+                    done.has(step.id) && 'line-through decoration-ink/50',
                   )}
                 >
                   <span className="font-[650] break-words">{step.what}</span>
-                  <span className="text-paper/80">{step.how}</span>
+                  <span className="text-muted-foreground">{step.how}</span>
                 </span>
                 {step.points !== undefined && step.points > 0 && (
-                  <span className="shrink-0 rounded-full border border-paper/30 px-2 py-0.5 text-xs font-bold">
+                  <span className="shrink-0 rounded-full border border-green-line bg-white px-2 py-0.5 text-xs font-bold text-green-ink">
                     {fill(page.points, { points: String(step.points) })}
                   </span>
                 )}

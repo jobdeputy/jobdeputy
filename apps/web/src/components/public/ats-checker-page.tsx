@@ -424,22 +424,11 @@ function Report({
         actions={
           <>
             {!signedIn && (
-              <Button
-                type="button"
-                size="lg"
-                className="bg-paper text-ink"
-                onClick={() => onSignUp('sign-up')}
-              >
+              <Button type="button" size="lg" onClick={() => onSignUp('sign-up')}>
                 {text.desk.tailor}
               </Button>
             )}
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="border-paper/60 bg-transparent text-paper"
-              onClick={onAgain}
-            >
+            <Button type="button" size="lg" variant="outline" onClick={onAgain}>
               {text.again}
             </Button>
           </>
