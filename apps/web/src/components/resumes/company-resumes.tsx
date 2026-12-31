@@ -1,9 +1,11 @@
 import { DocumentIcon } from '@/components/icons.tsx';
+import { useListVersion } from '@/components/jobs/latest-crawl.ts';
 import { isAppliedStage } from '@/components/jobs/stage-steps.tsx';
 import { APPLICATIONS_TAB, jobPath, MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { companyName, type JobSummary, useAllApplications } from '@/lib/api/jobs.ts';
+import { useLatestCrawl } from '@/lib/api/crawls.ts';
+import { companyName, type JobSummary, useAllApplications, useMatches } from '@/lib/api/jobs.ts';
 import { type Tailoring, useLatestTailorings } from '@/lib/api/tailorings.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -31,7 +33,8 @@ export interface CompanyResume {
 export function byCompany(jobs: readonly JobSummary[]): CompanyResume[] {
   const companies = new Map<string, CompanyResume>();
   for (const job of jobs) {
-    if (!job.match?.resumeDocumentId) continue;
+    // What was sent counts too: a score of an older kind is left out, and its résumé with it.
+    if (!job.match?.resumeDocumentId && !job.appliedResumeId) continue;
     const company = companies.get(job.companyKey);
     if (company) company.jobs.push(job);
     else
@@ -68,17 +71,20 @@ export function useCompanyResumes() {
   const applications = useAllApplications();
   const latest = useLatestTailorings();
   const applied = byCompany(applications.data ?? []);
-  const rows = [...notApplied(latest.data?.tailorings ?? [], applied), ...applied];
-  const latestFailed = latest.isError && latest.data === undefined;
+  const allApplied = applications.data !== undefined && !applications.hasNextPage;
+  // Only once every application is read: until then one applied with would look not applied with.
+  const waiting = allApplied ? notApplied(latest.data?.tailorings ?? [], applied) : [];
+  const rows = [...waiting, ...applied];
+  // Also over a list read before: one tailored since would be missing without a word.
+  const latestFailed = latest.isError;
+  const shownOf = latest.data ? latest.data.tailorings.length : 0;
   const appliedFailed = applications.isError && applications.data === undefined;
   return {
     rows,
     /** Every one is read, so the count is the whole one. */
-    complete:
-      applications.data !== undefined &&
-      !applications.hasNextPage &&
-      latest.data?.total === latest.data?.tailorings.length &&
-      latest.data !== undefined,
+    complete: allApplied && latest.data !== undefined && !latestFailed,
+    /** How many of the newest are shown, when there are more. */
+    newestOnly: latest.data && latest.data.total > shownOf ? shownOf : undefined,
     loading: applications.isPending || applications.loadingRest || latest.isPending,
     failed: latestFailed || appliedFailed || applications.restFailed,
     retrying: applications.isFetching || latest.isFetching,
@@ -104,11 +110,13 @@ export function CompaniesState({ companies }: { companies: ReturnType<typeof use
       </div>
     );
   }
-  if (!companies.loading) return null;
-  return <p className="m-0 text-sm text-muted-foreground">{text.loading}</p>;
+  const line = companies.loading
+    ? text.loading
+    : companies.newestOnly && fill(text.newestOnly, { count: String(companies.newestOnly) });
+  return line ? <p className="m-0 text-sm text-muted-foreground">{line}</p> : null;
 }
 
-/** A company's row: its jobs, each a link to its application; none yet: the job it is for. */
+/** A company's row: its jobs, each a link to its application; none yet: the jobs it is for. */
 export function CompanyRow({ company }: { company: CompanyResume }) {
   const applied = company.jobs[0]?.appliedAt;
   const { tailored } = company;
@@ -136,7 +144,7 @@ export function CompanyRow({ company }: { company: CompanyResume }) {
               <span className="text-[0.8125rem] text-muted-foreground">{jobLine(job)}</span>
             </li>
           ))}
-          {tailored && <TailoredFor name={company.name} tailored={tailored} />}
+          {tailored && <TailoredFor tailored={tailored} />}
         </ul>
       </td>
       <td colSpan={2} className={cn(CELL_CLASS, 'text-[0.8125rem] text-muted-foreground')}>
@@ -148,25 +156,37 @@ export function CompanyRow({ company }: { company: CompanyResume }) {
   );
 }
 
-/** Its best job's match, and a link there: a version keeps its jobs' IDs, not their titles. */
-function TailoredFor({ name, tailored }: { name: string; tailored: Tailoring }) {
-  const jobId = tailored.jobIds[0];
-  const score = tailored.scores?.find((each) => each.jobId === jobId)?.tailored;
-  if (!jobId) return null;
-  const path = jobPath(MATCHES_TAB.path, jobId);
-  return (
-    <li className="grid justify-items-start">
-      <a href={path} onClick={(event) => followLink(event, path)} className={LINK_CLASS}>
-        {text.seeJob}
-        <span className="sr-only">&nbsp;{fill(text.seeJobAt, { name })}</span>
-      </a>
-      {typeof score === 'number' && (
-        <span className="text-[0.8125rem] text-muted-foreground">
-          {fill(text.match, { score: String(Math.round(score)) })}
-        </span>
-      )}
-    </li>
+/**
+ * The jobs it was made for that are in Jobs for you now, each with its match and a link there. A
+ * version keeps its jobs' IDs only: one closed, put aside or filtered out has no page to open.
+ */
+function TailoredFor({ tailored }: { tailored: Tailoring }) {
+  const matches = useMatches(useListVersion(useLatestCrawl()));
+  if (!matches.data) return null;
+  const listed = tailored.jobIds.flatMap(
+    (id) => matches.data.jobs.find((job) => job.jobId === id) ?? [],
   );
+  if (listed.length === 0) {
+    return <li className="text-[0.8125rem] text-muted-foreground">{text.notListed}</li>;
+  }
+  return listed.map((job) => {
+    const path = jobPath(MATCHES_TAB.path, job.jobId);
+    const score = tailored.scores?.find((each) => each.jobId === job.jobId);
+    return (
+      <li key={job.jobId} className="grid justify-items-start">
+        <a href={path} onClick={(event) => followLink(event, path)} className={LINK_CLASS}>
+          {job.title}
+        </a>
+        {typeof score?.tailored === 'number' && (
+          <span className="text-[0.8125rem] text-muted-foreground">
+            {fill(score.keywordSource === 'word_list' ? text.skillsMatch : text.match, {
+              score: String(Math.round(score.tailored)),
+            })}
+          </span>
+        )}
+      </li>
+    );
+  });
 }
 
 const LINK_CLASS =

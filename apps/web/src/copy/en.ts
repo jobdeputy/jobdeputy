@@ -4539,11 +4539,14 @@ export const en = {
       match: '{score}% match',
       /** The day the newest of its jobs was applied to: "Applied Dec 2". */
       applied: 'Applied {day}',
-      /** Tailored, with no application of it to show: the match of its best job, and a way there. */
+      /** Tailored, with no application of it to show. */
       tailored: 'Tailored {day}',
-      seeJob: 'See the job',
-      /** Read out with it. */
-      seeJobAt: 'at {name}',
+      /** None of the jobs it was made for is in Jobs for you now (closed, put aside, filtered out). */
+      notListed: 'Its jobs aren’t in Jobs for you now.',
+      /** Scored against skills only (an assistant's draft the person chose). */
+      skillsMatch: 'Skills match: {score}%',
+      /** Past the most the page shows. */
+      newestOnly: 'Only the newest {count} companies are shown here.',
       /** Fewer companies shown at first. */
       more: 'Show all {count} companies',
       /** While some are still being read. */

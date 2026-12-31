@@ -57,7 +57,7 @@ test('a résumé tailored and not applied with yet is in the table, with the way
   await showScreen(page, screen);
   await expectNoAccessibilityViolations(page);
   const link = page.getByRole('table', { name: 'Your résumés' }).getByRole('link', {
-    name: /^See the job at /,
+    name: 'Senior Backend Engineer',
   });
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });

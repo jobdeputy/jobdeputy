@@ -991,6 +991,7 @@ describe('the table of every résumé (#1267)', () => {
   function withApplications(
     answer: (cursor: string | null) => unknown,
     latest: () => unknown = () => ({ tailorings: [], total: 0 }),
+    matches: () => unknown = () => ({ jobs: [], truncated: false }),
   ) {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     const request = api.request.bind(api);
@@ -999,6 +1000,7 @@ describe('the table of every résumé (#1267)', () => {
         return answer(new URLSearchParams(path.split('?')[1]).get('cursor')) as never;
       }
       if (path === '/me/tailorings?latest=company') return latest() as never;
+      if (path === '/me/matches') return matches() as never;
       return request(method, path, body);
     });
     return api;
@@ -1056,6 +1058,8 @@ describe('the table of every résumé (#1267)', () => {
       withApplications(
         () => ({ jobs: GLOBEX }),
         () => ({ tailorings: latest, total: 2 }),
+        // The best one has closed since.
+        () => ({ jobs: [job('next', 'Site engineer', 'Umbrella')], truncated: false }),
       ),
     );
     await screen.findByText('3 résumés: 1 you added, 2 for companies.');
@@ -1066,10 +1070,75 @@ describe('the table of every résumé (#1267)', () => {
         .getByRole('rowheader', { name: /^Umbrella/ })
         .closest('tr') as HTMLElement,
     );
-    expect(row.getByText('88% match')).toBeTruthy();
+    expect(await row.findByText('81% match')).toBeTruthy();
     expect(row.getByText('Tailored Mar 1, 2025')).toBeTruthy();
-    fireEvent.click(row.getByRole('link', { name: 'See the job at Umbrella' }));
-    expect(window.location.pathname).toBe('/matches/best');
+    expect(row.getAllByRole('link')).toHaveLength(1);
+    fireEvent.click(row.getByRole('link', { name: 'Site engineer' }));
+    expect(window.location.pathname).toBe('/matches/next');
+  });
+
+  it('says when none of its jobs is listed now, and names a skills-only score as one', async () => {
+    const skills = tailored('greenhouse:initech', 'Initech', 90);
+    for (const score of skills.scores) Object.assign(score, { keywordSource: 'word_list' });
+    await renderPage(
+      ['First.pdf'],
+      withApplications(
+        () => ({ jobs: [] }),
+        () => ({
+          tailorings: [
+            { ...tailored('greenhouse:umbrella', 'Umbrella', 88), jobIds: ['closed'] },
+            skills,
+          ],
+          total: 3,
+        }),
+        () => ({ jobs: [job('best', 'Analyst', 'Initech')], truncated: false }),
+      ),
+    );
+    expect(await screen.findByText('Its jobs aren’t in Jobs for you now.')).toBeTruthy();
+    expect(await screen.findByText('Skills match: 90%')).toBeTruthy();
+    expect(screen.queryByText('90% match')).toBeNull();
+    expect(screen.getByText('Only the newest 2 companies are shown here.')).toBeTruthy();
+  });
+
+  it('never shows a company applied to as only tailored: not while read, failed, or unscored', async () => {
+    let down = true;
+    const sent = job('j7', 'Engineer', 'Umbrella', { match: undefined, appliedResumeId: 'r1' });
+    const api = withApplications(
+      () => {
+        if (down) throw new ApiError('server');
+        return { jobs: [sent] };
+      },
+      () => ({ tailorings: [tailored(sent.companyKey, 'Umbrella', 88)], total: 1 }),
+    );
+    await renderPage(['First.pdf'], api);
+    await screen.findByRole('alert');
+    expect(names()).toHaveLength(1);
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await table().findByRole('rowheader', { name: /^Umbrella/ });
+    expect(screen.queryByText(/^Tailored Mar/)).toBeNull();
+    expect(table().getByRole('link', { name: 'Engineer' }).getAttribute('href')).toBe(
+      '/applications/j7',
+    );
+  });
+
+  it('says so when the list read again on coming back doesn’t load', async () => {
+    let down = false;
+    const api = withApplications(
+      () => ({ jobs: GLOBEX }),
+      () => {
+        if (down) throw new ApiError('server');
+        return { tailorings: [], total: 0 };
+      },
+    );
+    const { queries } = await renderPage(['First.pdf'], api);
+    await screen.findByText('2 résumés: 1 you added, 1 for companies.');
+    down = true;
+    await act(() => queries.refetchQueries({ queryKey: ['latest-tailorings'] }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some résumés for companies didn’t load.',
+    );
+    expect(screen.queryByText(/^\d+ résumés:/)).toBeNull();
   });
 
   it('keeps the applied ones when the tailored ones don’t load, says so, and tries again', async () => {

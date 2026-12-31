@@ -1098,13 +1098,13 @@ describe('GET /me/tailorings?latest=company (#1267)', () => {
     expect(b.allowance).toBeUndefined();
   });
 
-  it('gives 100 companies at most, and counts them all', async () => {
+  it('gives 500 companies at most, and counts them all', async () => {
     const { deps, runs } = setup();
     runs.list.mockResolvedValueOnce(
-      Array.from({ length: 103 }, (_, n) => at(n, { companyKey: `greenhouse:c${n}` })),
+      Array.from({ length: 503 }, (_, n) => at(n, { companyKey: `greenhouse:c${n}` })),
     );
     const b = body(await read(deps, { latest: 'company' }));
-    expect([b.tailorings.length, b.total]).toEqual([100, 103]);
+    expect([b.tailorings.length, b.total]).toEqual([500, 503]);
   });
 
   it('refuses another value, or a company with it', async () => {

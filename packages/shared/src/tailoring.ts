@@ -92,7 +92,7 @@ export const WAITING_TAILORINGS_PAGE = 20;
 export const latestTailoringsQuery = z.strictObject({ latest: z.literal('company') });
 
 /** #1267: the most companies that list gives (`total` counts them all). */
-export const LATEST_TAILORINGS_PAGE = 100;
+export const LATEST_TAILORINGS_PAGE = 500;
 
 export const tailoringId = documentId;
 

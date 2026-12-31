@@ -165,7 +165,7 @@ export function useWaitingTailorings() {
 
 /**
  * #1267: `GET /me/tailorings?latest=company`: the résumé each company has now (its newest ready
- * version), newest first, at most 100; `total` counts them all. Read each time the page opens.
+ * version), newest first, at most 500; `total` counts them all. Read each time the page opens.
  */
 export function useLatestTailorings() {
   const api = useApi();
