@@ -1,0 +1,76 @@
+/*
+ * The page prod shows while it is paused (scripts/stage-pause.mjs). It is uploaded on its own, with
+ * none of the app's build, so its colours are copies of the tokens in src/styles/tokens.css: a unit
+ * test keeps them the same (test/launching-soon.test.ts).
+ */
+:root {
+  --color-paper: #faf8f3;
+  --color-ink: #1b1a18;
+  --color-muted-foreground: #706d66;
+  --color-green: #2f9e77;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-text:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #121110;
+    --color-ink: #f3efe6;
+    --color-muted-foreground: #aaa59a;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 1.0625rem / 1.6 var(--font-text);
+}
+main {
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 35rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+img {
+  display: block;
+  width: min(100%, 24rem);
+  height: auto;
+  margin: 0 auto 1.5rem;
+}
+h1 {
+  margin: 0 0 1rem;
+  font: 400 clamp(2.25rem, 9vw, 3.5rem) / 1.1 var(--font-display);
+}
+p {
+  margin: 0 0 1rem;
+  text-wrap: pretty;
+}
+.quiet {
+  color: var(--color-muted-foreground);
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1rem;
+  padding: 1rem 1.5rem 2rem;
+}
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  color: inherit;
+}
+a:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: 2px;
+}
