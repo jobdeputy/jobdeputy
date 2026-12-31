@@ -57,6 +57,8 @@ const ADDRESSES: [
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
   ['/applications', APPLICATIONS, 'Applications', null, 'Applications'],
   ['/applications/some-job', APPLICATIONS, 'Applications', null, 'Applications'],
+  // #1213: practising an interview, for one of the applications.
+  ['/practice', 'Practise an interview', 'Interview prep', null, 'Interview prep'],
   // #1241: Profile is in the menu, marked while required details are missing.
   ['/profile', PROFILE, 'Profile! required details to add', null, 'Profile'],
   ['/profile#search', PROFILE, 'Profile! required details to add', null, 'Profile'],
@@ -138,6 +140,7 @@ describe('the menu (#853)', () => {
       ['Dashboard', '/dashboard'],
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
+      ['Interview prep', '/practice'],
       ['Résumés', '/resumes'],
       // #1241: the profile finds the jobs and fills the forms, so it is one click away.
       ['Profile! required details to add', '/profile'],

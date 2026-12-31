@@ -179,6 +179,7 @@ describe('the app header (#1204)', () => {
     await within(menu).findByText('required details to add');
     expect(menuItems(menu)).toEqual([
       'Profile! required details to add',
+      'Interview prep',
       'Your own AI keyUsing JobDeputy’s free AI runs',
       'Settings',
       'Help (opens in a new tab)',
