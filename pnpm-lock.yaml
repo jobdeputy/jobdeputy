@@ -174,7 +174,7 @@ overrides:
   glob@>=13.0.5 <14.0.6: 14.0.6
   minimatch@>=7.0.0 <11.0.10: 11.0.10
   domutils@>=1.3.0 <4.1.0: 4.1.0
-  ws@>=8.0.0 <8.23.2: 8.23.2
+  ws@>=8.0.0 <8.23.4: 8.23.4
 
 importers:
 
@@ -560,10 +560,10 @@ importers:
         version: link:../shared
       '@strands-agents/sdk':
         specifier: 1.19.0
-        version: 1.19.0(@anthropic-ai/sdk@0.109.1(zod@4.6.6))(@aws-sdk/client-s3@3.1141.0)(@modelcontextprotocol/sdk@1.32.0(supports-color@7.2.0)(zod@4.6.6))(@opentelemetry/api@1.9.1)(@smithy/types@4.19.0)(express@5.2.1(supports-color@7.2.0))(openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.2)(zod@4.6.6))(zod@4.6.6)
+        version: 1.19.0(@anthropic-ai/sdk@0.109.1(zod@4.6.6))(@aws-sdk/client-s3@3.1141.0)(@modelcontextprotocol/sdk@1.32.0(supports-color@7.2.0)(zod@4.6.6))(@opentelemetry/api@1.9.1)(@smithy/types@4.19.0)(express@5.2.1(supports-color@7.2.0))(openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.4)(zod@4.6.6))(zod@4.6.6)
       openai:
         specifier: 6.49.0
-        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.2)(zod@4.6.6)
+        version: 6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.4)(zod@4.6.6)
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -3943,7 +3943,7 @@ packages:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
-      ws: 8.23.2
+      ws: 8.23.4
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -4726,8 +4726,8 @@ packages:
   write-file-atomic@3.0.3:
     resolution: {integrity: sha512-AvHcyZ5JnSfq3ioSyjrBkH9yW4m7Ayk8/9My/DD9onKeu/94fwrMocemO2QAJFAlnnDN+ZDS+ZjAR5ua1/PV/Q==}
 
-  ws@8.23.2:
-    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -6934,7 +6934,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@strands-agents/sdk@1.19.0(@anthropic-ai/sdk@0.109.1(zod@4.6.6))(@aws-sdk/client-s3@3.1141.0)(@modelcontextprotocol/sdk@1.32.0(supports-color@7.2.0)(zod@4.6.6))(@opentelemetry/api@1.9.1)(@smithy/types@4.19.0)(express@5.2.1(supports-color@7.2.0))(openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.2)(zod@4.6.6))(zod@4.6.6)':
+  '@strands-agents/sdk@1.19.0(@anthropic-ai/sdk@0.109.1(zod@4.6.6))(@aws-sdk/client-s3@3.1141.0)(@modelcontextprotocol/sdk@1.32.0(supports-color@7.2.0)(zod@4.6.6))(@opentelemetry/api@1.9.1)(@smithy/types@4.19.0)(express@5.2.1(supports-color@7.2.0))(openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.4)(zod@4.6.6))(zod@4.6.6)':
     dependencies:
       '@aws-sdk/client-bedrock-runtime': 3.1141.0
       '@modelcontextprotocol/sdk': 1.32.0(supports-color@7.2.0)(zod@4.6.6)
@@ -6949,7 +6949,7 @@ snapshots:
       '@aws-sdk/client-s3': 3.1141.0
       '@smithy/types': 4.19.0
       express: 5.2.1(supports-color@7.2.0)
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.2)(zod@4.6.6)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.4)(zod@4.6.6)
 
   '@tailwindcss/node@4.3.5':
     dependencies:
@@ -7861,7 +7861,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.23.2
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -8294,11 +8294,11 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.2)(zod@4.6.6):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(ws@8.23.4)(zod@4.6.6):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.84
       '@smithy/signature-v4': 5.7.4
-      ws: 8.23.2
+      ws: 8.23.4
       zod: 4.6.6
 
   option@0.2.4: {}
@@ -9074,7 +9074,7 @@ snapshots:
       signal-exit: 3.0.7
       typedarray-to-buffer: 3.1.5
 
-  ws@8.23.2: {}
+  ws@8.23.4: {}
 
   wxt@0.21.5(esbuild@0.28.2)(rolldown@1.2.19)(typescript@7.0.2)(vite@8.3.7(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
