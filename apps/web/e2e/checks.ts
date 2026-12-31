@@ -44,8 +44,35 @@ export async function transitionsDone(page: Page) {
     .toBe(0);
 }
 
+/** The longest a part of the app takes to come in; anything longer is a scene that plays on. */
+const ENTRANCE_MS = 2_000;
+
+/**
+ * Waits until what is coming in has come in: a window or a sheet that fades is see-through until
+ * then, and axe would read its colours mixed with the page behind it (a dark button at 1.2:1 on
+ * the iPad, #1283). Not the scenes, which never end or play for long. WebKit on a busy machine
+ * draws few frames, so an entrance can last far past its time on the clock.
+ */
+async function entrancesDone(page: Page) {
+  await page
+    .waitForFunction(
+      (longest) =>
+        !document.getAnimations().some((animation) => {
+          const end = animation.effect?.getComputedTiming().endTime;
+          return animation.playState === 'running' && typeof end === 'number' && end <= longest;
+        }),
+      ENTRANCE_MS,
+      { polling: 100, timeout: 15_000 },
+    )
+    // Something short that starts over and over: axe looks at the page as it is.
+    .catch((error: Error) => {
+      if (error.name !== 'TimeoutError') throw error;
+    });
+}
+
 /** No WCAG 2.2 A or AA violations that axe can detect, on the page or in the part `within` names. */
 export async function expectNoAccessibilityViolations(page: Page, within?: string) {
+  await entrancesDone(page);
   const axe = new AxeBuilder({ page });
   const results = await (within ? axe.include(within) : axe)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

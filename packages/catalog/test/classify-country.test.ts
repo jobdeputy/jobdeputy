@@ -13,7 +13,7 @@ import {
 } from '../src/classify/packs/index.js';
 import { MAX_PAY_TEXT, readPay } from '../src/classify/packs/pay.js';
 import { payNote } from '../src/classify/packs/pay-notes.js';
-import { cityRows, createPlaceReader } from '../src/classify/packs/places.js';
+import { cityRows, createPlaceReader, tidyPart } from '../src/classify/packs/places.js';
 import { US_TOWNS } from '../src/classify/packs/us-towns.js';
 import { VISIT_TIME_ZONES } from '../src/plan.js';
 import {
@@ -98,6 +98,17 @@ describe('the country packs (#378)', () => {
 });
 
 describe('places', () => {
+  it('tidies a part’s marks, in a time that does not grow with the square of them', () => {
+    expect(tidyPart(', - London, UK –')).toBe('London, UK');
+    expect(tidyPart('Washington, D.C. -')).toBe('Washington, D.C.');
+    expect(tidyPart('Washington, D.C...')).toBe('Washington, D.C.');
+    expect(tidyPart('Austin, Tex..')).toBe('Austin, Tex');
+    expect(tidyPart(' -.')).toBe('');
+    // The pattern this was (CodeQL #39) takes over a minute here: the test's own timeout fails it.
+    const row = `Austin${'-'.repeat(200_000)}a`;
+    expect(tidyPart(row)).toBe(row);
+  });
+
   it.each(placeCases(US_PLACES))('US: %s', (text, one) => {
     expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
   });
