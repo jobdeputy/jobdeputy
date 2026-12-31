@@ -38,6 +38,14 @@ export const SEARCH_TAB = JOBS_TABS[1];
 /** The jobs applied to: a place of its own in the menu (#853). */
 export const APPLICATIONS_TAB = { path: '/applications', label: copy.nav.applications } as const;
 
+/** #1213: practise an interview for one of the applications (`?job=`), a place of its own in the menu. */
+export const PRACTICE_PAGE = { path: '/practice', label: copy.practicePage.menu } as const;
+
+/** The practice for one application (`state`: the mock-up's). */
+export function practicePath(jobId: string, state?: string): string {
+  return `${PRACTICE_PAGE.path}?job=${encodeURIComponent(jobId)}${state ? `&state=${state}` : ''}`;
+}
+
 /**
  * #121: a job open in Matches or Applications has its own address (`/matches/<jobId>`,
  * `/applications/<jobId>`), so Back closes it and a link can open it. The pages that open jobs.

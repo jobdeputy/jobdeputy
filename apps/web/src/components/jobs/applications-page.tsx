@@ -1,5 +1,6 @@
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { openPlace } from '@/components/app-shell.tsx';
 import { ApplicationCard } from '@/components/jobs/application-card.tsx';
 import { APPLICATION_GROUPS, groupOf } from '@/components/jobs/application-next.ts';
 import { applicationsCsv, applicationsFileName } from '@/components/jobs/applications-csv.ts';
@@ -20,6 +21,8 @@ import {
   jobAt,
   jobPath,
   MATCHES_TAB,
+  PRACTICE_PAGE,
+  practicePath,
 } from '@/components/jobs/tabs.ts';
 import { ResumeMatch, RunsLeft, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
@@ -47,11 +50,30 @@ import { cn } from '@/lib/utils.ts';
 const page = copy.applicationsPage;
 const text = page.list;
 
+/** #1213: practise the interview for one application, from its card. */
+function PractiseLink({ job }: { job: JobSummary }) {
+  const path = practicePath(job.jobId);
+  return (
+    <Button asChild className="mb-1 min-h-11">
+      <a
+        href={path}
+        aria-label={fill(copy.practicePage.openFor, {
+          title: job.title,
+          company: companyName(job),
+        })}
+        onClick={(event) => openPlace(event, path)}
+      >
+        {copy.practicePage.open}
+      </a>
+    </Button>
+  );
+}
+
 /** The Applications tab (#52 PR D): the jobs applied to, each with its stage. */
 export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }) {
   return (
     <div className="grid w-full max-w-(--app-content-max) content-start gap-8">
-      <div className="max-w-[880px]">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <PageIntro
           id="applications-title"
           // #121: the tab names the page; the list starts higher.
@@ -59,6 +81,11 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
           title={page.title}
           intro={page.intro}
         />
+        <Button asChild variant="outline" className="min-h-11">
+          <a href={PRACTICE_PAGE.path} onClick={(event) => openPlace(event, PRACTICE_PAGE.path)}>
+            {copy.practicePage.title}
+          </a>
+        </Button>
       </div>
       <ApplicationsList pageSize={pageSize} />
     </div>
@@ -389,6 +416,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         open={job.jobId === openId}
         onOpen={(at) => show(job, at)}
         note={notes ? job.note?.text : undefined}
+        practise={job.status === 'interviewing' && <PractiseLink job={job} />}
         stage={
           <StageSteps
             job={job}

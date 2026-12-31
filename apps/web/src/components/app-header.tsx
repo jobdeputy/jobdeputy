@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AI_MODEL_PATH, SETTINGS } from '@/components/app-shell.tsx';
 import { useSignOut } from '@/components/auth/sign-out-button.tsx';
+import { PRACTICE_PAGE } from '@/components/jobs/tabs.ts';
 import type { Mode } from '@/components/landing/day-night.tsx';
 import { MissingMark } from '@/components/missing-mark.tsx';
 import { useDetails } from '@/components/profile/profile-details.ts';
@@ -130,6 +131,12 @@ export function AccountMenu({
             <DropdownMenuItem onSelect={go('/profile')}>
               {text.account.profile}
               {missingRequired && <MissingMark className="ms-auto" />}
+            </DropdownMenuItem>
+          )}
+          {/* #1213: the phone's bar has no room for it. */}
+          {!sideMenu && (
+            <DropdownMenuItem onSelect={go(PRACTICE_PAGE.path)}>
+              {PRACTICE_PAGE.label}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={go(AI_MODEL_PATH)}>

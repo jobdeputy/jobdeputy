@@ -3,6 +3,7 @@ import { AdminPage } from '@/components/admin/admin-page.tsx';
 import { type AppPagePath, CONSENT_PAGE_PATH, pageAt, placeAt } from '@/components/app-shell.tsx';
 import { Chat } from '@/components/chat/chat.tsx';
 import { DashboardPage, firstName } from '@/components/dashboard/dashboard-page.tsx';
+import { PracticePage } from '@/components/interview/practice-page.tsx';
 import { ApplicationsPage } from '@/components/jobs/applications-page.tsx';
 import { MatchesPage } from '@/components/jobs/matches-page.tsx';
 import { SearchPage } from '@/components/jobs/search-page.tsx';
@@ -30,6 +31,7 @@ const PAGE_AT: Record<AppPagePath, (shown: Shown) => ReactNode> = {
   '/matches': () => <MatchesPage />,
   '/search': () => <SearchPage />,
   '/applications': () => <ApplicationsPage />,
+  '/practice': () => <PracticePage />,
   '/profile': ({ profile }) => (
     <AtSection>
       <ProfilePage profile={profile} />

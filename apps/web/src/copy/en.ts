@@ -2922,6 +2922,98 @@ export const en = {
     },
   },
   /** The Applications tab (#52 PR D): the jobs applied to, each with its stage. */
+  /** #1213: practise an interview for a job applied to, on the person's own AI key. */
+  practicePage: {
+    /** In the menu, and the browser's tab. */
+    menu: 'Interview prep',
+    title: 'Practise an interview',
+    intro:
+      'Choose a job you applied to. The questions come from its posting and the résumé you used.',
+    open: 'Practise interview',
+    openFor: 'Practise interview: {title} at {company}',
+    back: 'Choose another job',
+    loading: 'Loading your applications',
+    loadFailed: 'Your applications didn’t load.',
+    table: {
+      label: 'Jobs you can practise for',
+      job: 'Job',
+      company: 'Company',
+      resume: 'Résumé used',
+      applied: 'Applied',
+      stage: 'Stage',
+      practise: 'Practise',
+      practiseFor: 'Practise for {title} at {company}',
+    },
+    resume: { tailored: 'Tailored for {company}', usual: 'Your default résumé' },
+    empty: {
+      title: 'No applications to practise for yet',
+      line: 'Once you apply to a job, you can practise its interview here.',
+      action: 'See jobs for you',
+    },
+    noKey: 'Add your AI key to practise',
+    limit:
+      'You’ve done all your practice interviews for today. You can start another one tomorrow.',
+    agree: {
+      title: 'One thing before we start',
+      line: 'Send this job’s posting, my résumé and my practice answers to {provider} with my key, to ask the questions and give feedback.',
+      required: 'Tick this to practise: your answers go to {provider}.',
+    },
+    setup: {
+      title: 'Ready to practise for {company}?',
+      line: 'I’ll ask you what an interviewer might ask, one question at a time, and tell you how to make each answer stronger.',
+      from: 'What I’ll ask about',
+      expect: 'What to expect',
+      points: [
+        '6 questions: things you’ve done, things you would do, and what the job asks for that your résumé doesn’t show.',
+        'You type your answers. Skip any question, or stop whenever you like.',
+        'No scores, and nothing made up: only your real experience.',
+        'Your answers aren’t saved. They’re gone when you close this tab.',
+      ],
+      start: 'Start practising',
+      key: 'Runs on your own {provider} key, and {provider} bills you for it.',
+      toKey: 'See your key',
+    },
+    questions: {
+      count: 'Question {n} of {total}',
+      end: 'End practice',
+      kinds: {
+        did: 'Something you’ve done',
+        would: 'What you would do',
+        gap: 'Not on your résumé',
+      },
+      yours: 'Your answer',
+      placeholder:
+        'Answer as you would in the interview. What happened, what did you do, and how did it end?',
+      left: 'Characters left: {left}',
+      ask: 'Get feedback',
+      reading: 'Reading your answer…',
+      skip: 'Skip this question',
+      note: 'Feedback can be wrong. Keep what helps you.',
+      stopped:
+        '{provider} says your key has no credit left. Your answer is still here: add credit, then try again.',
+      toKey: 'Open your AI key',
+      retry: 'Try again',
+      next: 'Next question',
+      finish: 'See what to work on',
+      again: 'Change my answer',
+      feedback: {
+        title: 'Your feedback',
+        worked: 'What worked',
+        stronger: 'Make it stronger',
+        job: 'For this job',
+      },
+    },
+    summary: {
+      title: 'Nice work. Here’s what to take with you.',
+      well: 'You already do this well',
+      work: 'Work on this before the interview',
+      each: 'Question by question',
+      skipped: 'You skipped this one.',
+      again: 'Practise again',
+      done: 'Back to Applications',
+      note: 'This page isn’t saved. Copy what you want to keep before you close the tab.',
+    },
+  },
   applicationsPage: {
     /** #1219: the tabs over the list, one per stage. */
     allTab: 'All',

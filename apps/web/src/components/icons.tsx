@@ -43,6 +43,26 @@ export function SunIcon({ className = 'size-5' }: { className?: string }) {
 }
 
 /** A speech bubble: the in-app chat, in the menu (#857). */
+/** A microphone: Interview prep (#1213). */
+export function MicIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${className}`}
+    >
+      <rect x="9" y="3.5" width="6" height="11" rx="3" />
+      <path d="M5.75 11.5a6.25 6.25 0 0 0 12.5 0M12 17.75v2.75M9 20.5h6" />
+    </svg>
+  );
+}
+
 export function ChatIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <svg

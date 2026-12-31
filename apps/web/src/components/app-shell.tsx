@@ -13,6 +13,7 @@ import {
   ClipboardIcon,
   DocumentIcon,
   GearIcon,
+  MicIcon,
   PersonIcon,
   SunIcon,
 } from '@/components/icons.tsx';
@@ -24,6 +25,7 @@ import {
   JOBS_TABS,
   MATCHES_TAB,
   movedTo,
+  PRACTICE_PAGE,
   withoutJob,
 } from '@/components/jobs/tabs.ts';
 import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
@@ -59,6 +61,7 @@ export const PAGES = [
   ASK_PAGE,
   ...JOBS_TABS,
   APPLICATIONS_TAB,
+  PRACTICE_PAGE,
   ...YOU_TABS,
   ...SETTINGS_PAGES,
 ] as const;
@@ -101,6 +104,14 @@ export const PLACES: readonly Place[] = [
     label: APPLICATIONS_TAB.label,
     icon: <ClipboardIcon />,
     pages: [APPLICATIONS_TAB],
+  },
+  // #1213: the phone's bar is full, so there it is in the account menu, and on Applications.
+  {
+    path: PRACTICE_PAGE.path,
+    label: PRACTICE_PAGE.label,
+    icon: <MicIcon />,
+    pages: [PRACTICE_PAGE],
+    notOnPhone: true,
   },
   { path: '/resumes', label: YOU_TABS[1].label, icon: <DocumentIcon />, pages: [YOU_TABS[1]] },
   // What the deputy knows about the person: it finds the jobs, so it is one click away.
