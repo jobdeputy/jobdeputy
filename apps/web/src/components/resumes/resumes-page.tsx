@@ -1,5 +1,6 @@
+import { MAX_DOCUMENTS } from '@jobdeputy/shared/documents';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { EditorPlace } from '@/components/jobs/resume-editor.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
@@ -21,6 +22,7 @@ import { OwnWordsSection } from './own-words.tsx';
 import { RenameSheet } from './rename-sheet.tsx';
 import { ResumeCheck } from './resume-check.tsx';
 import { ResumeDesigns } from './resume-designs.tsx';
+import { useCardHidden } from './why-card.tsx';
 
 /**
  * The Résumés page (#33 piece 6b, the round 7 prototype's documents-preview Library): every résumé
@@ -182,7 +184,8 @@ export function ResumesPage({
     });
   }
 
-  async function makeDefault(document: Document) {
+  /** `asked`: from its row's button, which goes; else by itself, and the focus stays. */
+  async function makeDefault(document: Document, asked = true) {
     const from = globalThis.document.activeElement;
     setRowError(null);
     track(document, 'default', true);
@@ -200,13 +203,13 @@ export function ResumesPage({
               : each,
         ),
       );
-      setFocusTo({ documentId: made.documentId, action: 'download', from });
+      if (asked) setFocusTo({ documentId: made.documentId, action: 'download', from });
       say(fill(text.said.madeDefault, { name: made.title }));
     } catch (failure) {
       const why = await refusal(document, failure, text.failed.makeDefault);
       if (!why.gone && why.now?.isDefault) {
         // Made the default elsewhere meanwhile: what was asked for.
-        setFocusTo({ documentId: document.documentId, action: 'download', from });
+        if (asked) setFocusTo({ documentId: document.documentId, action: 'download', from });
         say(fill(text.said.madeDefault, { name: why.now.title }));
       } else shown(document, why, from);
     } finally {
@@ -291,11 +294,29 @@ export function ResumesPage({
   }
 
   /** A file is in: it joins the library at the top, and is followed while the server checks it. */
-  async function sent(document: Document) {
+  async function sent(document: Document, own: boolean) {
+    if (own) ownUpload.current = document.documentId;
     await change((list) =>
       list.some((each) => each.documentId === document.documentId) ? list : [document, ...list],
     );
   }
+
+  // #1267: the résumé the person said they wrote themselves becomes the default once it is ready,
+  // while this page is open; one that can't be used stays as any other.
+  const [cardHidden, hideCard] = useCardHidden();
+  const chooseOwn = useRef<() => void>(null);
+  const ownUpload = useRef<string | null>(null);
+  const makeOwnDefault = useEffectEvent((list: Document[]) => {
+    const own = list.find((each) => each.documentId === ownUpload.current);
+    if (!own || (own.status !== 'ready' && !isUnusable(own))) return;
+    ownUpload.current = null;
+    if (own.status !== 'ready') return;
+    hideCard();
+    if (!own.isDefault) void makeDefault(own, false);
+  });
+  useEffect(() => {
+    if (documents.data) makeOwnDefault(documents.data);
+  }, [documents.data]);
 
   // Each stage a résumé sent from here reaches is said as it comes (the library's first read
   // is not news).
@@ -370,38 +391,57 @@ export function ResumesPage({
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="resumes-title" title={text.title} intro={text.intro} compact />
       <OnThisPage hasCheck={Boolean(checked)} />
-      <QueryRegion
-        query={documents}
-        skeleton={{ kind: 'block', rows: 3 }}
-        label={text.loading}
-        error={
-          <LoadFailed
-            error={documents.error}
-            message={text.loadFailed}
-            retry={text.retry}
-            onRetry={() => documents.refetch()}
-          />
+      <OwnWordsSection
+        document={checked}
+        say={say}
+        card={
+          cardHidden
+            ? null
+            : {
+                onUpload:
+                  (documents.data?.length ?? 0) < MAX_DOCUMENTS
+                    ? () => chooseOwn.current?.()
+                    : null,
+                onHide: () => {
+                  heading.current?.focus();
+                  hideCard();
+                },
+              }
         }
       >
-        {(saved) => (
-          <Library
-            saved={saved}
-            headingRef={heading}
-            busy={busy}
-            rowError={rowError}
-            handlers={{
-              onMakeDefault: makeDefault,
-              onDownload: download,
-              onRename: openRename,
-              onDelete: ask,
-              onEdit: openEdit,
-            }}
-            onSent={sent}
-            say={say}
-          />
-        )}
-      </QueryRegion>
-      {documents.data && <OwnWordsSection document={checked} say={say} />}
+        <QueryRegion
+          query={documents}
+          skeleton={{ kind: 'block', rows: 3 }}
+          label={text.loading}
+          error={
+            <LoadFailed
+              error={documents.error}
+              message={text.loadFailed}
+              retry={text.retry}
+              onRetry={() => documents.refetch()}
+            />
+          }
+        >
+          {(saved) => (
+            <Library
+              saved={saved}
+              headingRef={heading}
+              busy={busy}
+              rowError={rowError}
+              handlers={{
+                onMakeDefault: (document) => makeDefault(document),
+                onDownload: download,
+                onRename: openRename,
+                onDelete: ask,
+                onEdit: openEdit,
+              }}
+              onSent={sent}
+              chooseOwn={chooseOwn}
+              say={say}
+            />
+          )}
+        </QueryRegion>
+      </OwnWordsSection>
       {checked && (
         <ResumeCheck
           key={`check-${checked.documentId}`}

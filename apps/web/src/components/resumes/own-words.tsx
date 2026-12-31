@@ -6,7 +6,7 @@ import {
   type OwnWordsJob,
 } from '@jobdeputy/shared/own-words';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { TextAreaField } from '@/components/auth/fields.tsx';
 import { EditIcon } from '@/components/icons.tsx';
@@ -33,6 +33,7 @@ import {
 } from '@/lib/api/own-words.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
+import { WhyCard } from './why-card.tsx';
 
 const text = copy.resumesPage.ownWords;
 
@@ -80,14 +81,20 @@ interface Asked {
  * (three questions in a sheet), which tailoring writes from first. Nothing waits for it. Words for
  * a job the résumé doesn't have stay listed, so they can be read and deleted. It reads the same
  * copy of the résumé as the check beside it, which is the one that asks again while it is read.
+ * Above the Library (`children`), until something is written: why, and the two ways (`WhyCard`).
  */
 export function OwnWordsSection({
   document,
   say,
+  card,
+  children,
 }: {
   /** The default résumé, once ready. */
   document: Document | undefined;
   say: (words: string) => void;
+  /** The card that says why (`WhyCard`); `null` once put away. */
+  card: { onUpload: (() => void) | null; onHide: () => void } | null;
+  children: ReactNode;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -183,10 +190,14 @@ export function OwnWordsSection({
     }
   }
 
-  // No résumé to write about, and nothing written.
-  if (!document && !words.data?.jobs.length && !open) return null;
-
-  return (
+  const experience = (document && copyQuery.data?.resume.experience) || [];
+  // The latest job (a résumé lists it first) that words can be about.
+  const latest =
+    words.data?.jobs.length === 0
+      ? experience.find((entry) => canWriteAbout(entry, experience, []))
+      : undefined;
+  // No résumé to write about, and nothing written: no list.
+  const list = (document || (words.data?.jobs.length ?? 0) > 0 || open) && (
     <Section
       id="own-words"
       icon={<EditIcon className="size-[22px]" />}
@@ -293,6 +304,19 @@ export function OwnWordsSection({
         </SheetContent>
       </Sheet>
     </Section>
+  );
+  return (
+    <>
+      {card && document && latest && (
+        <WhyCard
+          resume={document.title}
+          onWrite={(from) => ask({ entry: latest }, experience, from)}
+          {...card}
+        />
+      )}
+      {children}
+      {list}
+    </>
   );
 }
 

@@ -16,6 +16,7 @@ afterEach(() => {
   cleanup();
   vi.mocked(saveFile).mockClear();
   window.history.replaceState(null, '', '/');
+  localStorage.clear();
 });
 
 type FakeApi = ReturnType<typeof createFakeApi>;
@@ -45,7 +46,7 @@ async function renderPage(
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  if (names.length) await screen.findByRole('table', { name: 'Your résumés' });
+  if ((await documents(api)).length > 0) await screen.findByRole('table', { name: 'Your résumés' });
   else await screen.findByText('No résumés yet');
   return Object.assign(api, { queries });
 }
@@ -770,6 +771,73 @@ describe('editing a résumé’s sections (#124)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await dialog.findByText('Nothing changed, so there’s nothing to save.');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('why the person’s own words (#1267)', () => {
+  const TITLE = 'Your own words make a better résumé';
+  const card = async () => within(await screen.findByRole('region', { name: TITLE }));
+  /** A default résumé read into jobs, as the worker does soon after an upload. */
+  async function renderRead() {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await upload(api, 'First.pdf');
+    await api.request('GET', '/me/profile/suggestions');
+    return renderPage([], api);
+  }
+
+  it('opens the questions on the latest job, and goes once something is written', async () => {
+    await renderRead();
+    fireEvent.click((await card()).getByRole('button', { name: 'Write about my latest job' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Senior Software Engineer')).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText('What did you do, day to day?'), {
+      target: { value: 'Kept the parcel tracking up.' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+  });
+
+  it('stays away after Not now, and leaves the jobs to write about', async () => {
+    const api = await renderRead();
+    fireEvent.click((await card()).getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Library' }));
+    cleanup();
+    await renderPage([], api);
+    await screen.findByRole('button', { name: /^Write it about Senior Software Engineer/ });
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  it('makes a résumé they wrote the default once it is ready, and no other upload', async () => {
+    const api = await renderRead();
+    await card();
+    const pick = (selector: string, name: string) => {
+      const input = document.querySelector(selector) as HTMLInputElement;
+      const file = new File(['%PDF'], name, { type: 'application/pdf' });
+      fireEvent.change(input, { target: { files: [file] } });
+    };
+    const isDefault = async () => (await documents(api)).find((each) => each.isDefault)?.title;
+    pick('input[type="file"]:not([data-own-resume])', 'Other.pdf');
+    await waitFor(() => expect(rowOf('Other')).toBeTruthy());
+    expect(await isDefault()).toBe('First');
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    pick('input[data-own-resume]', 'Mine.pdf');
+    await waitFor(async () => expect(await isDefault()).toBe('Mine'));
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    await waitFor(() => expect(statusText()).toContain('Mine is your default'));
+  });
+
+  it('takes no upload with a full library, and says why', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await upload(api, 'First.pdf');
+    await api.request('GET', '/me/profile/suggestions');
+    await renderPage(
+      Array.from({ length: 9 }, (_, i) => `More-${i}.pdf`),
+      api,
+    );
+    const why = await card();
+    expect(why.getByText(/^Your library is full/)).toBeTruthy();
+    expect(why.queryByRole('button', { name: 'Upload my best résumé' })).toBeNull();
   });
 });
 

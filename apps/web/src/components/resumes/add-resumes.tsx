@@ -1,5 +1,5 @@
 import { MAX_DOCUMENTS } from '@jobdeputy/shared/documents';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertIcon, DocumentIcon, UploadIcon } from '@/components/icons.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -18,6 +18,8 @@ interface Adding {
   name: string;
   progress: number;
   failed?: { reason: string; canRetry: boolean };
+  /** #1267: chosen as the one the person wrote themselves. */
+  own: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export function AddResumes({
   onAdding,
   onSent,
   say,
+  chooseOwn,
   children,
 }: {
   /** The library's list, under the files being added (one stack, as in the prototype). */
@@ -41,7 +44,9 @@ export function AddResumes({
   /** Files were chosen or dropped, and are taken in now. */
   onAdding: () => void;
   /** Puts a file that is in into the library; the file is counted here until it is there. */
-  onSent: (document: Document) => Promise<void>;
+  onSent: (document: Document, own: boolean) => Promise<void>;
+  /** #1267: opens the picker for one file, the résumé the person wrote themselves. */
+  chooseOwn?: Ref<() => void> | undefined;
   say: (words: string) => void;
 }) {
   const text = copy.resumesPage.upload;
@@ -49,6 +54,8 @@ export function AddResumes({
   const [adding, setAdding] = useState<Adding[]>([]);
   const zone = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const ownPicker = useRef<HTMLInputElement>(null);
+  useImperativeHandle(chooseOwn, () => () => ownPicker.current?.click(), []);
   const choose = useRef<HTMLButtonElement>(null);
   const lines = useRef(new Map<number, HTMLSpanElement>());
   const serial = useRef(0);
@@ -64,7 +71,7 @@ export function AddResumes({
     };
   }, []);
   useDropOnlyOn(zone);
-  const drop = useFileDrop(addAll);
+  const drop = useFileDrop((files) => addAll(files));
 
   const full = count + adding.filter((each) => !each.failed).length >= MAX_DOCUMENTS;
   const fullLine = text.said.full;
@@ -84,7 +91,7 @@ export function AddResumes({
     if (row?.contains(globalThis.document.activeElement)) choose.current?.focus();
   }
 
-  function addAll(files: readonly File[]) {
+  function addAll(files: readonly File[], own = false) {
     if (files.length === 0) return;
     if (full) {
       say(fullLine);
@@ -93,11 +100,11 @@ export function AddResumes({
     // Newest on top, as the library lists them; what each one did is said at once (a line said
     // after another in the same moment would cut it off).
     onAdding();
-    say(files.map(add).join(' '));
+    say(files.map((file) => add(file, own)).join(' '));
   }
 
   /** Takes in one file: sent, or listed as not added. What happened, in words. */
-  function add(file: File): string {
+  function add(file: File, own: boolean): string {
     serial.current += 1;
     const id = serial.current;
     const checked = checkFile(file);
@@ -111,15 +118,20 @@ export function AddResumes({
             reason: fill(text.noRoom, { name: file.name, max: String(MAX_DOCUMENTS) }),
             canRetry: true,
           };
-      setAdding((now) => [{ id, file, name: file.name, progress: 0, failed }, ...now]);
+      setAdding((now) => [{ id, file, name: file.name, progress: 0, failed, own }, ...now]);
       return failed.reason;
     }
-    setAdding((now) => [{ id, file, name: checked.input.fileName, progress: 0 }, ...now]);
-    void send(id, file, checked.input);
+    setAdding((now) => [{ id, file, name: checked.input.fileName, progress: 0, own }, ...now]);
+    void send(id, file, checked.input, own);
     return fill(copy.setUp.resume.said.uploading, { name: checked.input.fileName });
   }
 
-  async function send(id: number, file: File, input: { fileName: string; contentType: string }) {
+  async function send(
+    id: number,
+    file: File,
+    input: { fileName: string; contentType: string },
+    own: boolean,
+  ) {
     const name = input.fileName;
     const controller = new AbortController();
     sending.current.set(id, controller);
@@ -128,7 +140,7 @@ export function AddResumes({
       onProgress: (progress) => update(id, (each) => ({ ...each, progress })),
     });
     // Counted as under way until the library has it, so a full library never looks to have room.
-    if (sent.kind === 'sent' && here.current) await onSent(sent.document);
+    if (sent.kind === 'sent' && here.current) await onSent(sent.document, own);
     sending.current.delete(id);
     if (!here.current) return;
     if (sent.kind === 'failed') {
@@ -167,7 +179,7 @@ export function AddResumes({
     );
     // Its Try again is gone: focus goes to the file's line, where Enter does nothing.
     lines.current.get(entry.id)?.focus();
-    void send(entry.id, entry.file, checked.input);
+    void send(entry.id, entry.file, checked.input, entry.own);
     say(fill(copy.setUp.resume.said.uploading, { name: checked.input.fileName }));
   }
 
@@ -250,6 +262,20 @@ export function AddResumes({
             // Cleared, so choosing the same file again still counts.
             event.target.value = '';
             addAll(files);
+          }}
+        />
+        <input
+          ref={ownPicker}
+          type="file"
+          accept={ACCEPT}
+          tabIndex={-1}
+          aria-hidden="true"
+          data-own-resume=""
+          className="hidden"
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = '';
+            addAll(files, true);
           }}
         />
       </div>

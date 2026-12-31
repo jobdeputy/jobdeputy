@@ -1387,6 +1387,15 @@ export const SCREENS: Screen[] = [
   }),
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
+  // #1267: the card that says why the person's own words, at night (by day: `resumes`).
+  {
+    name: 'resumes-why-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toResumes,
+  },
   // #1267: with a résumé tailored for a company applied to: one table of both kinds.
   {
     name: 'resumes-companies',

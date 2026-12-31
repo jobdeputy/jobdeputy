@@ -53,6 +53,7 @@ export function Library({
   rowError,
   handlers,
   onSent,
+  chooseOwn,
   say,
 }: {
   saved: Document[];
@@ -61,7 +62,9 @@ export function Library({
   rowError: { documentId: string; words: string } | null;
   handlers: RowHandlers;
   /** A file added here is in. */
-  onSent: (document: Document) => Promise<void>;
+  onSent: (document: Document, own: boolean) => Promise<void>;
+  /** #1267: opens the picker for the résumé the person wrote themselves. */
+  chooseOwn?: Ref<() => void> | undefined;
   say: (words: string) => void;
 }) {
   const text = copy.resumesPage.library;
@@ -182,6 +185,7 @@ export function Library({
           // A file on its way in is never hidden by the choice of companies; one made after stays.
           onAdding={() => setPicked((now) => (now === 'companies' ? 'all' : now))}
           onSent={onSent}
+          chooseOwn={chooseOwn}
           say={say}
         >
           {saved.length === 0 ? (
