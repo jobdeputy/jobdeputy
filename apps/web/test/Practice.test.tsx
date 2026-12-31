@@ -234,19 +234,26 @@ describe('what was typed is never thrown away', () => {
     expect(kept().answers).toEqual([{ text: 'A long answer.', feedback: {} }]);
   });
 
-  it('takes the place of the answer it changes, which keeps its feedback', async () => {
+  it('takes the place of the answer it changes, and of the feedback on that one', async () => {
     await openPractice();
     await start();
     await answerIt();
     await whole();
     await press('Change my answer');
     await write('A better answer.');
-    await press('Go on without feedback');
-    await question(1);
-    expect(kept().answers[0]).toMatchObject({
-      text: 'A better answer.',
-      feedback: { stronger: expect.any(String) },
-    });
+    await press('End practice');
+    await screen.findByText('Your answer: A better answer.');
+    expect(screen.queryByText(/how you knew it had worked/)).toBeNull();
+  });
+
+  it('leaves an answer opened again and not changed as it was, with its feedback', async () => {
+    await openPractice();
+    await start();
+    await answerIt();
+    await whole();
+    await press('Change my answer');
+    await press('End practice');
+    await screen.findByText(/how you knew it had worked/);
   });
 });
 

@@ -28,13 +28,13 @@ export type PracticeStep = PracticeRequest['step'];
 
 /**
  * The answers, with what is in the box as the shown question's: what a person wrote is never thrown
- * away for want of feedback. Feedback on what it replaces stays.
+ * away for want of feedback. Feedback on an answer it replaces goes: it is about other words.
  */
 function withDraft({ answers, at, draft }: Practice): PracticeAnswer[] {
   const text = draft.trim();
-  if (text === '') return answers;
+  if (text === '' || text === answers[at]?.text) return answers;
   const all = [...answers];
-  all[at] = { ...(answers[at] ?? { feedback: {} }), text };
+  all[at] = { text, feedback: {} };
   return all;
 }
 
