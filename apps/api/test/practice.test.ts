@@ -314,6 +314,27 @@ describe('an answer that goes wrong (#1213)', () => {
     ]);
   });
 
+  it.each([
+    ['questions', 'did: One?\nwould: Tell me what you would do if the', 'question'],
+    ['summary', '[well]\n- You are clear.\n[work]\n- Finish each', 'point'],
+  ] as const)('never shows half a line of the %s as a whole one', async (step, text, type) => {
+    const cut = own({ text, cutOff: true }).source;
+    const { sent } = await ask(BODIES[step], { model: async () => cut });
+    expect(sent.events.map((e) => e.type)).toEqual([type, 'notice', 'done']);
+    // A provider whose answer breaks off, too.
+    const broken = {
+      ...cut,
+      create: () => ({
+        async *stream() {
+          yield { type: 'modelMessageStartEvent', role: 'assistant' };
+          yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text } };
+        },
+      }),
+    } as unknown as ModelSource;
+    const failed = await ask(BODIES[step], { model: async () => broken });
+    expect(failed.sent.events.map((e) => e.type)).toEqual([type, 'error']);
+  });
+
   it('gives a provider’s refusal in the app’s own words, after one call', async () => {
     const create = vi.fn(() => {
       throw Object.assign(new Error('Incorrect API key provided: sk-secret'), { status: 401 });

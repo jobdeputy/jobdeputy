@@ -131,7 +131,7 @@ function sections(text: string): Section[] {
 }
 
 /** `text` cut to `budget` UTF-16 units, never through the middle of a character. */
-function cut(text: string, budget: number): string {
+export function cut(text: string, budget: number): string {
   const end = /[\uD800-\uDBFF]/.test(text.charAt(budget - 1)) ? budget - 1 : budget;
   return text.slice(0, end);
 }

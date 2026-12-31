@@ -132,6 +132,22 @@ describe('reading the feedback', () => {
     });
   });
 
+  it.each([1, 2, 5, 1000])('takes a mark after a number or a list mark (%i)', (size) => {
+    const text = '1. [worked]\nClear story.\n- [stronger]\nAdd a result.\n3) **[job]** Fit.';
+    expect(parts(read('feedback', text, size))).toEqual({
+      worked: 'Clear story.',
+      stronger: 'Add a result.',
+      job: 'Fit.',
+    });
+  });
+
+  it.each([1, 3, 1000])('keeps a list and a number that are its own words (%i)', (size) => {
+    const text = '[worked]\n- One.\n2. Two.\n3.5 years\n12';
+    expect(parts(read('feedback', text, size))).toEqual({
+      worked: '- One.\n2. Two.\n3.5 years\n12',
+    });
+  });
+
   it('gives nothing of a text without marks', () => {
     expect(read('feedback', 'I would rather talk about something else.')).toEqual([]);
   });
@@ -143,6 +159,12 @@ describe('reading the summary', () => {
       { type: 'point', list: 'well', text: 'You say what you did yourself.' },
       { type: 'point', list: 'work', text: 'Finish each story with how it ended.' },
     ]);
+  });
+
+  it('keeps a number a point starts with', () => {
+    const text = '[well]\n- 3.5 years of it.\n- 99.9% uptime.\n1. 12 services.\n[work]\n1.First.';
+    const out = read('summary', text).map((o) => o.type === 'point' && o.text);
+    expect(out).toEqual(['3.5 years of it.', '99.9% uptime.', '12 services.', 'First.']);
   });
 
   it('gives three points a list at most, and none before a mark', () => {
@@ -188,6 +210,26 @@ describe('what the model is sent', () => {
       expect(block.match(/<data /g)).toHaveLength(1);
       expect(block.match(/<\/data>/g)).toHaveLength(1);
       expect(block.endsWith('</data>')).toBe(true);
+    }
+  });
+
+  it('never cuts a character in half, wherever the limit falls', () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+    for (const pad of ['', 'x']) {
+      const long = pad + '\u{1F600}'.repeat(20_000);
+      const { data = [] } = practiceRun(
+        {
+          title: long,
+          company: long,
+          description: long,
+          resume: { ...RESUME, summary: long },
+          confirmedSkills: [long],
+        },
+        STEPS.questions,
+      );
+      for (const { name, text } of data) expect(lone.test(text), name + pad).toBe(false);
+      const [point] = read('summary', `[well]\n- ${long}`);
+      expect(point?.type === 'point' && lone.test(point.text)).toBe(false);
     }
   });
 

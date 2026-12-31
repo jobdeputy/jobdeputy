@@ -9,7 +9,7 @@ import {
   practiceQuestion,
 } from '@jobdeputy/shared/practice';
 import type { ChatRunRequest } from './chat.js';
-import { postingExcerpt } from './posting-excerpt.js';
+import { cut, postingExcerpt } from './posting-excerpt.js';
 import { PRACTICE_ASK, type PracticeStep, practiceSystemPrompt } from './practice-prompt.js';
 import { resumePromptText } from './tasks/tailor-resume.js';
 
@@ -42,12 +42,12 @@ export function practiceRun(
   const data = [
     {
       name: 'job',
-      text: `title: ${job.title.slice(0, 200)}\ncompany: ${job.company.slice(0, 200)}\nposting:\n${postingExcerpt(job.description, PRACTICE_POSTING_CHARS)}`,
+      text: `title: ${cut(job.title, 200)}\ncompany: ${cut(job.company, 200)}\nposting:\n${postingExcerpt(job.description, PRACTICE_POSTING_CHARS)}`,
     },
-    { name: 'resume', text: resumePromptText(job.resume).slice(0, PRACTICE_RESUME_CHARS) },
+    { name: 'resume', text: cut(resumePromptText(job.resume), PRACTICE_RESUME_CHARS) },
     {
       name: 'confirmed_skills',
-      text: job.confirmedSkills.join('; ').slice(0, PRACTICE_SKILLS_CHARS) || 'none',
+      text: cut(job.confirmedSkills.join('; '), PRACTICE_SKILLS_CHARS) || 'none',
     },
   ];
   if (request.step === 'feedback') {
@@ -73,7 +73,7 @@ export function practiceRun(
 /** Reads the model's text as it comes. What doesn't fit the step's shape is left out. */
 export interface PracticeReader {
   push(text: string): PracticeOutput[];
-  /** The text has ended: what was still held back. */
+  /** The text is whole: what was still held back. Never called for one that was cut off. */
   end(): PracticeOutput[];
 }
 
@@ -109,8 +109,8 @@ function byLine(read: (line: string) => PracticeOutput[]): PracticeReader {
   };
 }
 
-/** List marks and Markdown a model may put before what it was asked for. */
-const LEAD = String.raw`^[\s>*#_\-•]*(?:\d{1,2}[.)]\s*)?[\s*_]*`;
+/** List marks and Markdown a model may put before what it was asked for; never `3.` of `3.5`. */
+const LEAD = String.raw`^[\s>*#_\-•]*(?:\d{1,2}[.)](?!\d)\s*)?[\s*_]*`;
 const QUESTION = new RegExp(`${LEAD}(${PRACTICE_KINDS.join('|')})[\\s*_]*[:：][\\s*_]*(.+)$`, 'i');
 const LIST = new RegExp(`${LEAD}\\[(${PRACTICE_LISTS.join('|')})\\][\\s*_:：]*(.*)$`, 'i');
 
@@ -140,13 +140,14 @@ function pointReader() {
     const text = plain((mark ? (after ?? '') : line).replace(new RegExp(LEAD), ''));
     if (!list || text === '' || counts[list] === POINTS_MAX) return [];
     counts[list] += 1;
-    return [{ type: 'point', list, text: text.slice(0, POINT_MAX_CHARS) }];
+    return [{ type: 'point', list, text: cut(text, POINT_MAX_CHARS) }];
   };
 }
 
-const PART = new RegExp(`^[\\s*#_]*\\[(${PRACTICE_PARTS.join('|')})\\][\\s*_:：]*`, 'i');
+const PART = new RegExp(`${LEAD}\\[(${PRACTICE_PARTS.join('|')})\\][\\s*_:：]*`, 'i');
 /** The start of a line that may still become a mark, or a mark whose end may still come. */
-const MAYBE_PART = /^[\s*#_]*(?:\[[a-z]{0,8}(?:\][\s*_:：]*)?)?$/i;
+const MAYBE_PART =
+  /^[\s>*#_\-•]*(?:\d{1,2}(?:[.)]\s*)?)?[\s*_]*(?:\[[a-z]{0,8}(?:\][\s*_:：]*)?)?$/i;
 
 /** The feedback's parts, each piece as it is written; only a line that may be a mark waits. */
 class PartReader implements PracticeReader {
@@ -162,10 +163,11 @@ class PartReader implements PracticeReader {
     return text.split(/(?<=\n)/).flatMap((piece) => this.take(piece));
   }
 
-  /** What is still held is only the start of a mark, or a mark with nothing after it. */
+  /** A line still held is text (a number, say), unless it is a mark or the start of one. */
   end(): PracticeOutput[] {
+    const last = this.held;
     this.held = '';
-    return [];
+    return last.includes('[') ? [] : this.say(last);
   }
 
   /** A piece of one line. */
@@ -188,6 +190,10 @@ class PartReader implements PracticeReader {
       }
     }
     this.atLineStart = ends;
+    return this.say(text);
+  }
+
+  private say(text: string): PracticeOutput[] {
     if (!this.part) return [];
     const all = this.gap + text;
     const said = this.wrote ? all.trimEnd() : all.trim();

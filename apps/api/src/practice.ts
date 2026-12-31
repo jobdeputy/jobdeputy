@@ -186,13 +186,13 @@ async function* practiceReply(
   for await (const event of deps.run({ ...practiceRun(job, request), signal }, source)) {
     if (event.type === 'text') yield* count(reader.push(event.text));
     else if (event.type === 'notice') {
-      yield* count(reader.end());
       saidPartial = true;
       yield event;
     } else if (event.type === 'usage') yield { type: 'usage', usage: tokens(event.usage) };
     else {
       const { result } = event;
-      yield* count(reader.end());
+      // One that was cut off or broke off ends in half a line, which isn't shown as a whole one.
+      if (result.status === 'ok') yield* count(reader.end());
       deps.recordMetrics(result);
       yield { type: 'usage', usage: tokens(result.usage) };
       if (event.type === 'error') yield { type: 'error', reason: event.reason };
