@@ -81,13 +81,22 @@ export interface PlacePart {
 
 /**
  * A part's words without the marks around them: ", - London, UK" is "London, UK". A full
- * stop stays after a lone letter ("Washington, D.C.").
+ * stop stays after a lone letter ("Washington, D.C."). The end is read backwards: a pattern
+ * for the marks at the end tries again from each of them, so its time grows with the square of a
+ * row of dashes (callers cut the text first; this holds without them).
  */
-function tidyPart(text: string): string {
-  return text
-    .replace(/^[^\p{L}\p{N}]+/u, '')
-    .replace(/[^\p{L}\p{N}.]+$/u, '')
-    .replace(/(?<!(?:^|[^\p{L}])\p{L})\.+$/u, '');
+export function tidyPart(text: string): string {
+  const part = text.replace(/^[^\p{L}\p{N}]+/u, '');
+  const chars = Array.from(part);
+  let end = chars.length;
+  while (end > 0 && !/[\p{L}\p{N}.]/u.test(chars[end - 1] ?? '')) end--;
+  let stops = end;
+  while (stops > 0 && chars[stops - 1] === '.') stops--;
+  const letter = (at: number) => /\p{L}/u.test(chars[at] ?? '');
+  const lone = stops > 0 && letter(stops - 1) && !letter(stops - 2);
+  // After a lone letter one full stop is its own, and any more are not.
+  if (stops < end) end = lone ? stops + 1 : stops;
+  return chars.slice(0, end).join('');
 }
 
 export interface PlaceReader {
