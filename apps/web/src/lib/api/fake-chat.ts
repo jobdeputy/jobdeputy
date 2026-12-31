@@ -2,12 +2,14 @@ import {
   type ChatChange,
   type ChatEvent,
   chatRequest,
-  encodeChatEvent,
+  encodeStreamEvent,
 } from '@jobdeputy/shared/chat';
+import { PRACTICE_PATH } from '@jobdeputy/shared/practice';
 import type { ChatEndpoint } from '../chat/stream.ts';
 import type { AiKey, AiSettings } from './ai.ts';
 import type { SavedAnswers } from './answers.ts';
 import type { ApiClient } from './client.ts';
+import { fakePractice } from './fake-practice.ts';
 import type { JobSummary, Matches } from './jobs.ts';
 import type { Role } from './roles.ts';
 
@@ -126,12 +128,11 @@ export function createFakeChat({
   now?: () => number;
 }): ChatEndpoint {
   const refuse = (code: string, status = REFUSALS[code] ?? 500) => {
-    const more =
-      code === 'chat-minute-limit'
-        ? { retryAfter: 30 }
-        : code === 'chat-daily-limit'
-          ? { resetAt: new Date(Math.ceil((now() + 1) / 86_400_000) * 86_400_000).toISOString() }
-          : {};
+    const more = code.endsWith('-minute-limit')
+      ? { retryAfter: 30 }
+      : code.endsWith('-daily-limit')
+        ? { resetAt: new Date(Math.ceil((now() + 1) / 86_400_000) * 86_400_000).toISOString() }
+        : {};
     return Response.json({ title: code, status, code, ...more }, { status });
   };
 
@@ -150,7 +151,7 @@ export function createFakeChat({
 
   return {
     url: 'https://api.jobdeputy.example/chat/messages',
-    async fetch(_url, init) {
+    async fetch(url, init) {
       const signal = init?.signal ?? undefined;
       const wait = () =>
         new Promise<void>((resolve, reject) => {
@@ -163,6 +164,13 @@ export function createFakeChat({
       await wait();
       const how: string | null = answer();
       if (how === 'signed-out') return Response.json({ message: 'Unauthorized' }, { status: 401 });
+      // #1213: interview practice, at its own address beside the chat's.
+      if (String(url).endsWith(PRACTICE_PATH)) {
+        const step = await fakePractice(api, JSON.parse(String(init?.body)), how);
+        if ('events' in step) return streamed(step.events, step.held, wait);
+        if (step.code) return refuse(step.code, step.status);
+        return Response.json({ title: 'Invalid', status: 400 }, { status: 400 });
+      }
       // The endpoint's own check: a request over its limits is refused here too.
       const checked = chatRequest.safeParse(JSON.parse(String(init?.body)));
       if (!checked.success)
@@ -170,7 +178,6 @@ export function createFakeChat({
       const problem = how && how in REFUSALS ? how : await keyProblem();
       if (problem) return refuse(problem);
 
-      const encoder = new TextEncoder();
       const parts = fakeAnswerParts(globalThis.location?.origin ?? '');
       const text = parts.map((part): ChatEvent => ({ type: 'text', text: part }));
       const done: ChatEvent = { type: 'done', usage: { inputTokens: 900, outputTokens: 80 } };
@@ -204,22 +211,27 @@ export function createFakeChat({
                         ...text.slice(0, 3),
                         { type: 'error', problem: { title: how, status: 503, code: how } },
                       ];
-      const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
-        async start(controller) {
-          try {
-            for (const event of events) {
-              await wait();
-              controller.enqueue(encoder.encode(encodeChatEvent(event)));
-            }
-            // Held until the reader leaves.
-            while (how === 'slow') await wait();
-            controller.close();
-          } catch (error) {
-            controller.error(error);
-          }
-        },
-      });
-      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      return streamed(events, how === 'slow', wait);
     },
   };
+}
+
+/** The events one by one, each after a wait; then the end, or `held` until the reader leaves. */
+function streamed(events: readonly object[], held: boolean, wait: () => Promise<void>): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async start(controller) {
+      try {
+        for (const event of events) {
+          await wait();
+          controller.enqueue(encoder.encode(encodeStreamEvent(event)));
+        }
+        while (held) await wait();
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 }

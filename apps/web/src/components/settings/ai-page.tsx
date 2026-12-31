@@ -23,6 +23,7 @@ import {
   type OwnKeyProvider,
   RECOMMENDED_MODEL,
   setChatConsent,
+  setPracticeConsent,
   useAiModel,
 } from '@/lib/api/ai.ts';
 import { ApiError, DEFAULT_RETRY_AFTER_SECONDS, useApi } from '@/lib/api/index.ts';
@@ -394,23 +395,24 @@ function KeyCard({
     }
   }
 
-  const [withdrawing, setWithdrawing] = useState(false);
-  /** #857: the chat may no longer use this key; the rest goes on as agreed. */
-  async function withdrawChat() {
-    setWithdrawing(true);
+  const [withdrawing, setWithdrawing] = useState<'chat' | 'practice' | null>(null);
+  /** #857, #1213: the chat, or interview practice, may no longer use this key; the rest goes on. */
+  async function withdraw(use: 'chat' | 'practice') {
+    if (withdrawing) return;
+    setWithdrawing(use);
     setError(null);
     try {
-      await setChatConsent(api, provider, false);
+      await (use === 'chat' ? setChatConsent : setPracticeConsent)(api, provider, false);
       // Its own button goes: focus to the card's Replace key.
       editButton.current?.focus();
-      say(fill(text.chat.stopped, { provider: providerName }));
+      say(fill(text[use].stopped, { provider: providerName }));
     } catch (caught) {
       const changed =
         caught instanceof ApiError && (caught.kind === 'conflict' || caught.kind === 'not-found');
       if (!changed) setError(failed(caught));
     }
     await refresh();
-    setWithdrawing(false);
+    setWithdrawing(null);
   }
 
   const stalled = saved !== undefined && isStalledCheck(saved, Date.now());
@@ -537,19 +539,28 @@ function KeyCard({
           )}
         </div>
       )}
-      {chat && !editing && saved?.chatConsentAt && saved.status !== 'checking' && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-soft">
-          <p className="m-0">{text.chat.line}</p>
-          <Button
-            variant="outline"
-            pending={withdrawing}
-            pendingLabel={text.chat.stopping}
-            onClick={() => void withdrawChat()}
-          >
-            {text.chat.stop}
-            {named}
-          </Button>
-        </div>
+      {(['chat', 'practice'] as const).map(
+        (use) =>
+          chat &&
+          !editing &&
+          saved?.[use === 'chat' ? 'chatConsentAt' : 'practiceConsentAt'] &&
+          saved.status !== 'checking' && (
+            <div
+              key={use}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-soft"
+            >
+              <p className="m-0">{text[use].line}</p>
+              <Button
+                variant="outline"
+                pending={withdrawing === use}
+                pendingLabel={text[use].stopping}
+                onClick={() => void withdraw(use)}
+              >
+                {text[use].stop}
+                {named}
+              </Button>
+            </div>
+          ),
       )}
       {error && <p className="m-0 text-sm font-[650] text-danger-ink">{error}</p>}
       <ConfirmSheet

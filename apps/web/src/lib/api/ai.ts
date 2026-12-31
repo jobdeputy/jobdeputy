@@ -29,6 +29,8 @@ export interface AiKey {
   consentAt: string;
   /** #857: since when the in-app chat may use this key. Absent: the person hasn't agreed to it. */
   chatConsentAt?: string;
+  /** #1213: the same for interview practice, an agreement of its own. */
+  practiceConsentAt?: string;
   ownWordsConsentAt?: string;
   updatedAt: string;
 }
@@ -125,6 +127,15 @@ export function setChatConsent(
   chatConsent: boolean,
 ): Promise<AiKey> {
   return api.request<AiKey>('PUT', `/me/ai-keys/${provider}`, { chatConsent });
+}
+
+/** #1213 (0038): the same for interview practice, by the same rules. */
+export function setPracticeConsent(
+  api: ApiClient,
+  provider: OwnKeyProvider,
+  practiceConsent: boolean,
+): Promise<AiKey> {
+  return api.request<AiKey>('PUT', `/me/ai-keys/${provider}`, { practiceConsent });
 }
 
 /** The saved key for a provider, if any. */

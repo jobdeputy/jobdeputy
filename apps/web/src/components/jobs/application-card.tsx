@@ -21,6 +21,7 @@ export function ApplicationCard({
   note,
   stage,
   sent,
+  practise,
 }: {
   job: JobSummary;
   /** Its job is open in the pane. */
@@ -31,6 +32,8 @@ export function ApplicationCard({
   note?: string | undefined;
   stage: ReactNode;
   sent: ReactNode;
+  /** #1213: practise its interview (absent: it has ended). */
+  practise?: ReactNode;
 }) {
   const heading = useId();
   const day = dayHere(job.appliedAt);
@@ -96,7 +99,10 @@ export function ApplicationCard({
         </p>
       )}
       {stage}
-      <div className="border-t border-line-soft pt-1">{sent}</div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line-soft pt-1">
+        <div className="min-w-0">{sent}</div>
+        {practise}
+      </div>
     </article>
   );
 }

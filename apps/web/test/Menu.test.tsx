@@ -124,8 +124,9 @@ describe('every signed-in address (#853)', () => {
   });
 
   it('are all listed above', () => {
-    // Ask deputy only opens where the site has the chat: Chat.test.tsx.
-    const listed = [...ADDRESSES.map(([address]) => address), '/ask'];
+    // Ask deputy and Interview prep only open where the site has the chat: Chat.test.tsx and
+    // Practice.test.tsx.
+    const listed = [...ADDRESSES.map(([address]) => address), '/ask', '/practice'];
     expect(PAGES.map((page) => page.path).filter((path) => !listed.includes(path))).toEqual([]);
   });
 });

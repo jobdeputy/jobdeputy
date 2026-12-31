@@ -13,6 +13,7 @@ import {
   ClipboardIcon,
   DocumentIcon,
   GearIcon,
+  MicIcon,
   PersonIcon,
   SunIcon,
 } from '@/components/icons.tsx';
@@ -24,6 +25,7 @@ import {
   JOBS_TABS,
   MATCHES_TAB,
   movedTo,
+  PRACTICE_PAGE,
   withoutJob,
 } from '@/components/jobs/tabs.ts';
 import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
@@ -32,6 +34,7 @@ import { useDetails } from '@/components/profile/profile-details.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
 import { copy } from '@/copy/index.ts';
 import { useAllApplications } from '@/lib/api/jobs.ts';
+import { useChatEndpoint } from '@/lib/chat/service.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -59,6 +62,7 @@ export const PAGES = [
   ASK_PAGE,
   ...JOBS_TABS,
   APPLICATIONS_TAB,
+  PRACTICE_PAGE,
   ...YOU_TABS,
   ...SETTINGS_PAGES,
 ] as const;
@@ -101,6 +105,14 @@ export const PLACES: readonly Place[] = [
     label: APPLICATIONS_TAB.label,
     icon: <ClipboardIcon />,
     pages: [APPLICATIONS_TAB],
+  },
+  // #1213: the phone's bar is full, so there it is in the account menu, and on Applications.
+  {
+    path: PRACTICE_PAGE.path,
+    label: PRACTICE_PAGE.label,
+    icon: <MicIcon />,
+    pages: [PRACTICE_PAGE],
+    notOnPhone: true,
   },
   { path: '/resumes', label: YOU_TABS[1].label, icon: <DocumentIcon />, pages: [YOU_TABS[1]] },
   // What the deputy knows about the person: it finds the jobs, so it is one click away.
@@ -183,6 +195,8 @@ export function AppNav({
   useMenuBarHeight(nav);
   const due = dueApplications(useAllApplications().data ?? []).length;
   const closed = useMenuClosed();
+  // #1213: interview practice is where the chat is (not in prod).
+  const practice = Boolean(useChatEndpoint());
   const missingRequired = (useDetails() ?? []).some((each) => each.required && !each.done);
   return (
     <nav
@@ -205,7 +219,7 @@ export function AppNav({
             logo, so the menu starts right under the header. */}
         {closed && <MenuToggle className="justify-self-center" />}
         <ul className="group/menu m-0 flex list-none gap-[4px] p-0 max-md:@container md:grid">
-          {PLACES.map((place) => (
+          {PLACES.filter((place) => practice || place.path !== PRACTICE_PAGE.path).map((place) => (
             <Fragment key={place.path}>
               <li
                 className={cn(

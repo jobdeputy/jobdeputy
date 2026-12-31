@@ -1385,6 +1385,41 @@ export const SCREENS: Screen[] = [
       .first()
       .waitFor();
   }),
+  // #1213: interview practice, where the site has the chat: choosing a job, then each part of one.
+  chatScreen('practice', (page) => toPractice(page), false),
+  chatScreen('practice-no-key', (page) => toPractice(page, 'no-key'), false),
+  chatScreen('practice-agreement', (page) => toPractice(page, 'agreement'), false),
+  chatScreen('practice-start', toPracticeStart, false),
+  chatScreen('practice-question', toPracticeQuestion, false),
+  chatScreen('practice-feedback', toPracticeFeedback, false),
+  chatScreen(
+    'practice-key-failed',
+    async (page) => {
+      await toPracticeQuestion(page);
+      await answerWith(page, 'practice-no-credit');
+      await answerPractice(page);
+      await page
+        .getByRole('alert')
+        .getByText(/no credit or quota left/)
+        .waitFor();
+    },
+    false,
+  ),
+  chatScreen('practice-summary', toPracticeSummary, false),
+  // At night: the table, a question's feedback and the summary.
+  ...(
+    [
+      ['practice-night', toPractice],
+      ['practice-feedback-night', toPracticeFeedback],
+      ['practice-summary-night', toPracticeSummary],
+    ] as const
+  ).map(([name, steps]) => ({
+    ...chatScreen(name, (page: Page) => steps(page), false),
+    before: async (page: Page) => {
+      await turnChatOn(page);
+      await chooseNight(page);
+    },
+  })),
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
   // #1267: the card that says why the person's own words, at night (by day: `resumes`).
@@ -2130,6 +2165,72 @@ export const chatCard = (page: Page) =>
 
 export async function chooseCard(page: Page, choice: 'Make this change' | 'Not now') {
   await press(chatCard(page).getByRole('button', { name: choice }));
+}
+
+/** #1213: Interview prep: in the side menu; on a phone, in the account menu. */
+export async function openPractice(page: Page) {
+  if (hasSideMenu(page)) {
+    await press(sideMenu(page).getByRole('link', { name: 'Interview prep' }));
+  } else {
+    await openAccountMenu(page);
+    await press(page.getByRole('menuitem', { name: 'Interview prep' }));
+  }
+  await page.getByRole('heading', { level: 1, name: 'Practise an interview' }).waitFor();
+  await page.getByRole('table', { name: 'Jobs you can practise for' }).waitFor();
+  await settled(page);
+}
+
+/** Someone at Interviewing with Acme, on Interview prep; `agreement`: its job opened too. */
+export async function toPractice(page: Page, how?: 'no-key' | 'agreement') {
+  if (how === 'no-key') await toApplications(page);
+  else await toChatKey(page, madeUpKey(), toApplications);
+  await openPractice(page);
+  if (how !== 'agreement') return;
+  await press(page.getByRole('link', { name: 'Practise for Senior Backend Engineer at Acme' }));
+  await page.getByRole('button', { name: 'Agree and go on' }).waitFor();
+  await settled(page);
+}
+
+export async function toPracticeStart(page: Page) {
+  await toPractice(page, 'agreement');
+  await page.getByRole('checkbox', { name: /my practice answers/ }).check();
+  await press(page.getByRole('button', { name: 'Agree and go on' }));
+  await page.getByRole('button', { name: 'Start practising' }).waitFor();
+  await settled(page);
+}
+
+export async function toPracticeQuestion(page: Page) {
+  await toPracticeStart(page);
+  await press(page.getByRole('button', { name: 'Start practising' }));
+  await page.getByText('Question 1 of 6').waitFor();
+  await settled(page);
+}
+
+export async function answerPractice(page: Page) {
+  await page
+    .getByRole('textbox', { name: 'Your answer' })
+    .fill('Our nightly job kept failing, so I split it into small steps that could run again.');
+  await press(page.getByRole('button', { name: 'Get feedback' }));
+}
+
+export async function toPracticeFeedback(page: Page) {
+  await toPracticeQuestion(page);
+  await answerPractice(page);
+  // Only once all of it is there.
+  await page.getByRole('button', { name: 'Change my answer' }).waitFor();
+  await settled(page);
+}
+
+export async function toPracticeSummary(page: Page) {
+  await toPracticeFeedback(page);
+  await press(page.getByRole('button', { name: 'Next question' }));
+  await page.getByText('Question 2 of 6').waitFor();
+  await press(page.getByRole('button', { name: 'Skip this question' }));
+  await page.getByText('Question 3 of 6').waitFor();
+  await press(page.getByRole('button', { name: 'End practice' }));
+  await page.getByText('Prepare one short story about Kubernetes.').waitFor();
+  await page.getByText('Going over your answers…').first().waitFor({ state: 'detached' });
+  await settled(page);
 }
 
 export async function askChat(page: Page, message: string) {

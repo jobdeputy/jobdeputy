@@ -286,4 +286,19 @@ describe('Your own AI key (#197, #848)', () => {
       expect(within(card('OpenAI')).getByText('Ready')).toBeTruthy();
     },
   );
+
+  it('takes back the agreement to interview prep alone (#1213)', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0 });
+    await api.request('PUT', '/me/ai-keys/openai', {
+      ...{ apiKey: OPENAI_KEY, modelId: 'gpt-6-luna', consent: true, chatConsent: true },
+    });
+    await api.request('PUT', '/me/ai-keys/openai', { practiceConsent: true });
+    await renderPage(api, { chat: true });
+    const name = 'Stop using it for interview prep for OpenAI';
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByRole('button', { name })).toBeNull());
+    const { keys } = await api.request<{ keys: object[] }>('GET', '/me/ai-keys');
+    expect(keys).toEqual([expect.not.objectContaining({ practiceConsentAt: expect.anything() })]);
+    expect(keys).toEqual([expect.objectContaining({ chatConsentAt: expect.any(String) })]);
+  });
 });

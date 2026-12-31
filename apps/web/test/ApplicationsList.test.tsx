@@ -8,8 +8,12 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
 import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
+import { ChatContext } from '../src/lib/chat/service.ts';
 import { navigate } from '../src/lib/router.ts';
 import { readOut } from './facts-read.ts';
+
+/** #1213: the site has no chat, so no interview practice, as in prod. */
+const noChat = async () => null;
 
 /** A link pressed here never navigates (happy-dom would open the employer's real page). */
 function stayHere(event: MouseEvent) {
@@ -70,9 +74,11 @@ function renderPage(api: FakeApi, pageSize?: number) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <ApplicationNotesContext.Provider value={false}>
-          <ApplicationsPage pageSize={pageSize} />
-        </ApplicationNotesContext.Provider>
+        <ChatContext.Provider value={noChat}>
+          <ApplicationNotesContext.Provider value={false}>
+            <ApplicationsPage pageSize={pageSize} />
+          </ApplicationNotesContext.Provider>
+        </ChatContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
@@ -522,9 +528,11 @@ describe('Applications (#52 PR D)', () => {
     render(
       <QueryClientProvider client={queries}>
         <ApiContext.Provider value={api}>
-          <ApplicationNotesContext.Provider value={false}>
-            <ApplicationsPage />
-          </ApplicationNotesContext.Provider>
+          <ChatContext.Provider value={noChat}>
+            <ApplicationNotesContext.Provider value={false}>
+              <ApplicationsPage />
+            </ApplicationNotesContext.Provider>
+          </ChatContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
@@ -944,9 +952,11 @@ describe('a card opens its job (#121 slice 7)', () => {
     render(
       <QueryClientProvider client={queries}>
         <ApiContext.Provider value={api}>
-          <ApplicationNotesContext.Provider value={false}>
-            <ApplicationsPage />
-          </ApplicationNotesContext.Provider>
+          <ChatContext.Provider value={noChat}>
+            <ApplicationNotesContext.Provider value={false}>
+              <ApplicationsPage />
+            </ApplicationNotesContext.Provider>
+          </ChatContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
