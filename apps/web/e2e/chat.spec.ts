@@ -66,7 +66,7 @@ test('without a key it says so, and its links open the app’s own pages', async
   await expectFits(page);
   await expectNoAccessibilityViolations(page);
   await press(chatPanel(page).getByRole('link', { name: 'What is waiting on me?' }));
-  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await openChat(page);
   await toKeyGuide(page);

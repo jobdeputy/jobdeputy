@@ -1,15 +1,20 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import {
+  insightLine,
+  StatRow,
+  TILE,
+  TileTitle,
+} from '@/components/dashboard/dashboard-numbers.tsx';
+import { stageCounts, thisWeekByDay, weeklySent } from '@/components/dashboard/dashboard-stats.ts';
 import { Panda } from '@/components/deputy/panda.tsx';
 import { useGaze } from '@/components/deputy/use-gaze.ts';
 import { BriefcaseIcon, DocumentIcon, SparkIcon } from '@/components/icons.tsx';
 import { followUpDue } from '@/components/jobs/follow-up-section.tsx';
-import { insightLine, StatRow, TILE, TileTitle } from '@/components/today/dashboard-numbers.tsx';
-import { stageCounts, thisWeekByDay, weeklySent } from '@/components/today/dashboard-stats.ts';
 import { copy, fill, plural } from '@/copy/index.ts';
 import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
 import { cn } from '@/lib/utils.ts';
 
-const text = copy.today.dashboard;
+const text = copy.dashboard.overview;
 
 /** A notification: for the person (from their own data), or from JobDeputy (to everyone, #1215). */
 export interface Notice {
@@ -36,7 +41,7 @@ export interface ToDoTab {
  * a JobDeputy notice that needs action; the numbers, each opening Applications at that stage;
  * the To-do (due now, and dated later: #1224) beside What's new (#1215); then new jobs that fit
  * beside the latest changes to the applications. Every number and row is the person's own data;
- * the page builds the rows (TodayItem), so what each does is said where it is read.
+ * the page builds the rows (TodoItem), so what each does is said where it is read.
  */
 export function Dashboard({
   root,
@@ -118,7 +123,7 @@ export function Dashboard({
         >
           {found && (
             <Panel
-              id="today-found"
+              id="dashboard-found"
               icon={<BriefcaseIcon className="size-5" />}
               title={text.found.title}
               count={found.count}
@@ -129,7 +134,7 @@ export function Dashboard({
           )}
           {showActivity && (
             <Panel
-              id="today-activity"
+              id="dashboard-activity"
               icon={<SparkIcon className="size-5" />}
               title={text.activity.title}
             >
@@ -224,7 +229,7 @@ function Header({
           })}
         </p>
         <h1
-          id="today-title"
+          id="dashboard-title"
           tabIndex={-1}
           ref={heading}
           className="m-0 font-display text-[1.75rem] leading-tight font-medium tracking-[-0.04em] text-balance outline-none [overflow-wrap:anywhere]"
@@ -312,7 +317,7 @@ function ToDo({ today, upcoming, foot }: { today: ToDoTab; upcoming: ToDoTab; fo
   const shown = tab === 'today' ? today : upcoming;
   return (
     <Panel
-      id="today-review"
+      id="dashboard-review"
       icon={<DocumentIcon className="size-5" />}
       title={text.todo.title}
       end={
@@ -360,7 +365,7 @@ function ToDo({ today, upcoming, foot }: { today: ToDoTab; upcoming: ToDoTab; fo
 /** The newest notifications, as the bell holds them, each marked for whom it is. */
 function WhatsNew({ notices }: { notices: Notice[] }) {
   return (
-    <Panel id="today-news" icon={<SparkIcon className="size-5" />} title={text.notices.title}>
+    <Panel id="dashboard-news" icon={<SparkIcon className="size-5" />} title={text.notices.title}>
       {notices.length === 0 ? (
         <Empty>{text.notices.empty}</Empty>
       ) : (

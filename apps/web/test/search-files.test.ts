@@ -15,6 +15,8 @@ describe('robots.txt (#604)', () => {
       WEB_SIGN_IN_CALLBACK_PATH,
     ];
     expect(appPaths.filter((path) => !disallowed(path))).toEqual([]);
+    // #1245: the Dashboard's address before, too.
+    expect(disallowed('/today')).toBe(true);
     for (const path of APP_ONLY_PATHS) expect(robotsTxt()).toContain(`\nDisallow: ${path}\n`);
   });
 

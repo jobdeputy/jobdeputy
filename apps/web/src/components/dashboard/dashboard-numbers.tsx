@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react';
 import {
+  type OverviewStage,
+  type StageCounts,
+  weekChange,
+} from '@/components/dashboard/dashboard-stats.ts';
+import {
   BriefcaseIcon,
   ChatIcon,
   ClipboardIcon,
   FlagIcon,
   SparkIcon,
 } from '@/components/icons.tsx';
-import {
-  type OverviewStage,
-  type StageCounts,
-  weekChange,
-} from '@/components/today/dashboard-stats.ts';
 import { copy, fill } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils.ts';
 /** Applications' path (`APPLICATIONS_TAB.path`). */
 const APPLICATIONS_PATH = '/applications';
 
-const text = copy.today.dashboard;
+const text = copy.dashboard.overview;
 
 /** The dashboard's cards: the page's own surface, rounder and lighter than a Section. */
 export const TILE = 'min-w-0 rounded-[22px] border border-line-soft bg-surface p-4 shadow-panel';

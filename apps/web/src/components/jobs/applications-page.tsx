@@ -153,7 +153,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   useEffect(() => {
     if (left) close();
   }, [left, openId]);
-  // #850: what the card opened its job at (its follow-up, from its next thing). #855: Today's
+  // #850: what the card opened its job at (its follow-up, from its next thing). #855: the Dashboard's
   // button opens it there too, by its address.
   const [openedAt, setOpenedAt] = useState<'follow-up' | undefined>(() =>
     openId !== null && window.location.hash === FOLLOW_UP_HASH ? 'follow-up' : undefined,
@@ -723,7 +723,7 @@ function inStage(row: JobSummary, stage: Stage): boolean {
 
 /** #1219: All, then one tab per stage: links (`?stage=`), so Back and the dashboard reach each. */
 function StageTabs({ rows, stage }: { rows: readonly JobSummary[]; stage: Stage | undefined }) {
-  const stats = copy.today.dashboard.stats;
+  const stats = copy.dashboard.overview.stats;
   // On a phone the row scrolls sideways: the chosen tab is brought into view.
   const nav = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the chosen tab changes.

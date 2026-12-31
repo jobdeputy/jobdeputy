@@ -1,11 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  DASHBOARD_TITLE,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
   FIRST_STEP,
   moveToStep,
   openHome,
-  TODAY_TITLE,
   tickTerms,
 } from './checks.ts';
 import { findBox, openPlace, openProfileSection, openSection, openSettings } from './screens.ts';
@@ -127,11 +127,11 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   });
   await expectNoAccessibilityViolations(page);
   await press(page.getByRole('button', { name: 'Confirm and start searching' }));
-  // Today (#855), where the app opens: at its own address, named in the tab, passing axe.
-  await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeFocused({
+  // The Dashboard (#855), where the app opens: at its own address, named in the tab, passing axe.
+  await expect(page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeFocused({
     timeout: 15_000,
   });
-  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page).toHaveTitle('Dashboard · JobDeputy');
   await expect(page.getByRole('button', { name: /^Keep this job: / }).first()).toBeVisible();
   await expectNoAccessibilityViolations(page);

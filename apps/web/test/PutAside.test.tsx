@@ -11,9 +11,9 @@ import {
 } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DashboardPage } from '../src/components/dashboard/dashboard-page.tsx';
 import { useKeepJob } from '../src/components/jobs/first-jobs.tsx';
 import { MatchesPage } from '../src/components/jobs/matches-page.tsx';
-import { TodayPage } from '../src/components/today/today-page.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { FirstJob, FirstJobsReply } from '../src/lib/api/first-jobs.ts';
@@ -406,7 +406,7 @@ describe('a job put aside is never offered again (#1037)', () => {
     expect(region.queryByText(/Tailspin Toys/)).toBeNull();
   });
 
-  it('not on Today either, nor before it is known which jobs those are', async () => {
+  it('not on the Dashboard either, nor before it is known which jobs those are', async () => {
     let failing = true;
     const { api, show } = await open({
       crawled: false,
@@ -417,7 +417,7 @@ describe('a job put aside is never offered again (#1037)', () => {
       },
     });
     cleanup();
-    show(<TodayPage profile={{ version: 1 } as Profile} checkEvery={10} />);
+    show(<DashboardPage profile={{ version: 1 } as Profile} checkEvery={10} />);
     const button = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.queryByText('Tailspin Toys')).toBeNull();
     failing = false;

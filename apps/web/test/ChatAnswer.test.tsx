@@ -60,7 +60,7 @@ describe('an answer read out', () => {
   it('has the words shown, and none of the marks around them', () => {
     expect(
       spokenAnswer(
-        `Two **jobs**:\n\n2. **Acme** [here](/today)\n3. \`npm\`\n\n- one\n\nSee ${HERE}/matches. Not [x](https://evil.example/).`,
+        `Two **jobs**:\n\n2. **Acme** [here](/dashboard)\n3. \`npm\`\n\n- one\n\nSee ${HERE}/matches. Not [x](https://evil.example/).`,
       ),
     ).toBe(
       'Two jobs:\n2. Acme here\n3. npm\none\nSee Jobs for you. Not x (https://evil.example/).',
@@ -71,17 +71,21 @@ describe('an answer read out', () => {
 describe('a link to the app', () => {
   it('opens its page in the app, named by the page', () => {
     const { onOpen } = show(
-      `See ${HERE}/matches. Or ${HERE}/matches/abc-1, or [your answers](/profile), **[here](${HERE}/today)**.`,
+      `See ${HERE}/matches. Or ${HERE}/matches/abc-1, or [your answers](/profile), **[here](${HERE}/dashboard)**.`,
     );
     const links = screen.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Jobs for you', '/matches'],
       ['Open this job', '/matches/abc-1'],
       ['your answers', '/profile'],
-      ['here', '/today'],
+      ['here', '/dashboard'],
     ]);
     fireEvent.click(links[1] as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith(expect.anything(), '/matches/abc-1');
+  });
+
+  it('still opens the Dashboard at its address before, in an earlier answer (#1245)', () => {
+    expect(appPage(`${HERE}/today`)).toEqual({ path: '/today', label: 'Dashboard' });
   });
 
   it('is never one that fills something in, or lets an assistant in', () => {

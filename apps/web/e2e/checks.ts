@@ -233,13 +233,13 @@ export async function skipToReview(page: Page) {
   }).toPass({ timeout: 20_000 });
 }
 
-/** #855: Today's title, the greeting for the page's time of day: the screen the app opens on. */
-export const TODAY_TITLE = /^Good (morning|afternoon|evening)[,.]/;
+/** #855: the Dashboard's title, the greeting for the page's time of day: the screen the app opens on. */
+export const DASHBOARD_TITLE = /^Good (morning|afternoon|evening)[,.]/;
 
-/** #473: the profile check confirmed (its name from the résumé): the app opens on Today (#855). */
+/** #473: the profile check confirmed (its name from the résumé): the app opens on the Dashboard (#855). */
 export async function confirmProfile(page: Page) {
   await press(page.getByRole('button', { name: 'Confirm and start searching' }));
-  await serverWork(page, page.getByRole('heading', { level: 1, name: TODAY_TITLE }));
+  await serverWork(page, page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE }));
 }
 
 /**

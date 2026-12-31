@@ -1,7 +1,15 @@
 import { copy } from '@/copy/index.ts';
 
 /** #855: the deputy's briefing: what needs the person, new jobs that fit, and what waits. */
-export const TODAY_PAGE = { path: '/today', label: copy.nav.today } as const;
+export const DASHBOARD_PAGE = { path: '/dashboard', label: copy.nav.dashboard } as const;
+
+/** #1245: addresses that moved, still in bookmarks and earlier chat answers: where each is now. */
+const MOVED = new Map<string, string>([['/today', DASHBOARD_PAGE.path]]);
+
+/** Where the page at `path` is now, when it moved. */
+export function movedTo(path: string): string | undefined {
+  return MOVED.get(path);
+}
 
 /** #1217: Ask deputy, the in-app chat, where the site has one (components/chat/chat.tsx). */
 export const ASK_PAGE = { path: '/ask', label: copy.sideMenu.deputy } as const;
@@ -10,7 +18,7 @@ export const ASK_PAGE = { path: '/ask', label: copy.sideMenu.deputy } as const;
  * Where the app opens: after signing in, after the set-up, and at an address that is no page. The
  * one place that says so.
  */
-export const HOME_PAGE = TODAY_PAGE;
+export const HOME_PAGE = DASHBOARD_PAGE;
 
 /**
  * The tabs of Jobs (#52, #853): Jobs for you (the jobs found) and Find jobs

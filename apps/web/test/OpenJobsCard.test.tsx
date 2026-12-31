@@ -1,9 +1,9 @@
 import type { CountedJobs, SearchCounts } from '@jobdeputy/shared/search-counts';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OpenJobsCard } from '../src/components/today/open-jobs-card.tsx';
+import { OpenJobsCard } from '../src/components/dashboard/open-jobs-card.tsx';
 
-/** #1025: the card on Today that says how many open jobs the saved search finds. */
+/** #1025: the card on the Dashboard that says how many open jobs the saved search finds. */
 
 afterEach(cleanup);
 
@@ -32,7 +32,7 @@ const lines = (container: HTMLElement) =>
 const skills = () =>
   screen.getAllByRole('listitem').map((row) => [...row.children].map((cell) => cell.textContent));
 
-describe('What’s out there, on Today (#1025)', () => {
+describe('What’s out there, on the Dashboard (#1025)', () => {
   it.each([
     ['there are no counts', undefined],
     ['no job matches', counts({ matching: NONE, addable: NONE })],

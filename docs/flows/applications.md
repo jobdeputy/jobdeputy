@@ -101,7 +101,7 @@ sequenceDiagram
 ```
 
 - **It never comes back by itself.** The mark is on the person's own job (`jobs` `putAside`), which no crawl, scoring run or daily pick writes. While its posting is open the job has no expiry, so a later crawl finds it and never saves it as new. Once the posting closes, it goes after 7 days, as any closed job. A job added without a page to read again (pasted, or one of the daily picks) is never seen to close, so it stays until the account is deleted.
-- **Where it is left out:** Jobs for you, Today and its counts, the companies and jobs lists, the daily picks and their email, a tailoring's and a letter's choice of jobs, and the open jobs Today and an empty Jobs for you offer. Find jobs still lists the posting: there, *Keep this job* brings the job back.
+- **Where it is left out:** Jobs for you, the Dashboard and its counts, the companies and jobs lists, the daily picks and their email, a tailoring's and a letter's choice of jobs, and the open jobs the Dashboard and an empty Jobs for you offer. Find jobs still lists the posting: there, *Keep this job* brings the job back.
 - **Its company's place** is freed at once; the next job at that company comes in with the next crawl. A job brought back takes its place again. If a crawl filled it meanwhile, or a filter now leaves the job out, the app says it isn't in Jobs for you.
 - **Not a stage.** `status` stays `new`. An application can't be put aside (409 `already-applied`), and applying removes the mark.
 - **The web app only.** The change goes on the follow-up's route, which only a web sign-in may use: what a person says of a job of theirs. It has a body of its own, so neither changes the other. Assistants, the extension and the in-app chat can't put a job aside, bring it back or read why: the job is not in what they list. The audit says a job was put aside or brought back, never the reason.
@@ -148,9 +148,9 @@ sequenceDiagram
 - **The job's own Undo** brings back the job, not the setting: if its company is now left out, the app says that the job isn't in Jobs for you.
 - **Failures:** settings that didn't load give no offer. A save that failed says so and can be pressed again; one whose answer was lost is read again to see whether it went through.
 
-## Today, the home screen (#855)
+## The Dashboard, the home screen (#855)
 
-The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read, and the list of what waits for a review (`components/today/`): no AI call, nothing stored, and nothing here applies for the person or starts a tailoring run.
+The app opens on the Dashboard (`/dashboard`, called Today and at `/today` before #1245, which still leads there; `HOME_PAGE` in `components/jobs/tabs.ts`): a greeting, up to three sentences, then up to three lists. It is worked out in the browser from what Matches and Applications already read, and the list of what waits for a review (`components/dashboard/`): no AI call, nothing stored, and nothing here applies for the person or starts a tailoring run.
 
 | List | What is in it, in order | Its button |
 |---|---|---|
@@ -161,7 +161,7 @@ The app opens on Today (`/today`; `HOME_PAGE` in `components/jobs/tabs.ts`): a g
 - **The sentences** (`briefing.ts`) are fixed patterns filled with the lists' counts, the most urgent first: follow-ups due, résumés to review, jobs ready to apply to, new jobs, applications waiting. With none: *Nothing needs you today.* and the way to Find jobs. A list cut at 5 says how many there are.
 - **What changed** since the last visit is said by the order and a *New* mark (kept or posted in the last 7 days): when the person last came is not stored.
 - **Where a job stands** is the pane's own rule (above), from the job itself (its `match` says a résumé is ready), what waits for a review (below), and the résumés the app has read since it opened. A run at work that was started elsewhere is known only once the company's job was opened.
-- **What waits for a review** (#889) is `GET /me/tailorings?waiting=review` ([its rules](tailoring.md)), read each time Today opens and when a run it follows ends. So an assistant's draft shows on the first load. `withWaiting` (`today-items.ts`) puts it together with what the app read:
+- **What waits for a review** (#889) is `GET /me/tailorings?waiting=review` ([its rules](tailoring.md)), read each time the Dashboard opens and when a run it follows ends. So an assistant's draft shows on the first load. `withWaiting` (`todo-items.ts`) puts it together with what the app read:
   - What the app read of a résumé since it opened counts, whichever answer came last: one looked at, approved, edited or used in this visit doesn't come back from an older list. The list adds only those not read, or seen still being made.
   - A company's own résumé that a whole list leaves out was reviewed before (edited, approved or applied with): its jobs are ones to apply to. A cut list says nothing of what it leaves out.
   - A résumé that was reviewed isn't asked about again for a job it is below 80% for: that job is one to apply to (the pane says it is below 80%, and offers both).

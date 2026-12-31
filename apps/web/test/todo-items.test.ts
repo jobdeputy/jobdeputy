@@ -11,7 +11,7 @@ import {
   standing,
   waitingApplications,
   withWaiting,
-} from '../src/components/today/today-items.ts';
+} from '../src/components/dashboard/todo-items.ts';
 import type { JobSummary } from '../src/lib/api/jobs.ts';
 import type { Tailoring, WaitingTailorings } from '../src/lib/api/tailorings.ts';
 
@@ -49,7 +49,7 @@ const match = (resumeDocumentId: string, score = 90) => ({
 const never = () => false;
 const always = () => true;
 
-describe('where a job stands on Today', () => {
+describe('where a job stands on the Dashboard', () => {
   it.each<[string, JobSummary, Parameters<typeof standing>[1], (id: string) => boolean, string]>([
     ['nothing made yet', job('a'), {}, never, 'new'],
     ['a résumé not looked at', job('a', match('r1')), {}, never, 'review'],
@@ -222,7 +222,7 @@ const at = (stage: StandingJob['stage'], id: string, more: Partial<StandingJob> 
   ({ job: job(id), stage, ...more }) as StandingJob;
 const ids = (jobs: { jobId: string }[]) => jobs.map((each) => each.jobId);
 
-describe('Today’s lists', () => {
+describe('the Dashboard’s lists', () => {
   it('asks about one résumé once, at the first of its jobs; then the ones to apply to', () => {
     const { review, apply } = jobsToAct([
       at('review', 'a', { documentId: 'r1' }),

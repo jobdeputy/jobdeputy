@@ -22,10 +22,10 @@ export function MenuEnd({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null;
 }
 
-/** #1204: where Ask deputy goes in the side menu, after Today (set by SignedInLayout). */
+/** #1204: where Ask deputy goes in the side menu, after the Dashboard (set by SignedInLayout). */
 export const MenuDeputySlot = createContext<HTMLElement | null>(null);
 
-/** #1204: puts its child in the side menu, after Today (the chat's button there). */
+/** #1204: puts its child in the side menu, after the Dashboard (the chat's button there). */
 export function MenuDeputy({ children }: { children: ReactNode }) {
   const slot = useContext(MenuDeputySlot);
   return slot ? createPortal(children, slot) : null;

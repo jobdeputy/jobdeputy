@@ -433,7 +433,7 @@ export function useApplications(
  * #869: every application, read to the end by itself, a page after another, so a due follow-up on an
  * old one is never missed. `data` has what is read so far. `loadingRest`: more is on its way;
  * `restFailed`: a later page didn't load (what was read stays, and it waits for `retryRest`).
- * Shared by Applications and Today.
+ * Shared by Applications and the Dashboard.
  */
 export function useAllApplications(pageSize?: number) {
   const apps = useApplications(pageSize);

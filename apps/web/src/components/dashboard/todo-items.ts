@@ -9,7 +9,7 @@ import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
 import { isTailoring, type Tailoring, type WaitingTailorings } from '@/lib/api/tailorings.ts';
 
 /**
- * #855: what Today lists, from what Jobs for you and Applications already read: pure rules, each
+ * #855: what the Dashboard lists, from what Jobs for you and Applications already read: pure rules, each
  * with its test. Where a job stands is the job pane's own rule (`jobNextStep`, #854).
  */
 

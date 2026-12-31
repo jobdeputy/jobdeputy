@@ -150,7 +150,7 @@ export interface WaitingTailorings {
 
 export const waitingTailoringsKey = ['waiting-tailorings'] as const;
 
-/** The list Today reads, once each time it opens (and when a run it follows ends: `RunWatcher`). */
+/** The list the Dashboard reads, once each time it opens (and when a run it follows ends: `RunWatcher`). */
 export function useWaitingTailorings() {
   const api = useApi();
   const query = new URLSearchParams({ waiting: 'review' } satisfies WaitingQuery);

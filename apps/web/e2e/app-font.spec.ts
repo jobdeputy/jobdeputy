@@ -78,7 +78,7 @@ test('the way to sign in keeps the public pages’ font (#1251)', async ({ page 
 // Inter is wider than Arial: "Interview" was cut to "Intervi…" on a 320px phone.
 test('the dashboard’s five numbers keep their whole names (#1251)', async ({ page }) => {
   test.setTimeout(120_000);
-  const today = SCREENS.find((screen) => screen.name === 'today');
+  const today = SCREENS.find((screen) => screen.name === 'dashboard');
   if (!today) throw new Error('There is no today screen.');
   await showScreen(page, today);
   const cut = await page

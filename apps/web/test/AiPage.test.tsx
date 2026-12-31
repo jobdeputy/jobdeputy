@@ -7,7 +7,7 @@ import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { ChatContext } from '../src/lib/chat/service.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -177,7 +177,7 @@ describe('Your own AI key (#197, #848)', () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(auth, {}, api);
-    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+    await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
     await chooseFromAccountMenu('Settings');
     fireEvent.click(await screen.findByRole('link', { name: /^Your own AI key/ }));
     const title = await screen.findByRole('heading', { level: 1, name: 'Your own AI key' });

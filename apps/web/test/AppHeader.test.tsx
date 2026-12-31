@@ -5,7 +5,7 @@ import { createFakeChat } from '../src/lib/api/fake-chat.ts';
 import { type ApiClient, ApiError } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -13,14 +13,14 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-/** Someone set up, on Today; the chat on when `chat`. */
-async function openToday({
+/** Someone set up, on the Dashboard; the chat on when `chat`. */
+async function openDashboard({
   chat = false,
   premium = false,
   setUp,
   waiting,
-  path = '/today',
-  title = TODAY_TITLE,
+  path = '/dashboard',
+  title = DASHBOARD_TITLE,
 }: {
   chat?: boolean;
   premium?: boolean;
@@ -66,7 +66,7 @@ const searchBox = () => screen.getByRole('combobox', { name: 'Search jobs' });
 
 describe('the app header (#1204)', () => {
   it('shows the logo, search, the bell and the account button', async () => {
-    const { header } = await openToday({ chat: true });
+    const { header } = await openDashboard({ chat: true });
     expect(header.getByRole('combobox', { name: 'Search jobs' })).toBeTruthy();
     // The prototype's account button: the name and the plan.
     const account = header.getByRole('button', {
@@ -79,8 +79,8 @@ describe('the app header (#1204)', () => {
     expect(within(account).getByText('Free access')).toBeTruthy();
     // #1233: one background behind the header, the menu and the page: no colour patches of their own.
     expect(screen.queryAllByTestId('frame-fields')).toHaveLength(0);
-    // The logo opens Today, with no tagline beside the name.
-    expect(header.getByRole('link', { name: 'JobDeputy' }).getAttribute('href')).toBe('/today');
+    // The logo opens the Dashboard, with no tagline beside the name.
+    expect(header.getByRole('link', { name: 'JobDeputy' }).getAttribute('href')).toBe('/dashboard');
     expect(header.queryByText('Your job search partner')).toBeNull();
     // The chat opens from the menu, not from here.
     expect(await screen.findAllByRole('link', { name: 'Ask deputy' })).not.toHaveLength(0);
@@ -94,14 +94,14 @@ describe('the app header (#1204)', () => {
   });
 
   it('says Premium in the account button, with no badge beside it, for the premium tier', async () => {
-    const { header } = await openToday({ premium: true });
+    const { header } = await openDashboard({ premium: true });
     const account = accountButton();
     await waitFor(() => expect(account.textContent).toContain('Premium'));
     expect(header.getAllByText('Premium')).toHaveLength(1);
   });
 
   it('puts the app on one background: the three soft colours across the top, fading down (#1233)', async () => {
-    const { header } = await openToday();
+    const { header } = await openDashboard();
     // The page's frame, which holds the header, the menu and the page.
     const frame = screen.getByRole('banner').parentElement as HTMLElement;
     // Green, blue, orange from left to right, as the public header; token colours only.
@@ -120,7 +120,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('is clear at the top, and frosted once the page scrolls under it', async () => {
-    await openToday();
+    await openDashboard();
     const banner = screen.getByRole('banner');
     expect(banner.className).toContain('sticky');
     expect(banner.className).not.toContain('backdrop-blur');
@@ -131,7 +131,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('has the prototype’s account menu, in its order, with the AI in use first', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.keyDown(accountButton(), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
     expect(await within(menu).findByText('Using JobDeputy’s free AI runs')).toBeTruthy();
@@ -167,7 +167,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('says which own key is in use, by its last 4 characters only', async () => {
-    await openToday({
+    await openDashboard({
       setUp: async (api) => {
         await api.request('PUT', '/me/ai-keys/openai', {
           apiKey: `sk-test-${'x'.repeat(24)}1234`,
@@ -184,7 +184,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('reads the AI in use only once the menu opens, so no page loads it (#889)', async () => {
-    const { request } = await openToday();
+    const { request } = await openDashboard();
     const aiReads = () =>
       request.mock.calls.filter(([, path]) => String(path).startsWith('/me/ai-')).length;
     expect(aiReads()).toBe(0);
@@ -194,7 +194,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('opens Profile and Settings from the menu', async () => {
-    await openToday();
+    await openDashboard();
     await chooseFromAccountMenu('Settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(window.location.pathname).toBe('/settings');
@@ -203,7 +203,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('has no footer on an app page: its links are in the account menu (#1211, #1219)', async () => {
-    await openToday();
+    await openDashboard();
     expect(screen.queryByRole('contentinfo')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Help and privacy' })).toBeNull();
     await chooseFromAccountMenu('Settings');
@@ -215,7 +215,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('gives the focus to the page opened from the account menu, not back to its button', async () => {
-    await openToday();
+    await openDashboard();
     await chooseFromAccountMenu('Profile');
     const title = await screen.findByRole('heading', { level: 1, name: /knows about you/ });
     await waitFor(() => expect(document.activeElement).toBe(title));
@@ -224,13 +224,13 @@ describe('the app header (#1204)', () => {
   });
 
   it('opens Report a problem from the account menu', async () => {
-    await openToday();
+    await openDashboard();
     await chooseFromAccountMenu('Report a problem');
     expect(await screen.findByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
   });
 
   it('switches night on and off from the menu, and keeps the choice', async () => {
-    await openToday();
+    await openDashboard();
     await chooseFromAccountMenu('Night mode');
     await waitFor(() => expect(localStorage.getItem('jd-landing-mode')).toBe('night'));
     // The menu stays open after the switch, so it can be switched back at once.
@@ -243,14 +243,14 @@ describe('the app header (#1204)', () => {
   });
 
   it('signs out from the menu', async () => {
-    const { auth } = await openToday();
+    const { auth } = await openDashboard();
     const signOut = vi.spyOn(auth, 'signOut');
     await chooseFromAccountMenu('Sign out');
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
   });
 
   it('hands words that name nothing here to Find jobs, which opens and searches for them', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.change(searchBox(), { target: { value: 'software engineer $150k' } });
     fireEvent.submit(searchBox().closest('form') as HTMLFormElement);
     await waitFor(() => expect(window.location.pathname).toBe('/search'));
@@ -263,14 +263,14 @@ describe('the app header (#1204)', () => {
   });
 
   it('sends nothing for an empty search, and stays on the page', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.submit(searchBox().closest('form') as HTMLFormElement);
-    expect(window.location.pathname).toBe('/today');
+    expect(window.location.pathname).toBe('/dashboard');
     expect(document.activeElement).toBe(searchBox());
   });
 
   it('goes to the search on /, but not while the person is typing elsewhere', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.keyDown(document.body, { key: '/' });
     expect(document.activeElement).toBe(searchBox());
     searchBox().blur();
@@ -283,7 +283,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('finds the app’s pages by their names and other words, and opens the one chosen', async () => {
-    await openToday();
+    await openDashboard();
     const type = (value: string) => fireEvent.change(searchBox(), { target: { value } });
     type('api key');
     expect(names()).toEqual(['Your own AI key', 'Find new jobs for “api key”']);
@@ -302,7 +302,7 @@ describe('the app header (#1204)', () => {
     ['delete account', '/settings#delete-account'],
     ['target roles', '/profile#preferences-roles'],
   ])('finds “%s” where it is now', async (words, address) => {
-    await openToday();
+    await openDashboard();
     fireEvent.change(searchBox(), { target: { value: words } });
     fireEvent.keyDown(searchBox(), { key: 'Enter' });
     fireEvent.submit(searchBox().closest('form') as HTMLFormElement);
@@ -310,7 +310,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('finds the person’s own jobs', async () => {
-    await openToday({ path: '/settings', title: 'Settings', setUp: search });
+    await openDashboard({ path: '/settings', title: 'Settings', setUp: search });
     fireEvent.change(searchBox(), { target: { value: 'acme' } });
     const mine = await screen.findByRole('group', { name: 'Your jobs' });
     const first = within(mine).getAllByRole('option')[0] as HTMLElement;
@@ -320,7 +320,7 @@ describe('the app header (#1204)', () => {
   });
 
   it('says so when the person’s jobs can’t be read, and still finds the rest', async () => {
-    await openToday({
+    await openDashboard({
       path: '/settings',
       title: 'Settings',
       setUp: async (api) => {
@@ -337,13 +337,13 @@ describe('the app header (#1204)', () => {
   });
 
   it('takes a link straight to Find jobs', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.change(searchBox(), { target: { value: 'boards.greenhouse.io/acme' } });
     expect(names()).toEqual(['Look for jobs at this link']);
   });
 
   it('moves through the results with the arrows, and Escape puts them away', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.change(searchBox(), { target: { value: 'settings' } });
     const chosen = () => screen.getByRole('option', { selected: true }).textContent;
     expect(chosen()).toBe('Settings');
@@ -354,27 +354,27 @@ describe('the app header (#1204)', () => {
     );
     fireEvent.keyDown(searchBox(), { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(window.location.pathname).toBe('/today');
+    expect(window.location.pathname).toBe('/dashboard');
   });
 
   it('says on the bell how many things need the person, and opens where to do them', async () => {
-    await openToday({ path: '/settings', title: 'Settings', waiting: 3 });
+    await openDashboard({ path: '/settings', title: 'Settings', waiting: 3 });
     const bell = await screen.findByRole('button', { name: 'Notifications, 3 new' });
     fireEvent.keyDown(bell, { key: 'Enter' });
     fireEvent.click(
       await screen.findByRole('menuitem', { name: '3 résumés are ready for you to review' }),
     );
-    await waitFor(() => expect(window.location.pathname).toBe('/today'));
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
   });
 
   it('says on the bell when nothing needs the person', async () => {
-    await openToday();
+    await openDashboard();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Notifications' }), { key: 'Enter' });
     expect(await screen.findByText('You’re all caught up.')).toBeTruthy();
   });
 
   it('the side menu closes to its icons, and the choice is kept (#1219)', async () => {
-    await openToday();
+    await openDashboard();
     const menu = within(screen.getByRole('navigation', { name: 'Primary' }));
     // #1241: open, its Close is in the header beside the logo, so the menu starts right under it.
     expect(menu.queryByRole('button', { name: 'Close sidebar' })).toBeNull();

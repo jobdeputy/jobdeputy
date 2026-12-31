@@ -849,7 +849,7 @@ export function RunWatcher({
     }
     if (!list.data || working) return;
     void queries.invalidateQueries({ queryKey: matchesKey });
-    // #889: Today's list of what waits for a review: the résumé just made may be in it.
+    // #889: the Dashboard's list of what waits for a review: the résumé just made may be in it.
     void queries.invalidateQueries({ queryKey: waitingTailoringsKey });
     onDone(companyKey);
   }, [list.data, list.isError, working, stopped, queries, onDone, companyKey]);

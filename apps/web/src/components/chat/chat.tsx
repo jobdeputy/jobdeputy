@@ -134,7 +134,7 @@ function ChatOf({
   };
   return (
     <>
-      {/* #1204: from md up, after Today in the side menu; on a phone, last in the bar. */}
+      {/* #1204: from md up, after the Dashboard in the side menu; on a phone, last in the bar. */}
       <MenuDeputy>
         <a
           {...link}

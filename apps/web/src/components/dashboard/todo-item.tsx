@@ -4,8 +4,8 @@ import { type Fact, FactLine, factOf } from '@/components/jobs/fact-line.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 
-/** #855: one thing on Today: the job, a line about it, and its one button. */
-export interface TodayItemProps {
+/** #855: one thing on the Dashboard: the job, a line about it, and its one button. */
+export interface TodoItemProps {
   title: string;
   company: string;
   /** The posting, for a job the person doesn't have yet (nothing here shows it to them). */
@@ -31,7 +31,7 @@ export interface TodayItemProps {
   onAct: () => void;
 }
 
-export function TodayItem({
+export function TodoItem({
   title,
   company,
   href,
@@ -46,7 +46,7 @@ export function TodayItem({
   opens = true,
   note,
   onAct,
-}: TodayItemProps) {
+}: TodoItemProps) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line py-4 first:border-t-0 first:pt-0 last:pb-0">
       <div className="grid min-w-0 flex-[1_1_260px] gap-1">

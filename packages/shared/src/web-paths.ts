@@ -6,6 +6,8 @@
  * React code neither of those can import.
  */
 export const APP_ONLY_PATHS = [
+  '/dashboard',
+  // #1245: the Dashboard's address before: the app sends it on (`MOVED`, components/jobs/tabs.ts).
   '/today',
   '/ask',
   '/search',

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { expectNoAccessibilityViolations, TODAY_TITLE } from './checks.ts';
+import { DASHBOARD_TITLE, expectNoAccessibilityViolations } from './checks.ts';
 import { openSettings, toSignedIn } from './screens.ts';
 import { press } from './still.ts';
 
@@ -31,14 +31,14 @@ test('deleting the account signs out at once, and home says so with Create accou
   const note = page.getByRole('status').filter({ hasText: 'Your account is being deleted.' });
   await expect(note).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toHaveCount(0);
   await expectNoAccessibilityViolations(page);
 
   // Back never brings the deleted account's pages into view again.
   await page.goBack();
   await page.waitForTimeout(500);
-  await expect(page.getByRole('heading', { level: 1, name: TODAY_TITLE })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toHaveCount(0);
 });
 

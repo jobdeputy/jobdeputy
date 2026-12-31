@@ -1485,8 +1485,8 @@ export const en = {
     menuTitle: 'Menu',
     /** The sidebar's foot: who is signed in. */
     signedInAs: 'Signed in as',
-    /** #855: where the app opens. #1219: called Dashboard. */
-    today: 'Dashboard',
+    /** #855: where the app opens. */
+    dashboard: 'Dashboard',
     /** #1219: close the side menu to its icons, and open it again. */
     closeSide: 'Close sidebar',
     openSide: 'Open sidebar',
@@ -1993,10 +1993,10 @@ export const en = {
     },
   },
   /**
-   * #855: Today, where the app opens: the deputy's briefing, in fixed sentences (no AI call), then
+   * #855: the Dashboard, where the app opens: the deputy's briefing, in fixed sentences (no AI call), then
    * what needs the person, new jobs that fit, and what waits.
    */
-  today: {
+  dashboard: {
     /** #1241: a profile detail still missing, as a To-do item (opens its form on Profile). */
     profile: {
       where: 'Your profile',
@@ -2018,7 +2018,7 @@ export const en = {
       },
     },
     /** #1219: the dashboard's overview, above the lists: the person's own numbers only. */
-    dashboard: {
+    overview: {
       /** A number card's name for screen readers. */
       open: '{count} {label}: see them',
       stats: {
@@ -3519,9 +3519,9 @@ export const en = {
     loadFailed: 'The invites didn’t load.',
     retry: 'Try again',
   },
-  /** Today (/today): where the app opens. */
-  todayPage: {
-    /** Today's hero: the website's panda film, held on what the deputy is doing now. */
+  /** The Dashboard (/dashboard): where the app opens. */
+  dashboardPage: {
+    /** The Dashboard's hero: the website's panda film, held on what the deputy is doing now. */
     hero: {
       new: {
         speech: 'Hand me your résumé.',
@@ -3669,7 +3669,7 @@ export const en = {
       closed: 'Closed',
       week: '+{count} this week',
     },
-    /** A new person's Today: set-up first. */
+    /** A new person's Dashboard: set-up first. */
     fresh: {
       welcome: 'Welcome, ',
       lead: {
@@ -3683,7 +3683,7 @@ export const en = {
         done: 'All set. Give me a careers page.',
       },
     },
-    /** An active person's Today. */
+    /** An active person's Dashboard. */
     active: {
       caughtUp: 'All caught up. Your deputy is on it.',
       joined: '{matches} · {needs}',
@@ -7773,7 +7773,7 @@ export const en = {
       count: { one: '{count} result', other: '{count} results' },
       /** Other words people type for each page, beside its name. Never shown. */
       also: {
-        today: 'home start briefing follow up',
+        dashboard: 'home start briefing follow up',
         matches: 'matches saved jobs list',
         search: 'search new link company crawl',
         applications: 'applied status interview offer history tracker',

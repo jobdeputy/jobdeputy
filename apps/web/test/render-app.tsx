@@ -14,8 +14,8 @@ import { PutAsideContext } from '../src/lib/put-aside.ts';
 // begins. Read cold inside a file's first test, they used up its first wait on a busy machine (#856).
 import '../src/components/signed-in-pages.tsx';
 
-/** #855: Today's title, the greeting for the time of day here: where the app opens. */
-export const TODAY_TITLE = /^Good (morning|afternoon|evening)[,.]/;
+/** #855: the Dashboard's title, the greeting for the time of day here: where the app opens. */
+export const DASHBOARD_TITLE = /^Good (morning|afternoon|evening)[,.]/;
 
 /**
  * Renders the app with in-memory authentication and API (no Cognito, no network) and waits until

@@ -28,7 +28,7 @@ describe('the app’s layout sizes (#1238)', () => {
       'App.tsx',
       'components/signed-in-layout.tsx',
       'components/signed-in-pages.tsx',
-      'components/today/dashboard.tsx',
+      'components/dashboard/dashboard.tsx',
       'components/jobs/applications-page.tsx',
     ];
     for (const file of files) {
