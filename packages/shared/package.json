@@ -38,6 +38,7 @@
     "./mcp": "./src/mcp.ts",
     "./no-eval": "./src/no-eval.ts",
     "./posting-parts": "./src/posting-parts.ts",
+    "./own-words": "./src/own-words.ts",
     "./profile": "./src/profile.ts",
     "./questions": "./src/questions.ts",
     "./reports": "./src/reports.ts",

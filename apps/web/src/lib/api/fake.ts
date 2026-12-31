@@ -68,6 +68,7 @@ import {
 } from '@jobdeputy/shared/grants';
 import { githubListFromUrl } from '@jobdeputy/shared/lists';
 import { MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
+import { type OwnWords, ownWordsInput } from '@jobdeputy/shared/own-words';
 import {
   addSkillInput,
   createRoleInput,
@@ -1136,6 +1137,32 @@ export function createFakeApi({
           };
           answers.set(key, next);
           audit(me, 'skill_answers.saved', 'skill_answers');
+          return next as T;
+        }
+      }
+      if (path === '/me/own-words') {
+        // As the API (apps/api/src/own-words.ts): one list, versioned, replaced whole; an
+        // unchanged job keeps its time.
+        const key = `${me} ${path}`;
+        const stored = (answers.get(key) as OwnWords | undefined) ?? { version: 0, jobs: [] };
+        if (method === 'GET') return stored as T;
+        if (method === 'PUT') {
+          const checked = ownWordsInput.safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          if (checked.data.version !== stored.version) {
+            throw new ApiError('conflict', { status: 409, code: 'conflict' });
+          }
+          const at = new Date().toISOString();
+          const jobs = checked.data.jobs.map((job) => {
+            const before = stored.jobs.find((each) => each.id === job.id);
+            const same =
+              before &&
+              JSON.stringify({ ...before, ...job, at }) === JSON.stringify({ ...job, at });
+            return same ? before : { ...job, at };
+          });
+          const next = { version: stored.version + 1, jobs };
+          answers.set(key, next);
+          audit(me, 'own_words.saved', 'own_words');
           return next as T;
         }
       }
