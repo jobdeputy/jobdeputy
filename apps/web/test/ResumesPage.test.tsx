@@ -988,13 +988,17 @@ describe('the table of every résumé (#1267)', () => {
   const PLAIN = job('j3', 'Engineer', 'Acme', { match: undefined });
 
   /** The fake API, its Applications answered by `answer` (given the cursor asked for). */
-  function withApplications(answer: (cursor: string | null) => unknown) {
+  function withApplications(
+    answer: (cursor: string | null) => unknown,
+    latest: () => unknown = () => ({ tailorings: [], total: 0 }),
+  ) {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
       if (method === 'GET' && path.startsWith('/me/applications?')) {
         return answer(new URLSearchParams(path.split('?')[1]).get('cursor')) as never;
       }
+      if (path === '/me/tailorings?latest=company') return latest() as never;
       return request(method, path, body);
     });
     return api;
@@ -1028,14 +1032,74 @@ describe('the table of every résumé (#1267)', () => {
     expect(window.location.pathname).toBe('/applications/j2');
   });
 
+  const tailored = (companyKey: string, companyName: string, tailoredScore: number | null) => ({
+    documentId: `t-${companyKey}`,
+    companyKey,
+    companyName,
+    jobIds: ['best', 'next'],
+    status: 'ready',
+    scores: [
+      { jobId: 'next', base: 40, tailored: 81 },
+      { jobId: 'best', base: 50, tailored: tailoredScore },
+    ],
+    createdAt: '2025-03-01T10:00:00.000Z',
+  });
+
+  it('has a company’s résumé as soon as it is tailored, once, with the way to its job', async () => {
+    const globex = GLOBEX[0] as (typeof GLOBEX)[number];
+    const latest = [
+      tailored('greenhouse:umbrella', 'Umbrella', 88),
+      tailored(globex.companyKey, 'Globex', 86),
+    ];
+    await renderPage(
+      ['First.pdf'],
+      withApplications(
+        () => ({ jobs: GLOBEX }),
+        () => ({ tailorings: latest, total: 2 }),
+      ),
+    );
+    await screen.findByText('3 résumés: 1 you added, 2 for companies.');
+    // Globex was applied to: its applications' row, not a second one.
+    expect(names().slice(1)).toEqual(['UmbrellaTailored résumé', 'GlobexTailored résumé']);
+    const row = within(
+      table()
+        .getByRole('rowheader', { name: /^Umbrella/ })
+        .closest('tr') as HTMLElement,
+    );
+    expect(row.getByText('88% match')).toBeTruthy();
+    expect(row.getByText('Tailored Mar 1, 2025')).toBeTruthy();
+    fireEvent.click(row.getByRole('link', { name: 'See the job at Umbrella' }));
+    expect(window.location.pathname).toBe('/matches/best');
+  });
+
+  it('keeps the applied ones when the tailored ones don’t load, says so, and tries again', async () => {
+    let down = true;
+    const api = withApplications(
+      () => ({ jobs: GLOBEX }),
+      () => {
+        if (down) throw new ApiError('server');
+        return { tailorings: [tailored('greenhouse:umbrella', 'Umbrella', null)], total: 1 };
+      },
+    );
+    await renderPage(['First.pdf'], api);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some résumés for companies didn’t load.',
+    );
+    expect(table().getByRole('rowheader', { name: /^Globex/ })).toBeTruthy();
+    expect(screen.queryByText(/^\d+ résumés:/)).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await table().findByRole('rowheader', { name: /^Umbrella/ })).toBeTruthy();
+    // No score that counts: none is made up.
+    expect(screen.queryByText(/^null|NaN/)).toBeNull();
+  });
+
   it('says how many there are, and shows all, only the person’s own, or only the companies’', async () => {
     await renderPage(
       undefined,
       withApplications(() => ({ jobs: GLOBEX })),
     );
-    expect(
-      await screen.findByText('3 résumés: 2 you added, 1 for companies you applied to.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('3 résumés: 2 you added, 1 for companies.')).toBeTruthy();
     expect(show('All 3').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(show('Yours 2'));
     expect(names()).toHaveLength(2);
@@ -1161,8 +1225,6 @@ describe('the table of every résumé (#1267)', () => {
     for (const name of ['All', 'Yours 1', 'For companies']) expect(show(name)).toBeTruthy();
     down = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(
-      await screen.findByText('3 résumés: 1 you added, 2 for companies you applied to.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('3 résumés: 1 you added, 2 for companies.')).toBeTruthy();
   });
 });

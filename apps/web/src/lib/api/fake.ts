@@ -91,6 +91,7 @@ import {
   createTailoringInput,
   editStructuredBody,
   editTailoringBody,
+  latestTailoringsQuery,
   TAILORING_ERRORS,
   tailoringApprovalInput,
   WAITING_TAILORINGS_PAGE,
@@ -1729,6 +1730,19 @@ export function createFakeApi({
             tailorings: waiting.slice(0, WAITING_TAILORINGS_PAGE).map(tailoringView),
             total: waiting.length,
           } as T;
+        }
+        // #1267: the résumé each company has now (`newestForCompanies` in the API).
+        if (query.has('latest')) {
+          if (!latestTailoringsQuery.safeParse(Object.fromEntries(query)).success) {
+            throw new ApiError('invalid', { status: 400 });
+          }
+          const ready = myTailorings.filter(
+            (t) => !unusedDraft(t) && tailoringView(t).status === 'ready',
+          );
+          const newest = ready.filter(
+            (t, i) => ready.findIndex((each) => each.companyKey === t.companyKey) === i,
+          );
+          return { tailorings: newest.map(tailoringView), total: newest.length } as T;
         }
         const companyKey = query.get('companyKey');
         if (!companyKey) throw new ApiError('invalid', { status: 400 });

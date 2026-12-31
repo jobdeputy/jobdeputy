@@ -85,6 +85,15 @@ export const waitingTailoringsQuery = z.strictObject({ waiting: z.literal('revie
 /** #889: the most versions one waiting list gives (`total` counts them all). */
 export const WAITING_TAILORINGS_PAGE = 20;
 
+/**
+ * #1267: the résumé each company has now, across companies (the Résumés page's table):
+ * `GET /me/tailorings?latest=company`. See `newestForCompanies` in the API.
+ */
+export const latestTailoringsQuery = z.strictObject({ latest: z.literal('company') });
+
+/** #1267: the most companies that list gives (`total` counts them all). */
+export const LATEST_TAILORINGS_PAGE = 100;
+
 export const tailoringId = documentId;
 
 /** The queue message: IDs only. */
