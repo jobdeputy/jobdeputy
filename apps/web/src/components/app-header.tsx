@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AI_MODEL_PATH, SETTINGS } from '@/components/app-shell.tsx';
 import { useSignOut } from '@/components/auth/sign-out-button.tsx';
 import type { Mode } from '@/components/landing/day-night.tsx';
+import { MissingMark } from '@/components/missing-mark.tsx';
+import { useDetails } from '@/components/profile/profile-details.ts';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { ReportProblemSheet } from '@/components/report-problem.tsx';
 import {
@@ -15,6 +17,7 @@ import { type AiModel, useAiModel } from '@/lib/api/ai.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import { useTier } from '@/lib/auth/use-tier.ts';
 import { useMenuNavigation } from '@/lib/menu-focus.ts';
+import { FROM_MD, FROM_SM, useMedia } from '@/lib/use-media.ts';
 
 const text = copy.appHeader;
 
@@ -40,19 +43,20 @@ function aiLine(model: AiModel | undefined): string {
 }
 
 /**
- * The menu's first line: the AI in use. Read only once the menu is open (its content is drawn
+ * The AI in use, under its page's name. Read only once the menu is open (its content is drawn
  * then), so no page asks for it on loading.
  */
 function AiStatus() {
   const { data: model } = useAiModel(0);
-  return (
-    <p className="m-0 bg-paper p-[13px] text-xs/snug text-muted-foreground">{aiLine(model)}</p>
-  );
+  return <span className="text-xs/snug font-normal text-muted-foreground">{aiLine(model)}</span>;
 }
 
 /**
- * #1204: the account button (their initials, name and plan; on a phone, the initials) and its menu: the AI
- * the deputy uses, Profile, Settings, Help and support, Report a problem, day or night, and Sign out.
+ * #1204: the account button (their initials, name and plan; on a phone, the initials) and its menu.
+ * #1216: each thing has one place. The menu is about the person: who is signed in, the AI the deputy
+ * uses, Settings and Sign out. What the side menu (from md) or the header's switch (from sm) already
+ * shows is here only on the smaller screens that have neither: Profile, Help, Report a problem, and
+ * day or night.
  */
 export function AccountMenu({
   email,
@@ -71,9 +75,13 @@ export function AccountMenu({
   const [reporting, setReporting] = useState(false);
   const first = typeof profile?.firstName === 'string' ? profile.firstName : '';
   const last = typeof profile?.lastName === 'string' ? profile.lastName : '';
-  const name = `${first} ${last}`.trim() || email;
+  const fullName = `${first} ${last}`.trim();
+  const name = fullName || email;
   const plan = tier === 'premium' ? text.account.premium : text.account.free;
   const { go, onCloseAutoFocus } = useMenuNavigation();
+  const sideMenu = useMedia(FROM_MD);
+  const headerSwitch = useMedia(FROM_SM);
+  const missingRequired = (useDetails() ?? []).some((each) => each.required && !each.done);
   return (
     <>
       <DropdownMenu>
@@ -105,31 +113,61 @@ export function AccountMenu({
             rows split by thin lines, Sign out last in red. */}
         <DropdownMenuContent
           align="end"
+          // Drawn at the end of the page, outside the app's own data-mode.
+          data-mode={mode}
           onCloseAutoFocus={onCloseAutoFocus}
-          className="w-[min(280px,calc(100vw-26px))] gap-0 overflow-hidden p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
+          className="max-h-(--radix-dropdown-menu-content-available-height) w-[min(280px,calc(100vw-26px))] gap-0 overflow-x-hidden overflow-y-auto p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
         >
-          <AiStatus />
-          <DropdownMenuItem onSelect={go('/profile')}>{text.account.profile}</DropdownMenuItem>
+          <div className="grid gap-0.5 bg-paper p-[13px] text-xs/snug text-muted-foreground">
+            {fullName && (
+              <strong className="truncate text-[0.8125rem] font-[720] text-ink">{fullName}</strong>
+            )}
+            <span className="truncate">{email}</span>
+            {/* The button says the plan where it has room for it. */}
+            {!sideMenu && <span>{plan}</span>}
+          </div>
+          {!sideMenu && (
+            <DropdownMenuItem onSelect={go('/profile')}>
+              {text.account.profile}
+              {missingRequired && <MissingMark className="ms-auto" />}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={go(AI_MODEL_PATH)}>
+            <span className="grid gap-0.5">
+              {text.account.aiRow}
+              <AiStatus />
+            </span>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={go(SETTINGS.path)}>{text.account.settings}</DropdownMenuItem>
-          <DropdownMenuItem onSelect={go(AI_MODEL_PATH)}>{text.account.aiRow}</DropdownMenuItem>
-          {/* Help is a public page: in a new tab, so the app stays where it was. */}
-          <DropdownMenuItem asChild>
-            <a href={HELP_PATH} target="_blank" rel="noopener" className="text-ink no-underline">
-              {text.account.help}
-              <span className="sr-only"> {copy.footer.newTabHint}</span>
-            </a>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setReporting(true)}>
-            {text.account.report}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(event) => {
-              event.preventDefault();
-              onToggleMode();
-            }}
-          >
-            {mode === 'night' ? text.account.toDay : text.account.toNight}
-          </DropdownMenuItem>
+          {!sideMenu && (
+            <>
+              {/* Help is a public page: in a new tab, so the app stays where it was. */}
+              <DropdownMenuItem asChild>
+                <a
+                  href={HELP_PATH}
+                  target="_blank"
+                  rel="noopener"
+                  className="text-ink no-underline"
+                >
+                  {text.account.help}
+                  <span className="sr-only"> {copy.footer.newTabHint}</span>
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setReporting(true)}>
+                {text.account.report}
+              </DropdownMenuItem>
+            </>
+          )}
+          {!headerSwitch && (
+            <DropdownMenuItem
+              onSelect={(event) => {
+                event.preventDefault();
+                onToggleMode();
+              }}
+            >
+              {mode === 'night' ? text.account.toDay : text.account.toNight}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => void signOut()} className="text-danger-ink">
             {text.account.signOut}
           </DropdownMenuItem>

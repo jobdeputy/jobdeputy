@@ -9,7 +9,7 @@ import {
   reportContext,
 } from '../src/lib/report-context.ts';
 import { navigate } from '../src/lib/router.ts';
-import { chooseFromAccountMenu } from './account-menu.ts';
+import { windowWidth } from './account-menu.ts';
 import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -28,12 +28,29 @@ async function signedIn() {
 }
 
 const open = async () => {
-  await chooseFromAccountMenu('Report a problem');
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
   return within(await screen.findByRole('dialog', { name: 'Report a problem' }));
 };
 
 describe('Report a problem (#164)', () => {
-  it('is in the header, says what is sent with it, and sends it', async () => {
+  it('keeps a report being written when the window gets too narrow for the side menu (#1216)', async () => {
+    await signedIn();
+    const sheet = await open();
+    const what = () => sheet.getByLabelText('What happened?') as HTMLTextAreaElement;
+    fireEvent.change(what(), { target: { value: 'The page went blank.' } });
+    // The test browser says a width changed only from the second change on.
+    windowWidth(1100);
+    windowWidth(744);
+    expect(screen.queryByRole('button', { name: 'Report a problem', hidden: true })).toBeNull();
+    try {
+      expect(screen.getByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
+      expect(what().value).toBe('The page went blank.');
+    } finally {
+      windowWidth(1024);
+    }
+  });
+
+  it('is in the side menu, says what is sent with it, and sends it', async () => {
     await signedIn();
     recordRequestId('Hnm1=');
     recordError(new Error('Could not read the page'));

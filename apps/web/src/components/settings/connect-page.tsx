@@ -15,6 +15,7 @@ import {
 } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { CARD_CLASS, SECTION_TITLE_CLASS, Section } from '@/components/section.tsx';
+import { BackToSettings } from '@/components/settings/back-to-settings.tsx';
 import { ConnectedAgents } from '@/components/settings/connected-agents.tsx';
 import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -81,7 +82,10 @@ export function ConnectPage({
   const { spoken, say } = useSaying();
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="connect-title" title={text.title} intro={text.intro} compact />
+      <div className="grid gap-1">
+        <BackToSettings />
+        <PageIntro id="connect-title" title={text.title} intro={text.intro} compact />
+      </div>
       {/* #238: first, what connected assistants may do (the consent page links here). */}
       <ConnectedAgents grants={grants} say={say} />
       <QueryRegion

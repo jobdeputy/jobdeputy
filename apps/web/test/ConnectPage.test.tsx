@@ -65,7 +65,11 @@ describe('one step (#849)', () => {
     await renderPage(EVERY_APP);
     const claude = await screen.findByRole('region', { name: 'Use JobDeputy from Claude.' });
     const actions = [...document.querySelectorAll('a[href], button')].filter(shows);
-    expect(actions.map((a) => a.textContent)).toEqual(['Add to Claude (opens in a new tab)']);
+    expect(actions.map((a) => a.textContent)).toEqual([
+      // #1216: the way back, a quiet link above the title.
+      'Settings',
+      'Add to Claude (opens in a new tab)',
+    ]);
     expect(claude.textContent).toContain(
       'In Claude, choose Add, then Connect, and sign in to JobDeputy.',
     );

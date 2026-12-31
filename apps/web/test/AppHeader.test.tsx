@@ -4,11 +4,12 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeChat } from '../src/lib/api/fake-chat.ts';
 import { type ApiClient, ApiError } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { chooseFromAccountMenu } from './account-menu.ts';
+import { chooseFromAccountMenu, windowWidth } from './account-menu.ts';
 import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
+  windowWidth(1024);
   localStorage.clear();
   window.history.replaceState(null, '', '/');
 });
@@ -130,25 +131,60 @@ describe('the app header (#1204)', () => {
     scrollY.mockRestore();
   });
 
-  it('has the prototype’s account menu, in its order, with the AI in use first', async () => {
+  const menuItems = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+
+  it('beside the side menu, the account menu has only what is about the person (#1216)', async () => {
     await openDashboard();
     fireEvent.keyDown(accountButton(), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
-    expect(await within(menu).findByText('Using JobDeputy’s free AI runs')).toBeTruthy();
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      'Profile',
+    await within(menu).findByText('Using JobDeputy’s free AI runs');
+    // Who is signed in comes first; the button beside it says the plan.
+    expect(within(menu).getByText('Alex Morgan')).toBeTruthy();
+    expect(within(menu).getByText('alex@example.com')).toBeTruthy();
+    expect(within(menu).queryByText('Free access')).toBeNull();
+    expect(menuItems(menu)).toEqual([
+      'Your own AI keyUsing JobDeputy’s free AI runs',
       'Settings',
-      // #1219 (the app walk): the same names as the side menu and Settings.
-      'Your own AI key',
+      'Sign out',
+      // #1211: what the app's footer held, quiet under Sign out.
+      'Privacy policy (opens in a new tab)',
+      'Terms (opens in a new tab)',
+    ]);
+    // Nothing is in both menus.
+    const side = screen.getByRole('navigation', { name: 'Primary', hidden: true });
+    const places = [...side.querySelectorAll('a, button')].map((each) => each.textContent);
+    expect(menuItems(menu).filter((item) => places.includes(item))).toEqual([]);
+  });
+
+  it('between a phone and the side menu, leaves night to the header’s switch (#1216)', async () => {
+    windowWidth(700);
+    await openDashboard();
+    fireEvent.keyDown(accountButton(), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    expect(menuItems(menu)).not.toContain('Night mode');
+    expect(menuItems(menu)).toContain('Report a problem');
+  });
+
+  it('on a phone, the account menu also has what the bottom bar has no room for (#1216)', async () => {
+    windowWidth(390);
+    await openDashboard();
+    fireEvent.keyDown(accountButton(), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    await within(menu).findByText('Using JobDeputy’s free AI runs');
+    expect(within(menu).getByText('Free access')).toBeTruthy();
+    // The mark for missing details, which the side menu has on a wider screen.
+    await within(menu).findByText('required details to add');
+    expect(menuItems(menu)).toEqual([
+      'Profile! required details to add',
+      'Your own AI keyUsing JobDeputy’s free AI runs',
+      'Settings',
       'Help (opens in a new tab)',
       'Report a problem',
       'Night mode',
       'Sign out',
-      // #1211: what the app's footer held, quiet under Sign out.
       'Privacy policy (opens in a new tab)',
       'Terms (opens in a new tab)',
     ]);
@@ -193,13 +229,28 @@ describe('the app header (#1204)', () => {
     expect(aiReads()).toBeGreaterThan(0);
   });
 
-  it('opens Profile and Settings from the menu', async () => {
+  it('opens Settings from the menu, and on a phone Profile', async () => {
+    windowWidth(390);
     await openDashboard();
     await chooseFromAccountMenu('Settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(window.location.pathname).toBe('/settings');
-    await chooseFromAccountMenu('Profile');
+    await chooseFromAccountMenu(/^Profile/);
     await waitFor(() => expect(window.location.pathname).toBe('/profile'));
+  });
+
+  it('opens Settings from its top, on Settings already too, with its heading focused (#1216)', async () => {
+    await openDashboard();
+    const page = document.documentElement;
+    page.scrollTop = 900;
+    await chooseFromAccountMenu('Settings');
+    const title = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await waitFor(() => expect(page.scrollTop).toBe(0));
+    page.scrollTop = 900;
+    title.blur();
+    await chooseFromAccountMenu('Settings');
+    await waitFor(() => expect(page.scrollTop).toBe(0));
+    await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
   it('has no footer on an app page: its links are in the account menu (#1211, #1219)', async () => {
@@ -216,20 +267,34 @@ describe('the app header (#1204)', () => {
 
   it('gives the focus to the page opened from the account menu, not back to its button', async () => {
     await openDashboard();
-    await chooseFromAccountMenu('Profile');
-    const title = await screen.findByRole('heading', { level: 1, name: /knows about you/ });
+    await chooseFromAccountMenu('Settings');
+    const title = await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await waitFor(() => expect(document.activeElement).toBe(title));
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(document.activeElement).toBe(title);
   });
 
-  it('opens Report a problem from the account menu', async () => {
+  it('opens Report a problem from the account menu on a phone', async () => {
+    windowWidth(390);
     await openDashboard();
     await chooseFromAccountMenu('Report a problem');
     expect(await screen.findByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
   });
 
-  it('switches night on and off from the menu, and keeps the choice', async () => {
+  it('is dark at night, and so is the bell’s menu, though drawn outside the page (#1216)', async () => {
+    localStorage.setItem('jd-landing-mode', 'night');
+    const { header } = await openDashboard();
+    fireEvent.keyDown(accountButton(), { key: 'Enter' });
+    const account = await screen.findByRole('menu');
+    expect(account.getAttribute('data-mode')).toBe('night');
+    fireEvent.keyDown(account, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.keyDown(header.getByRole('button', { name: /^Notifications/ }), { key: 'Enter' });
+    expect((await screen.findByRole('menu')).getAttribute('data-mode')).toBe('night');
+  });
+
+  it('switches night on and off from a phone’s menu, and keeps the choice', async () => {
+    windowWidth(390);
     await openDashboard();
     await chooseFromAccountMenu('Night mode');
     await waitFor(() => expect(localStorage.getItem('jd-landing-mode')).toBe('night'));

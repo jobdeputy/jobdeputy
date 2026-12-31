@@ -5,7 +5,13 @@ import {
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
 } from './checks.ts';
-import { openProfileSection, openSettings, showScreen, toJobs } from './screens.ts';
+import {
+  openAccountMenu,
+  openProfileSection,
+  openSettings,
+  showScreen,
+  toJobs,
+} from './screens.ts';
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
 
@@ -279,11 +285,8 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
   expect(bar.bottom).toBeGreaterThanOrEqual(720 - PIXEL);
   expect(bar.y).toBeGreaterThanOrEqual(header.bottom - PIXEL);
   await openSettings(page);
-  // #1204: Settings is at the menu's foot too, marked while it is open.
-  await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  // #1216: Settings is in the account menu only.
+  await expect(menu(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);
   await expect(menu(page).getByRole('link', { name: 'Ask deputy' })).toBeHidden();
   const [places, main] = await Promise.all([
     boxOf(menu(page).getByRole('link', { name: 'Résumés' })),
@@ -338,4 +341,42 @@ test('the header and the side menu stay while the page scrolls, and Report a pro
   await menu(page).getByRole('button', { name: 'Report a problem' }).click();
   await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
   await expectNoAccessibilityViolations(page);
+});
+
+// #1216: the menu is drawn outside the page's night wrapper, so it stayed white; and its last rows
+// were cut off in a window shorter than it.
+test('the account menu is dark at night, and every row can be reached in a short window (#1216)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await showScreen(page, {
+    name: 'account-menu-night',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobs,
+  });
+  for (const { width, height } of [
+    { width: 320, height: 640 },
+    { width: 740, height: 360 },
+    { width: 1280, height: 720 },
+  ]) {
+    await test.step(`${width}x${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      await openAccountMenu(page);
+      const open = page.getByRole('menu');
+      // tokens.css: night's paper.
+      await expect(open).toHaveCSS('background-color', 'rgb(18, 17, 16)');
+      const box = await boxOf(open);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.bottom).toBeLessThanOrEqual(height + PIXEL);
+      const last = open.getByRole('menuitem', { name: /^Terms/ });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 0.9 });
+      await expectNoAccessibilityViolations(page, '[role="menu"]');
+      await page.keyboard.press('Escape');
+      await expect(open).toHaveCount(0);
+    });
+  }
 });

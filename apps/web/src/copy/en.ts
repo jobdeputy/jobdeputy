@@ -1492,7 +1492,7 @@ export const en = {
     openSide: 'Open sidebar',
     jobs: 'Jobs',
     applications: 'Applications',
-    /** Apart from the places: at the side menu's foot, and in the account menu. */
+    /** Apart from the places: in the account menu (#1216). */
     settings: 'Settings',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',

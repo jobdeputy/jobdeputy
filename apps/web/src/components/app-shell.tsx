@@ -27,6 +27,7 @@ import {
   withoutJob,
 } from '@/components/jobs/tabs.ts';
 import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
+import { MissingMark } from '@/components/missing-mark.tsx';
 import { useDetails } from '@/components/profile/profile-details.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
 import { copy } from '@/copy/index.ts';
@@ -112,7 +113,7 @@ export const PLACES: readonly Place[] = [
   },
 ];
 
-/** #853: Settings: apart from the places, at the menu's end (on a phone, in the header). */
+/** #853: Settings: apart from the places. #1216: opened from the account menu only. */
 export const SETTINGS: Place = {
   path: '/settings',
   label: copy.nav.settings,
@@ -143,7 +144,7 @@ export function pageAt(path: string): AppPage {
 }
 
 /**
- * The place marked in the menu at this path (Settings is one); none on the consent page, nor on Ask
+ * The place this path is in (Settings is one, not in the menu); none on the consent page, nor on Ask
  * deputy, whose link is the chat's own (components/chat/chat.tsx).
  */
 export function placeAt(path: string): Place | undefined {
@@ -161,8 +162,8 @@ export function openPlace(event: MouseEvent<HTMLAnchorElement>, path: string) {
 
 /**
  * The signed-in app's menu (#33, the round 7 prototype's app shell; #853: a few places): from md
- * up, the side menu beside the page, Settings at its foot; under md, a bar fixed at the bottom of
- * the screen with the places (Settings is in the account menu there). The current
+ * up, the side menu beside the page, Help and Report a problem at its foot; under md, a bar fixed at
+ * the bottom of the screen with the places. Settings is in the account menu (#1216). The current
  * place is marked (aria-current, and the prototype's 3px green edge, which survives forced
  * colours). `path` is the address shown.
  */
@@ -230,7 +231,7 @@ export function AppNav({
           <li ref={endRef} className="empty:hidden max-md:min-w-max max-md:flex-1 md:hidden" />
         </ul>
       </div>
-      <SideFoot settings={current === SETTINGS} closed={closed} />
+      <SideFoot closed={closed} />
     </nav>
   );
 }
@@ -275,7 +276,7 @@ function PlaceLink({
   current: boolean;
   /** How many wait for the person there: a number at its end, as on the bell. */
   due?: number;
-  /** Less to look at than the places: Settings. */
+  /** Less to look at than the places. */
   quiet?: boolean;
 }) {
   return (
@@ -293,14 +294,7 @@ function PlaceLink({
       {place.icon}
       <span className={cn(MENU_WORD_CLASS, closed && 'md:sr-only')}>{place.label}</span>
       {alert && (
-        <span
-          className={cn(
-            'grid size-[18px] place-items-center rounded-full bg-orange text-[0.6875rem] leading-none font-[800] text-white md:ms-auto',
-            closed && 'md:absolute md:end-1 md:top-1',
-          )}
-        >
-          !<span className="sr-only"> {copy.profilePage.overview.menuMissing}</span>
-        </span>
+        <MissingMark className={cn('md:ms-auto', closed && 'md:absolute md:end-1 md:top-1')} />
       )}
       {due > 0 && (
         <span

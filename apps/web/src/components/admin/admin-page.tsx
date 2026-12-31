@@ -5,6 +5,7 @@ import { Field } from '@/components/auth/fields.tsx';
 import { MailIcon, PersonIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
+import { BackToSettings } from '@/components/settings/back-to-settings.tsx';
 import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -38,7 +39,10 @@ export function AdminPage() {
   };
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="admin-title" title={text.title} intro={text.intro} compact />
+      <div className="grid gap-1">
+        <BackToSettings />
+        <PageIntro id="admin-title" title={text.title} intro={text.intro} compact />
+      </div>
       {forbidden ? (
         <p className="m-0 text-[0.9375rem] font-[650]">{text.notAdmin}</p>
       ) : (

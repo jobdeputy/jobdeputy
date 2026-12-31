@@ -2544,15 +2544,25 @@ async function toFirstJobs(page: Page) {
     .waitFor();
 }
 
+/** Whether the menu is beside the page (768px and up), not a phone's bar. */
+const hasSideMenu = (page: Page) => (page.viewportSize()?.width ?? 0) >= 768;
+const sideMenu = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
+
 /** A place in the menu (#853): beside the page, or on a phone the bar at the bottom. */
 export async function openPlace(
   page: Page,
   name: 'Dashboard' | 'Jobs' | 'Applications' | 'Résumés' | 'You',
 ) {
-  // #1204: the profile is in the account menu.
+  // #1216: the profile is in the side menu; on a phone, in the account menu.
   if (name === 'You') {
+    if (hasSideMenu(page)) {
+      await sideMenu(page)
+        .getByRole('link', { name: /^Profile/ })
+        .click();
+      return;
+    }
     await openAccountMenu(page);
-    await page.getByRole('menuitem', { name: 'Profile', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Profile/ }).click();
     return;
   }
   await page
@@ -2577,10 +2587,14 @@ export async function openSettings(page: Page) {
   await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
 }
 
-/** #164: Report a problem's sheet, from the account menu (#1204). */
+/** #164: Report a problem's sheet, from the side menu; on a phone, the account menu (#1216). */
 export async function openReportProblem(page: Page) {
-  await openAccountMenu(page);
-  await page.getByRole('menuitem', { name: 'Report a problem', exact: true }).click();
+  if (hasSideMenu(page)) {
+    await sideMenu(page).getByRole('button', { name: 'Report a problem' }).click();
+  } else {
+    await openAccountMenu(page);
+    await page.getByRole('menuitem', { name: 'Report a problem', exact: true }).click();
+  }
   await page.getByRole('dialog', { name: 'Report a problem' }).waitFor();
 }
 

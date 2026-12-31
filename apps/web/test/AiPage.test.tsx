@@ -184,9 +184,8 @@ describe('Your own AI key (#197, #848)', () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(window.location.pathname).toBe('/settings/ai');
     expect(document.title).toBe('Your own AI key · JobDeputy');
-    // Its place in the menu is Settings.
-    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
-    expect(nav.getByRole('link', { current: 'page' }).textContent).toBe('Settings');
+    // #1216: the link above its title says it is in Settings.
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Settings' })).toBeTruthy();
   });
 
   it('says, in its own words, a key that won’t be taken, before sending it', async () => {

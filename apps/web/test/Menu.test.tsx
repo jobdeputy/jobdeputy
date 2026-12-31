@@ -61,11 +61,11 @@ const ADDRESSES: [
   ['/profile', PROFILE, 'Profile! required details to add', null, 'Profile'],
   ['/profile#search', PROFILE, 'Profile! required details to add', null, 'Profile'],
   ['/resumes', 'The résumés your deputy tailors from.', 'Résumés', null, 'Résumés'],
-  // #1204: Settings, at the side menu's foot; Profile is in the account menu only.
-  ['/settings', 'Settings', 'Settings', null, 'Settings'],
-  ['/settings/connect', 'Your AI assistants.', 'Settings', null, 'AI assistants'],
-  ['/settings/ai', 'Your own AI key', 'Settings', null, 'Your own AI key'],
-  ['/admin', 'Private beta invites', 'Settings', null, 'Admin'],
+  // #1216: Settings is in the account menu only, so nothing in this one is marked.
+  ['/settings', 'Settings', null, null, 'Settings'],
+  ['/settings/connect', 'Your AI assistants.', null, null, 'AI assistants'],
+  ['/settings/ai', 'Your own AI key', null, null, 'Your own AI key'],
+  ['/admin', 'Private beta invites', null, null, 'Admin'],
   // The consent page has no place in the menu.
   ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
   // The landing's, an old address (#49), and one that is no page: where the app opens (#855).
@@ -118,9 +118,9 @@ describe('every signed-in address (#853)', () => {
     await renderApp(auth, {}, api);
     expect(await screen.findByRole('dialog', { name: 'Auto-apply for Claude.' })).toBeTruthy();
     // The page behind an open sheet is hidden from the accessibility tree.
-    const nav = screen.getByRole('navigation', { name: 'Primary', hidden: true });
-    const current = nav.querySelectorAll('[aria-current="page"]');
-    expect([...current].map((link) => link.textContent)).toEqual(['Settings']);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Your AI assistants.', hidden: true }),
+    ).toBeTruthy();
   });
 
   it('are all listed above', () => {
@@ -131,7 +131,7 @@ describe('every signed-in address (#853)', () => {
 });
 
 describe('the menu (#853)', () => {
-  it('is its places, Dashboard first, then the deputy, Settings and Help at its foot, the same for everyone (#1204)', async () => {
+  it('is its places, Dashboard first, then the deputy, and Help at its foot, the same for everyone (#1204, #1216)', async () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
@@ -142,11 +142,24 @@ describe('the menu (#853)', () => {
       // #1241: the profile finds the jobs and fills the forms, so it is one click away.
       ['Profile! required details to add', '/profile'],
       // The app walk: no panda card at the foot (the Dashboard's deputy says what he is doing).
-      ['Settings', '/settings'],
       ['Help (opens in a new tab)', '/help'],
     ]);
     // Each place opens on its first page.
     for (const place of PLACES) expect(place.pages[0]?.path).toBe(place.path);
+  });
+
+  it.each([
+    ['/settings/connect', 'Your AI assistants.'],
+    ['/settings/ai', 'Your own AI key'],
+    ['/admin', 'Private beta invites'],
+  ])('%s says it is in Settings, and goes back there (#1216)', async (address, heading) => {
+    await openAt(address, { admin: true });
+    await screen.findByRole('heading', { level: 1, name: heading });
+    const back = within(screen.getByRole('main')).getByRole('link', { name: 'Settings' });
+    fireEvent.click(back);
+    const title = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(window.location.pathname).toBe('/settings');
+    await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
   it('has Settings in the header’s account menu, and no Sign out beside it (#1204)', async () => {

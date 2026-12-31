@@ -2,6 +2,7 @@ import { dueApplications } from '@/components/dashboard/todo-items.ts';
 import { BellIcon } from '@/components/icons.tsx';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
 import { APPLICATIONS_TAB, DASHBOARD_PAGE, SEARCH_TAB } from '@/components/jobs/tabs.ts';
+import type { Mode } from '@/components/landing/day-night.tsx';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +22,7 @@ const text = copy.appHeader.notifications;
  * lists, counted on it), and a search at work (not counted: nothing to do). Nothing is stored: a row
  * goes once what it asks for is done.
  */
-export function Notifications() {
+export function Notifications({ mode }: { mode: Mode }) {
   const { go, onCloseAutoFocus } = useMenuNavigation();
   const crawls = useLatestCrawl();
   const crawl = crawls.data ?? null;
@@ -68,6 +69,8 @@ export function Notifications() {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        // Drawn at the end of the page, outside the app's own data-mode.
+        data-mode={mode}
         onCloseAutoFocus={onCloseAutoFocus}
         className="w-[min(320px,calc(100vw-26px))] gap-0 overflow-hidden p-0 [&>[role=menuitem]]:min-h-12 [&>[role=menuitem]]:rounded-none [&>[role=menuitem]]:border-t [&>[role=menuitem]]:border-line-soft [&>[role=menuitem]]:px-[13px] [&>[role=menuitem]]:text-[0.8125rem] [&>[role=menuitem]]:data-highlighted:bg-paper"
       >
