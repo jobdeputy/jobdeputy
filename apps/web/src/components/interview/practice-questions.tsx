@@ -1,4 +1,8 @@
-import { PRACTICE_ANSWER_MAX_CHARS, PRACTICE_PARTS } from '@jobdeputy/shared/practice';
+import {
+  PRACTICE_ANSWER_MAX_CHARS,
+  PRACTICE_PARTS,
+  PRACTICE_QUESTIONS,
+} from '@jobdeputy/shared/practice';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { DeputyFace } from '@/components/chat/chat-deputy.tsx';
 import type { ChatKey } from '@/components/chat/key-states.tsx';
@@ -8,7 +12,7 @@ import {
   PracticeProblem,
 } from '@/components/interview/practice-parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { copy, fill } from '@/copy/index.ts';
+import { copy, fill, plural } from '@/copy/index.ts';
 import type { Practice, PracticeAnswer } from '@/lib/practice/kept.ts';
 import type { PracticeState } from '@/lib/practice/use-practice.ts';
 import { cn } from '@/lib/utils.ts';
@@ -82,6 +86,9 @@ export function PracticeQuestions({
           </h1>
         </div>
       </div>
+      {at === 0 && questions.length < PRACTICE_QUESTIONS && (
+        <p className="m-0 text-sm text-muted-foreground">{plural(text.fewer, questions.length)}</p>
+      )}
       {answer ? (
         <Feedback
           answer={answer}
@@ -121,7 +128,7 @@ export function PracticeQuestions({
               aria-disabled={state.busy !== null || undefined}
               onClick={state.next}
             >
-              {text.skip}
+              {practice.draft.trim() === '' ? text.skip : text.goOn}
             </Button>
           </div>
           <p className="m-0 text-sm leading-normal text-ink-soft">{text.note}</p>
@@ -133,7 +140,7 @@ export function PracticeQuestions({
           found={found}
           onAgreed={() => {
             state.settle();
-            box.current?.focus();
+            (box.current ?? result.current)?.focus();
           }}
         />
       )}
@@ -231,7 +238,15 @@ function Feedback({
           {last ? text.finish : text.next}
         </Button>
         {ready && short && (
-          <Button size="lg" variant="outline" onClick={state.getFeedback}>
+          <Button
+            size="lg"
+            variant="outline"
+            onClick={() => {
+              // This button goes while it is asked again.
+              heading.current?.focus();
+              state.getFeedback();
+            }}
+          >
             {copy.chat.retry}
           </Button>
         )}

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '../src/lib/api/client.ts';
+import { type ApiClient, ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeChat, type FakeAnswer } from '../src/lib/api/fake-chat.ts';
 import { FAKE_POINTS, FAKE_QUESTIONS } from '../src/lib/api/fake-practice.ts';
@@ -12,7 +12,8 @@ import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 /** #1213 (0038): interview practice (docs/flows/practice.md), against the test build's own. */
 
-const KEPT = `jobdeputy.practice:fake-id-${EMAIL}`;
+/** What the tab keeps for this person: a practice for each job. */
+const PREFIX = `jobdeputy.practice:fake-id-${EMAIL}:`;
 const BACKEND = 'Senior Backend Engineer';
 
 beforeEach(() => {
@@ -83,7 +84,8 @@ const question = (at: number) =>
   screen.findByRole('heading', { level: 1, name: FAKE_QUESTIONS[at]?.question ?? '' });
 const box = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' });
 const write = async (text: string) => fireEvent.change(await box(), { target: { value: text } });
-const kept = () => JSON.parse(sessionStorage.getItem(KEPT) ?? 'null');
+const keptKeys = () => Object.keys(sessionStorage).filter((key) => key.startsWith(PREFIX));
+const kept = () => JSON.parse(sessionStorage.getItem(keptKeys()[0] ?? '') ?? 'null');
 
 async function start() {
   await press('Start practising');
@@ -185,12 +187,66 @@ describe('a practice', () => {
     expect(sent().at(-1).answers).toHaveLength(1);
   });
 
+  it('goes on with fewer questions than asked for, and says so', async () => {
+    const { how } = await openPractice({ answer: 'partial' });
+    await start();
+    expect(screen.getByText('Question 1 of 3')).toBeTruthy();
+    expect(screen.getByText('Your model wrote only 3 questions this time.')).toBeTruthy();
+    how.answer = null;
+    await press('Skip this question');
+    await question(1);
+    expect(screen.queryByText(/^Your model wrote only/)).toBeNull();
+  });
+
   it('asks nothing for an empty answer', async () => {
     const { sent } = await openPractice();
     await start();
     await write('   ');
     await press('Get feedback');
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe('what was typed is never thrown away', () => {
+  it('goes with the summary when the practice ends before its feedback', async () => {
+    const { how, sent } = await openPractice();
+    await start();
+    how.answer = 'practice-no-credit';
+    await answerIt('A long answer.');
+    await screen.findByRole('alert');
+    how.answer = null;
+    await press('End practice');
+    await screen.findByText(FAKE_POINTS.work[0]);
+    expect(sent().at(-1).answers).toEqual([
+      { question: FAKE_QUESTIONS[0], answer: 'A long answer.' },
+    ]);
+    expect(screen.getByText('Your answer: A long answer.')).toBeTruthy();
+    expect(screen.queryByText('You skipped this one.')).toBeNull();
+  });
+
+  it('is the answer when the person goes on without feedback', async () => {
+    await openPractice();
+    await start();
+    expect(await button('Skip this question')).toBeTruthy();
+    await write('A long answer.');
+    await press('Go on without feedback');
+    await question(1);
+    expect(kept().answers).toEqual([{ text: 'A long answer.', feedback: {} }]);
+  });
+
+  it('takes the place of the answer it changes, which keeps its feedback', async () => {
+    await openPractice();
+    await start();
+    await answerIt();
+    await whole();
+    await press('Change my answer');
+    await write('A better answer.');
+    await press('Go on without feedback');
+    await question(1);
+    expect(kept().answers[0]).toMatchObject({
+      text: 'A better answer.',
+      feedback: { stronger: expect.any(String) },
+    });
   });
 });
 
@@ -248,6 +304,67 @@ describe('when a step goes wrong', () => {
     how.answer = null;
     await press('Try again');
     await screen.findByText(FAKE_POINTS.well[0]);
+  });
+});
+
+describe('a summary that is not whole', () => {
+  async function toSummary(answer: FakeAnswer) {
+    const opened = await openPractice();
+    await start();
+    await answerIt();
+    await whole();
+    opened.how.answer = answer;
+    await press('End practice');
+    await screen.findByText(FAKE_POINTS.well[0]);
+    return opened;
+  }
+
+  it.each(['partial', 'cut_short'])('says so, and can be asked for again: %s', async (notice) => {
+    const { how } = await toSummary(notice);
+    await screen.findByText(/^This summary (stopped early|was cut short)/);
+    how.answer = null;
+    await press('Try again');
+    await waitFor(() => expect(screen.queryByText(/^This summary/)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    // The button is gone: the focus is not lost with it.
+    expect(document.activeElement?.textContent).toMatch(/^Nice work/);
+  });
+
+  it('still says so after the page was left in the middle of it', async () => {
+    const { api, auth, path, unmount } = await toSummary('slow');
+    unmount();
+    window.history.replaceState(null, '', path);
+    await renderApp(auth, {}, api, { chat: async () => createFakeChat({ api, delay: 0 }) });
+    await screen.findByText(/^This summary stopped early/);
+    await button('Try again');
+  });
+});
+
+describe('the keyboard and the screen reader', () => {
+  it('keeps the focus on the feedback when it is asked for again', async () => {
+    const { how } = await openPractice();
+    await start();
+    how.answer = 'cut_short';
+    await answerIt();
+    const again = await button('Try again');
+    again.focus();
+    how.answer = null;
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
+    expect(document.activeElement?.textContent).toBe('Your feedback');
+  });
+
+  it('says how long to wait once, not again with every letter typed', async () => {
+    const { how } = await openPractice();
+    await start();
+    how.answer = 'practice-minute-limit';
+    await answerIt();
+    const said = (await screen.findByRole('alert')).textContent;
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 9000);
+    await write('I built the queue, and more.');
+    expect(screen.getByRole('alert').textContent).toBe(said);
+    clock.mockRestore();
   });
 });
 
@@ -310,7 +427,7 @@ describe('what the tab keeps', () => {
     await start();
     expect(kept().questions).toHaveLength(6);
     await chooseFromAccountMenu('Sign out');
-    await waitFor(() => expect(sessionStorage.getItem(KEPT)).toBeNull());
+    await waitFor(() => expect(keptKeys()).toEqual([]));
   });
 
   it.each([
@@ -324,18 +441,86 @@ describe('what the tab keeps', () => {
       ...{ jobId, questions: FAKE_QUESTIONS, answers: [], at: 9, draft: '', changing: false },
       ...{ ended: false, points: { well: [], work: [] } },
     };
-    sessionStorage.setItem(KEPT, value ?? JSON.stringify(past));
+    sessionStorage.setItem(`${PREFIX}${jobId}`, value ?? JSON.stringify(past));
     window.history.replaceState(null, '', path);
     await renderApp(auth, {}, api, { chat: async () => createFakeChat({ api, delay: 0 }) });
     await button('Start practising');
   });
 });
 
+/** What `answer` gives for a read; the rest as the test build does. */
+function intercept(api: ApiClient, answer: (path: string) => unknown) {
+  const real = api.request.bind(api);
+  api.request = (async (method: 'GET', path: `/${string}`, body?: unknown) => {
+    const found = method === 'GET' ? await answer(path) : undefined;
+    return found ?? real(method, path, body as never);
+  }) as typeof api.request;
+}
+
 describe('choosing a job', () => {
+  it('keeps a practice for each job', async () => {
+    const { api, auth, jobId, path, unmount } = await openPractice();
+    await start();
+    unmount();
+    const { jobs } = await api.request<{ jobs: JobSummary[] }>('GET', '/me/matches');
+    const other = jobs.find((job) => job.jobId !== jobId && (job.status ?? 'new') === 'new');
+    await api.request('PUT', `/me/jobs/${other?.jobId}/stage`, { stage: 'applied', from: 'new' });
+    const open = async (at: string) => {
+      window.history.replaceState(null, '', at);
+      return renderApp(auth, {}, api, { chat: async () => createFakeChat({ api, delay: 0 }) });
+    };
+    const second = await open(`/practice?job=${other?.jobId}`);
+    await start();
+    expect(keptKeys()).toHaveLength(2);
+    second.unmount();
+    await open(path);
+    await question(0);
+  });
+
+  it('waits for every page of the applications before it says there are none', async () => {
+    let fail = true;
+    const { api, auth, path, unmount } = await openPractice();
+    unmount();
+    const first = await api.request<{ jobs: JobSummary[] }>('GET', '/me/applications?limit=50');
+    intercept(api, (at) => {
+      if (!at.startsWith('/me/applications')) return undefined;
+      if (!at.includes('cursor=')) return { jobs: [], nextCursor: 'more' };
+      if (fail) throw new ApiError('server', { status: 500 });
+      return first;
+    });
+    window.history.replaceState(null, '', path);
+    await renderApp(auth, {}, api, {
+      waitForPage: false,
+      chat: async () => createFakeChat({ api, delay: 0 }),
+    });
+    await screen.findByText('The rest of your applications didn’t load.');
+    expect(screen.queryByText('No applications to practise for yet')).toBeNull();
+    fail = false;
+    await press('Try again');
+    await button('Start practising');
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.reject(new Error('refresh failed')), /didn’t load/],
+    ['is gone', async () => null, /Your session has ended/],
+  ])('says so when the session %s, not a wait without end', async (_, userId, words) => {
+    const { api, auth, path, unmount } = await openPractice();
+    unmount();
+    auth.userId = userId;
+    window.history.replaceState(null, '', path);
+    await renderApp(auth, {}, api, {
+      waitForPage: false,
+      chat: async () => createFakeChat({ api, delay: 0 }),
+    });
+    await screen.findByText(words);
+  });
+
   it('lists the applications, each with the résumé used, and opens one', async () => {
     await openPractice({ at: 'list' });
     const table = await screen.findByRole('table', { name: 'Jobs you can practise for' });
+    // What it is practised with, not what was sent: that wasn't saved.
     expect(table.textContent).toContain('Your default résumé');
+    expect(screen.queryByText(/résumé (you )?used/i)).toBeNull();
     fireEvent.click(within(table).getByRole('link', { name: `Practise for ${BACKEND} at Acme` }));
     await screen.findByRole('heading', { level: 1, name: 'Ready to practise for Acme?' });
   });

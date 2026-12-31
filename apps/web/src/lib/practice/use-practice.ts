@@ -26,6 +26,18 @@ export function usePracticeEndpoint(): ChatEndpoint | null | undefined {
 
 export type PracticeStep = PracticeRequest['step'];
 
+/**
+ * The answers, with what is in the box as the shown question's: what a person wrote is never thrown
+ * away for want of feedback. Feedback on what it replaces stays.
+ */
+function withDraft({ answers, at, draft }: Practice): PracticeAnswer[] {
+  const text = draft.trim();
+  if (text === '') return answers;
+  const all = [...answers];
+  all[at] = { ...(answers[at] ?? { feedback: {} }), text };
+  return all;
+}
+
 export interface PracticeState {
   /** This job's; null before it starts. */
   practice: Practice | null;
@@ -41,7 +53,7 @@ export interface PracticeState {
   getFeedback: () => void;
   /** The box again, with the answer in it. */
   change: () => void;
-  /** The next question, or the summary after the last; one with no feedback is skipped. */
+  /** The next question, or the summary after the last; with nothing in the box it is skipped. */
   next: () => void;
   /** Ends early: the summary of what was answered, or nothing if nothing was. */
   end: () => void;
@@ -61,10 +73,7 @@ export function usePractice(
   onEnd: (step: PracticeStep, practice: Practice | null, problem: ChatProblem | null) => void,
 ): PracticeState {
   const auth = useAuth();
-  const [practice, setPractice] = useState(() => {
-    const found = loadPractice(userId);
-    return found?.jobId === jobId ? found : null;
-  });
+  const [practice, setPractice] = useState(() => loadPractice(userId, jobId));
   const [busy, setBusy] = useState<PracticeStep | null>(null);
   const [problem, setProblem] = useState<ChatProblem | null>(null);
   const current = useRef(practice);
@@ -84,10 +93,10 @@ export function usePractice(
   const update = useCallback(
     (next: Practice | null) => {
       current.current = next;
-      savePractice(userId, next);
+      savePractice(userId, jobId, next);
       setPractice(next);
     },
-    [userId],
+    [userId, jobId],
   );
 
   const stop = useCallback(() => {
@@ -196,27 +205,38 @@ export function usePractice(
       return question ? [{ question, answer: text }] : [];
     });
     const points: Practice['points'] = { well: [], work: [] };
+    let cut: Practice['notice'];
+    const set = (notice: Practice['notice']) => {
+      const { notice: _, ...now } = current.current ?? asked;
+      update({ ...now, points: { ...points }, ...(notice ? { notice } : {}) });
+    };
     void run(
       { step: 'summary', jobId, answers },
       (event) => {
-        const now = current.current;
-        if (event.type !== 'point' || !now) return;
+        if (event.type === 'notice') cut = event.notice;
+        if (event.type !== 'point') return;
         points[event.list] = [...points[event.list], event.text];
-        update({ ...now, points: { ...points } });
+        // Until its end says it is whole.
+        set('partial');
       },
-      () => points.well.length + points.work.length > 0,
+      () => {
+        if (points.well.length + points.work.length === 0) return false;
+        set(cut);
+        return true;
+      },
     );
   }, [run, update, jobId]);
 
   const end = useCallback(() => {
     stop();
-    const now = current.current;
-    if (!now) return;
+    const was = current.current;
+    if (!was) return;
+    const now = { ...was, answers: withDraft(was) };
     if (now.answers.every(({ text }) => text === null)) {
       update(null);
       return;
     }
-    update({ ...now, ended: true });
+    update({ ...now, draft: '', changing: false, ended: true });
     summarize();
   }, [stop, update, summarize]);
 
@@ -224,14 +244,13 @@ export function usePractice(
     const now = current.current;
     if (!now || running.current) return;
     setProblem(null);
-    const answers = now.answers[now.at]
-      ? now.answers
-      : [...now.answers, { text: null, feedback: {} }];
+    const written = withDraft(now);
+    const answers = written[now.at] ? written : [...written, { text: null, feedback: {} }];
     if (now.at < now.questions.length - 1) {
       update({ ...now, answers, at: now.at + 1, draft: '', changing: false });
       return;
     }
-    update({ ...now, answers });
+    update({ ...now, answers, draft: '', changing: false });
     end();
   }, [update, end]);
 

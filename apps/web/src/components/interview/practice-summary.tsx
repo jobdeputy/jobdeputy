@@ -9,7 +9,7 @@ import {
 } from '@/components/interview/practice-parts.tsx';
 import { APPLICATIONS_TAB } from '@/components/jobs/tabs.ts';
 import { Button } from '@/components/ui/button.tsx';
-import { copy } from '@/copy/index.ts';
+import { copy, fill } from '@/copy/index.ts';
 import type { Practice } from '@/lib/practice/kept.ts';
 import type { PracticeState } from '@/lib/practice/use-practice.ts';
 
@@ -19,7 +19,7 @@ const text = copy.practicePage.summary;
 export function PracticeSummary({
   facts,
   found,
-  practice: { questions, answers, points },
+  practice: { questions, answers, points, notice },
   state,
 }: {
   facts: ReactNode;
@@ -35,7 +35,8 @@ export function PracticeSummary({
     { title: text.work, items: points.work, dot: 'bg-orange' },
   ].filter(({ items }) => items.length > 0);
   // Not all of it came: a failure, or a page reloaded under it.
-  const missing = !writing && (state.problem !== null || lists.length === 0);
+  const missing =
+    !writing && (state.problem !== null || lists.length === 0 || notice !== undefined);
   return (
     <>
       <div className="grid justify-items-center gap-2 text-center">
@@ -83,9 +84,19 @@ export function PracticeSummary({
           {state.problem ? (
             <PracticeProblem problem={state.problem} />
           ) : (
-            <p className="m-0 text-[0.9375rem]">{text.missing}</p>
+            <p className="m-0 text-center text-[0.9375rem]">
+              {notice && lists.length > 0 ? text.notices[notice] : text.missing}
+            </p>
           )}
-          <Button variant="outline" className="min-h-11" onClick={state.summarize}>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              // This button goes while it is asked again.
+              heading.current?.focus();
+              state.summarize();
+            }}
+          >
             {copy.chat.retry}
           </Button>
         </div>
@@ -106,7 +117,8 @@ export function PracticeSummary({
               <p className="m-0 mt-1 text-sm leading-normal text-ink-soft">
                 {answer === null
                   ? text.skipped
-                  : (feedback.stronger ?? feedback.job ?? feedback.worked)?.trim()}
+                  : ((feedback.stronger ?? feedback.job ?? feedback.worked)?.trim() ??
+                    fill(text.yours, { answer }))}
               </p>
             </li>
           ))}

@@ -3,7 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { openPlace } from '@/components/app-shell.tsx';
 import { type ChatKey, chatKey } from '@/components/chat/key-states.tsx';
-import { PracticeKey, resumeUsed } from '@/components/interview/practice-parts.tsx';
+import {
+  PracticeKey,
+  PracticeProblem,
+  resumeUsed,
+} from '@/components/interview/practice-parts.tsx';
 import { PracticeQuestions } from '@/components/interview/practice-questions.tsx';
 import { PracticeSetup } from '@/components/interview/practice-setup.tsx';
 import { PracticeSummary } from '@/components/interview/practice-summary.tsx';
@@ -36,6 +40,7 @@ import {
 import { navigate, useSearch } from '@/lib/router.ts';
 
 const text = copy.practicePage;
+const SIGNED_OUT = { code: 'signed-out' };
 
 /** An interview may still come: not one that ended, nor one with an offer. Interviewing first, then the newest applied. */
 function toPractise(jobs: readonly JobSummary[]) {
@@ -53,7 +58,7 @@ export function PracticePage({ email }: { email: string }) {
   const site = useChatSite();
   const endpoint = usePracticeEndpoint();
   const auth = useAuth();
-  const { data: userId } = useQuery({
+  const user = useQuery({
     queryKey: ['user-id', email],
     queryFn: () => auth.userId(),
     staleTime: Infinity,
@@ -67,37 +72,45 @@ export function PracticePage({ email }: { email: string }) {
     if (none) navigate(HOME_PAGE.path, { replace: true });
   }, [none]);
   if (none) return null;
-  const reads = [site, apps, ai];
+  const userId = user.data;
+  const signedOut = userId === null;
+  const reads = [site, apps, ai, user];
   const failed = reads.find((read) => read.isError && !read.data);
-  const data = endpoint && userId && apps.data && ai.data;
+  const jobs = toPractise(apps.data ?? []);
+  const job = jobs.find((each) => each.jobId === jobId);
+  // The job asked for, or the only one there is, may be on a later page of the applications.
+  const looking = apps.loadingRest && !job && (jobId !== null || jobs.length === 0);
+  const data = endpoint && userId && apps.data && ai.data && !looking;
   return (
     <QueryRegion
       query={{
-        data: data ? { endpoint, userId, apps: apps.data, ai: ai.data } : undefined,
-        isLoading: !data && !failed,
-        isPending: !data && !failed,
+        data: data ? { endpoint, userId, ai: ai.data } : undefined,
+        isLoading: !data && !failed && !signedOut,
+        isPending: !data && !failed && !signedOut,
         isPaused: !data && reads.some((read) => read.isPaused),
-        isError: failed !== undefined,
+        isError: failed !== undefined || signedOut,
         // Read again in the background: nothing to say under a person's answer.
         isFetching: !data && reads.some((read) => read.isFetching),
       }}
       skeleton={JOBS_TABLE_SKELETON}
       label={text.loading}
       error={
-        <LoadFailed
-          error={failed?.error}
-          message={text.loadFailed}
-          retry={copy.chat.retry}
-          onRetry={() => {
-            for (const read of reads) if (read.isError) void read.refetch();
-          }}
-          retrying={reads.some((read) => read.isError && read.isFetching)}
-        />
+        signedOut ? (
+          <PracticeProblem problem={SIGNED_OUT} />
+        ) : (
+          <LoadFailed
+            error={failed?.error}
+            message={text.loadFailed}
+            retry={copy.chat.retry}
+            onRetry={() => {
+              for (const read of reads) if (read.isError) void read.refetch();
+            }}
+            retrying={reads.some((read) => read.isError && read.isFetching)}
+          />
+        )
       }
     >
       {(read) => {
-        const jobs = toPractise(read.apps);
-        const job = jobs.find((each) => each.jobId === jobId);
         const found = chatKey(read.ai, Date.now(), 'practice');
         return job ? (
           <PracticeFor
@@ -108,7 +121,7 @@ export function PracticePage({ email }: { email: string }) {
             userId={read.userId}
           />
         ) : (
-          <Choose jobs={jobs} found={found} />
+          <Choose jobs={jobs} found={found} rest={apps} />
         );
       }}
     </QueryRegion>
@@ -120,7 +133,15 @@ function stageName(job: JobSummary) {
 }
 
 /** The applications to choose from: the job, the company, the résumé used and the stage. */
-function Choose({ jobs, found }: { jobs: JobSummary[]; found: ChatKey }) {
+function Choose({
+  jobs,
+  found,
+  rest,
+}: {
+  jobs: JobSummary[];
+  found: ChatKey;
+  rest: ReturnType<typeof useAllApplications>;
+}) {
   const columns: JobsColumn<JobSummary>[] = [
     {
       key: 'job',
@@ -164,25 +185,40 @@ function Choose({ jobs, found }: { jobs: JobSummary[]; found: ChatKey }) {
         <PageIntro id="practice-title" compact title={text.title} intro={text.intro} />
       </div>
       {found.state === 'none' && <PracticeKey found={found} onAgreed={() => undefined} />}
-      <JobsTable
-        label={text.table.label}
-        columns={columns}
-        rows={jobs}
-        rowKey={(job) => job.jobId}
-        empty={
-          <TableEmpty
-            title={text.empty.title}
-            line={text.empty.line}
-            action={
-              <Button asChild>
-                <a href={MATCHES_TAB.path} onClick={(event) => openPlace(event, MATCHES_TAB.path)}>
-                  {text.empty.action}
-                </a>
-              </Button>
-            }
-          />
-        }
-      />
+      {rest.restFailed && (
+        <LoadFailed
+          key={rest.errorUpdateCount}
+          error={rest.error}
+          message={copy.applicationsPage.list.restFailed}
+          retry={copy.chat.retry}
+          onRetry={rest.retryRest}
+          retrying={rest.isFetching}
+        />
+      )}
+      {(jobs.length > 0 || !rest.restFailed) && (
+        <JobsTable
+          label={text.table.label}
+          columns={columns}
+          rows={jobs}
+          rowKey={(job) => job.jobId}
+          empty={
+            <TableEmpty
+              title={text.empty.title}
+              line={text.empty.line}
+              action={
+                <Button asChild>
+                  <a
+                    href={MATCHES_TAB.path}
+                    onClick={(event) => openPlace(event, MATCHES_TAB.path)}
+                  >
+                    {text.empty.action}
+                  </a>
+                </Button>
+              }
+            />
+          }
+        />
+      )}
     </div>
   );
 }

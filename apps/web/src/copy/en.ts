@@ -2927,8 +2927,7 @@ export const en = {
     /** In the menu, and the browser's tab. */
     menu: 'Interview prep',
     title: 'Practise an interview',
-    intro:
-      'Choose a job you applied to. The questions come from its posting and the résumé you used.',
+    intro: 'Choose a job you applied to. The questions come from its posting and your résumé.',
     open: 'Practise interview',
     openFor: 'Practise interview: {title} at {company}',
     back: 'Choose another job',
@@ -2938,7 +2937,7 @@ export const en = {
       label: 'Jobs you can practise for',
       job: 'Job',
       company: 'Company',
-      resume: 'Résumé used',
+      resume: 'Résumé',
       applied: 'Applied',
       stage: 'Stage',
       practise: 'Practise',
@@ -3005,6 +3004,13 @@ export const en = {
       ask: 'Get feedback',
       reading: 'Reading your answer…',
       skip: 'Skip this question',
+      /** The same, with an answer in the box: it is kept. */
+      goOn: 'Go on without feedback',
+      /** On the first, when the model wrote fewer than were asked for. */
+      fewer: {
+        one: 'Your model wrote only {count} question this time.',
+        other: 'Your model wrote only {count} questions this time.',
+      },
       note: 'Feedback can be wrong. Keep what helps you.',
       next: 'Next question',
       finish: 'See what to work on',
@@ -3028,6 +3034,12 @@ export const en = {
       work: 'Work on this before the interview',
       writing: 'Going over your answers…',
       missing: 'There’s no summary yet.',
+      notices: {
+        partial: 'This summary stopped early, so it may not be complete.',
+        cut_short: 'This summary was cut short: it reached the longest answer your model may give.',
+      },
+      /** An answer with no feedback. */
+      yours: 'Your answer: {answer}',
       each: 'Question by question',
       skipped: 'You skipped this one.',
       again: 'Practise again',

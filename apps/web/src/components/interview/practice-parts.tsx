@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AI_MODEL_PATH, openPlace } from '@/components/app-shell.tsx';
 import { NoKey } from '@/components/chat/key-guide.tsx';
 import { type ChatKey, KeyState } from '@/components/chat/key-states.tsx';
@@ -16,7 +16,10 @@ const text = copy.practicePage;
 export const PRACTICE_BOX =
   'grid min-w-0 content-start gap-4 rounded-[22px] border border-line-soft bg-surface p-5 shadow-panel sm:p-6';
 
-/** The résumé the questions are made from: the one sent, else the default one. */
+/**
+ * The résumé the questions are made from: the one sent, where the application says which, else the
+ * default one (what was sent may be another: it wasn't saved).
+ */
 export function resumeUsed(job: JobSummary) {
   return job.appliedResumeId
     ? fill(text.resume.tailored, { company: companyName(job) })
@@ -48,7 +51,8 @@ const PRACTICE: ProblemsOf = { name: 'practice', words: text.problems, steps: ST
 export function PracticeProblem({ problem }: { problem: ChatProblem }) {
   const auth = useAuth();
   const [failed, setFailed] = useState(false);
-  const { words, step } = problemWords(problem, Date.now(), PRACTICE);
+  // Once: a wait counted down in an alert would be read out again at every letter typed.
+  const { words, step } = useMemo(() => problemWords(problem, Date.now(), PRACTICE), [problem]);
   return (
     <div
       role="alert"

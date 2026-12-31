@@ -12,8 +12,8 @@ import { practiceKey } from '../chat/kept.ts';
 
 /**
  * #1213 (0038): a practice as the page shows it. Only this tab has it, in `sessionStorage` under
- * the person's ID (chat/kept.ts forgets it at sign-out), so a look at another page, such as the
- * key's to add credit, loses nothing. One at a time: starting another takes its place.
+ * the person's ID and the job's (chat/kept.ts forgets them at sign-out), so a look at another page,
+ * such as the key's to add credit, or a practice for another job loses nothing.
  */
 export interface PracticeAnswer {
   /** Null: skipped. */
@@ -26,7 +26,10 @@ export interface PracticeAnswer {
 export interface Practice {
   jobId: string;
   questions: PracticeQuestion[];
-  /** One for each question gone past, and for the one shown once it has feedback. */
+  /**
+   * One for each question gone past, and for the one shown once it has feedback. Text with no
+   * feedback: the person went on without it.
+   */
   answers: PracticeAnswer[];
   /** The question shown. */
   at: number;
@@ -37,6 +40,8 @@ export interface Practice {
   /** At the summary. */
   ended: boolean;
   points: Record<PracticeList, string[]>;
+  /** The points are not all there; so it is too while they are still arriving. */
+  notice?: 'partial' | 'cut_short';
 }
 
 export const newPractice = (jobId: string, questions: PracticeQuestion[]): Practice => ({
@@ -55,6 +60,9 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 const listOf = (value: unknown, max: number): value is unknown[] =>
   Array.isArray(value) && value.length <= max;
 
+const isNotice = (value: unknown) =>
+  value === undefined || value === 'partial' || value === 'cut_short';
+
 function isQuestion(value: unknown): boolean {
   const each = value as Unknown<PracticeQuestion>;
   return isText(each?.question) && PRACTICE_KINDS.some((kind) => kind === each.kind);
@@ -68,7 +76,7 @@ function isAnswer(value: unknown): boolean {
     typeof feedback === 'object' &&
     feedback !== null &&
     PRACTICE_PARTS.every((part) => feedback[part] === undefined || isText(feedback[part])) &&
-    [undefined, 'partial', 'cut_short'].some((notice) => notice === each?.notice)
+    isNotice(each?.notice)
   );
 }
 
@@ -90,6 +98,7 @@ function isPractice(value: unknown): value is Practice {
     draft.length <= PRACTICE_ANSWER_MAX_CHARS &&
     typeof kept.changing === 'boolean' &&
     typeof kept.ended === 'boolean' &&
+    isNotice(kept.notice) &&
     PRACTICE_LISTS.every((list) => {
       const found = points?.[list];
       return Array.isArray(found) && found.every(isText);
@@ -97,20 +106,20 @@ function isPractice(value: unknown): value is Practice {
   );
 }
 
-/** The practice this tab holds for the person; null when there is none that reads. */
-export function loadPractice(userId: string): Practice | null {
+/** The practice this tab holds for the person and the job; null when there is none that reads. */
+export function loadPractice(userId: string, jobId: string): Practice | null {
   try {
-    const found: unknown = JSON.parse(sessionStorage.getItem(practiceKey(userId)) ?? 'null');
-    return isPractice(found) ? found : null;
+    const found: unknown = JSON.parse(sessionStorage.getItem(practiceKey(userId, jobId)) ?? 'null');
+    return isPractice(found) && found.jobId === jobId ? found : null;
   } catch {
     return null;
   }
 }
 
-export function savePractice(userId: string, practice: Practice | null): void {
+export function savePractice(userId: string, jobId: string, practice: Practice | null): void {
   try {
-    if (practice) sessionStorage.setItem(practiceKey(userId), JSON.stringify(practice));
-    else sessionStorage.removeItem(practiceKey(userId));
+    if (practice) sessionStorage.setItem(practiceKey(userId, jobId), JSON.stringify(practice));
+    else sessionStorage.removeItem(practiceKey(userId, jobId));
   } catch {
     // Storage full or blocked: the practice goes on, and a reload forgets it.
   }

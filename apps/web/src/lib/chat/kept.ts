@@ -8,16 +8,19 @@ const CHAT = 'jobdeputy.chat:';
 const PRACTICE = 'jobdeputy.practice:';
 
 export const conversationKey = (userId: string) => `${CHAT}${userId}`;
-export const practiceKey = (userId: string) => `${PRACTICE}${userId}`;
+const practicesOf = (userId: string) => `${PRACTICE}${userId}:`;
+/** One for each job. */
+export const practiceKey = (userId: string, jobId: string) => `${practicesOf(userId)}${jobId}`;
 
 /** Every conversation and practice this tab holds, gone; with `keep`, all but that person's. */
 export function forgetConversations(keep?: string): void {
   try {
-    const kept = keep === undefined ? [] : [conversationKey(keep), practiceKey(keep)];
+    const isKept = (key: string) =>
+      keep !== undefined && (key === conversationKey(keep) || key.startsWith(practicesOf(keep)));
     const keys = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i));
     for (const key of keys) {
       const ours = key?.startsWith(CHAT) || key?.startsWith(PRACTICE);
-      if (key && ours && !kept.includes(key)) sessionStorage.removeItem(key);
+      if (key && ours && !isKept(key)) sessionStorage.removeItem(key);
     }
   } catch {
     // Storage blocked: nothing was kept.
