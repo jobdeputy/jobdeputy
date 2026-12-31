@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumesPage.why;
 
+export const WHY_CARD_ID = 'why';
+
 /** Not now, on this device. The jobs to write about stay on the page. */
 const HIDDEN_KEY = 'jobdeputy.own-words-card-hidden';
 
@@ -31,6 +33,16 @@ export function useCardHidden(): [boolean, () => void] {
   return [hidden, hide];
 }
 
+/** The card's second way, and Not now: the page's part. */
+export interface WhyCardUpload {
+  onUpload: () => void;
+  /** No room in the library. */
+  full: boolean;
+  /** The name of one uploaded from here and not ready yet. */
+  checking: string | undefined;
+  onHide: () => void;
+}
+
 /**
  * #1267: why the person's own words make a better résumé, and the two ways to give them: write
  * about the latest job here (recommended), or upload a résumé they wrote themselves, which becomes
@@ -40,18 +52,17 @@ export function WhyCard({
   resume,
   onWrite,
   onUpload,
+  full,
+  checking,
   onHide,
-}: {
+}: WhyCardUpload & {
   /** The default résumé's name. */
   resume: string;
   onWrite: (from: HTMLElement) => void;
-  /** `null`: the library is full. */
-  onUpload: (() => void) | null;
-  /** Not now. */
-  onHide: () => void;
 }) {
   return (
     <section
+      id={WHY_CARD_ID}
       aria-labelledby="why-title"
       className="@container min-w-0 rounded-[34px] border border-green-line bg-green-wash p-[21px] sm:p-[34px]"
     >
@@ -73,13 +84,28 @@ export function WhyCard({
                 {text.write.action}
               </Button>
             </Way>
-            <Way title={text.upload.title} line={onUpload ? text.upload.line : text.upload.full}>
-              {onUpload && (
-                <Button variant="outline" className="min-h-11" onClick={onUpload}>
-                  <UploadIcon className="size-4" />
-                  {text.upload.action}
-                </Button>
-              )}
+            <Way
+              title={text.upload.title}
+              lineId="why-upload"
+              line={
+                checking
+                  ? fill(text.upload.checking, { name: checking })
+                  : full
+                    ? text.upload.full
+                    : text.upload.line
+              }
+            >
+              <Button
+                variant="outline"
+                className="min-h-11"
+                aria-describedby="why-upload"
+                // Stays, so the focus does; the words above it say why it waits.
+                aria-disabled={full || checking !== undefined || undefined}
+                onClick={onUpload}
+              >
+                <UploadIcon className="size-4" />
+                {text.upload.action}
+              </Button>
             </Way>
           </ul>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -106,11 +132,13 @@ export function WhyCard({
 function Way({
   title,
   line,
+  lineId,
   recommended = false,
   children,
 }: {
   title: string;
   line: string;
+  lineId?: string;
   recommended?: boolean;
   children: React.ReactNode;
 }) {
@@ -128,7 +156,9 @@ function Way({
           </span>
         )}
         <h3 className="m-0 text-base font-[700]">{title}</h3>
-        <p className="m-0 text-sm text-ink-soft">{line}</p>
+        <p id={lineId} className="m-0 text-sm text-ink-soft wrap-anywhere">
+          {line}
+        </p>
       </div>
       {children}
     </li>

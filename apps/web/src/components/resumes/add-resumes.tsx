@@ -93,7 +93,8 @@ export function AddResumes({
 
   function addAll(files: readonly File[], own = false) {
     if (files.length === 0) return;
-    if (full) {
+    // From the card above (`own`), the refusal is listed too: this zone may be out of sight.
+    if (full && !own) {
       say(fullLine);
       return;
     }

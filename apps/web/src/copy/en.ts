@@ -4560,6 +4560,12 @@ export const en = {
         line: 'Have a résumé in your own words that you think is your best? It becomes your default, the one new résumés start from.',
         action: 'Upload my best résumé',
         full: 'Your library is full. Delete a résumé to make room for one you wrote.',
+        /** Until it is ready. */
+        checking:
+          '{name} is being checked. It becomes your default once it’s ready, while this page is open or when you come back to it.',
+        /** A scan or a picture: ready, but nothing in it can be read. */
+        noText:
+          'There are no words your deputy can read in this file, so it isn’t your default. Upload it as a PDF or DOCX with text you can select.',
       },
       noRush: 'No rush. Matches and tailoring already work with {resume}.',
       notNow: 'Not now',

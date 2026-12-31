@@ -1568,7 +1568,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       await toResumes(page);
-      await page.locator('input[type="file"]').setInputFiles([
+      await page.locator('input[type="file"]:not([data-own-resume])').setInputFiles([
         {
           name: 'still-checking.pdf',
           mimeType: 'application/pdf',
@@ -2146,7 +2146,7 @@ export const resumeCheck = (page: Page) =>
 /** #1022: a second résumé added on Résumés and made the default. */
 export async function toOtherDefault(page: Page, name: string) {
   await toResumes(page);
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"]:not([data-own-resume])').setInputFiles({
     name: `${name}.pdf`,
     mimeType: 'application/pdf',
     buffer: Buffer.alloc(184_320, 'a'),

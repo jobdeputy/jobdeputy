@@ -33,7 +33,7 @@ import {
 } from '@/lib/api/own-words.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
-import { WhyCard } from './why-card.tsx';
+import { WhyCard, type WhyCardUpload } from './why-card.tsx';
 
 const text = copy.resumesPage.ownWords;
 
@@ -93,7 +93,7 @@ export function OwnWordsSection({
   document: Document | undefined;
   say: (words: string) => void;
   /** The card that says why (`WhyCard`); `null` once put away. */
-  card: { onUpload: (() => void) | null; onHide: () => void } | null;
+  card: WhyCardUpload | null;
   children: ReactNode;
 }) {
   const api = useApi();
@@ -285,6 +285,8 @@ export function OwnWordsSection({
               {text.sheetLine}
             </SheetDescription>
           </div>
+          {/* Here too: the card above opens this without the list, and its note, in sight. */}
+          <KeyNote />
           {asked && (
             <Questions
               row={asked.row}
@@ -334,7 +336,9 @@ function Jobs({
   const rows = wordsRows(experience, jobs);
   return (
     <>
-      <KeyNote />
+      <div className="mb-4 empty:hidden">
+        <KeyNote />
+      </div>
       {rows.length > 0 && (
         <ul aria-label={text.listName} className="m-0 grid list-none gap-2 p-0">
           {rows.map((row) => {
@@ -403,7 +407,7 @@ function KeyNote() {
   if (!key || key.ownWordsConsentAt) return null;
   const names: Record<string, string> = copy.aiPage.keys.names;
   return (
-    <div className="mb-4 grid rounded-[13px] border border-line bg-paper-deep px-4 py-2">
+    <div className="grid rounded-[13px] border border-line bg-paper-deep px-4 py-2">
       <p className="m-0 pt-1 text-sm text-ink">
         {fill(text.oldKey, { provider: names[key.provider] ?? key.provider })}
       </p>

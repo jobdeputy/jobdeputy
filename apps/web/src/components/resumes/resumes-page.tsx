@@ -18,11 +18,12 @@ import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { saveFile } from '@/lib/save-file.ts';
 import { BaseResumeEditDialog } from './base-resume-editor.tsx';
 import { Library, type RowAction } from './library.tsx';
+import { ownUploads, useOwnUploads } from './own-upload.ts';
 import { OwnWordsSection } from './own-words.tsx';
 import { RenameSheet } from './rename-sheet.tsx';
 import { ResumeCheck } from './resume-check.tsx';
 import { ResumeDesigns } from './resume-designs.tsx';
-import { useCardHidden } from './why-card.tsx';
+import { useCardHidden, WHY_CARD_ID } from './why-card.tsx';
 
 /**
  * The Résumés page (#33 piece 6b, the round 7 prototype's documents-preview Library): every résumé
@@ -83,6 +84,7 @@ export function ResumesPage({
   const [renameError, setRenameError] = useState<string | null>(null);
   const renameOpener = useRef<HTMLElement | null>(null);
   const renameGone = useRef(false);
+  const [ownIds, keepOwn] = useOwnUploads();
   // #124, #1022: the résumé whose sections are edited (kept while the dialog closes), and the
   // place it opens at. Focus goes back to its opener, or to the check's title when that was a
   // finding the edit cleared.
@@ -185,7 +187,7 @@ export function ResumesPage({
   }
 
   /** `asked`: from its row's button, which goes; else by itself, and the focus stays. */
-  async function makeDefault(document: Document, asked = true) {
+  async function makeDefault(document: Document, asked = true): Promise<boolean> {
     const from = globalThis.document.activeElement;
     setRowError(null);
     track(document, 'default', true);
@@ -205,13 +207,17 @@ export function ResumesPage({
       );
       if (asked) setFocusTo({ documentId: made.documentId, action: 'download', from });
       say(fill(text.said.madeDefault, { name: made.title }));
+      return true;
     } catch (failure) {
       const why = await refusal(document, failure, text.failed.makeDefault);
       if (!why.gone && why.now?.isDefault) {
         // Made the default elsewhere meanwhile: what was asked for.
         if (asked) setFocusTo({ documentId: document.documentId, action: 'download', from });
         say(fill(text.said.madeDefault, { name: why.now.title }));
-      } else shown(document, why, from);
+        return true;
+      }
+      shown(document, why, from);
+      return false;
     } finally {
       track(document, 'default', false);
     }
@@ -295,28 +301,39 @@ export function ResumesPage({
 
   /** A file is in: it joins the library at the top, and is followed while the server checks it. */
   async function sent(document: Document, own: boolean) {
-    if (own) ownUpload.current = document.documentId;
+    if (own) keepOwn([...ownIds, document.documentId]);
     await change((list) =>
       list.some((each) => each.documentId === document.documentId) ? list : [document, ...list],
     );
   }
 
-  // #1267: the résumé the person said they wrote themselves becomes the default once it is ready,
-  // while this page is open; one that can't be used stays as any other.
+  // #1267: the résumé the person said they wrote themselves becomes the default once it is ready:
+  // not over a question about deleting one, nor another change of the default.
   const [cardHidden, hideCard] = useCardHidden();
   const chooseOwn = useRef<() => void>(null);
-  const ownUpload = useRef<string | null>(null);
-  const makeOwnDefault = useEffectEvent((list: Document[]) => {
-    const own = list.find((each) => each.documentId === ownUpload.current);
-    if (!own || (own.status !== 'ready' && !isUnusable(own))) return;
-    ownUpload.current = null;
-    if (own.status !== 'ready') return;
-    hideCard();
-    if (!own.isDefault) void makeDefault(own, false);
+  const own = ownUploads(ownIds, documents.data ?? []);
+  const defaulting = [...busy].some((key) => key.endsWith(':default'));
+  const next = open || defaulting ? undefined : own.next;
+  const takeOwn = useEffectEvent(async (document: Document) => {
+    keepOwn([]);
+    if (document.text?.noText) {
+      setRowError({ documentId: document.documentId, words: text.why.upload.noText });
+      say(text.why.upload.noText);
+      return;
+    }
+    // Refused: its row says why, and the card stays.
+    if (document.isDefault || (await makeDefault(document, false))) putCardAway();
   });
   useEffect(() => {
-    if (documents.data) makeOwnDefault(documents.data);
-  }, [documents.data]);
+    if (next) void takeOwn(next);
+  }, [next]);
+
+  /** Puts the card away; focus inside it goes to the Library, which takes its place. */
+  function putCardAway() {
+    const card = globalThis.document.getElementById(WHY_CARD_ID);
+    if (card?.contains(globalThis.document.activeElement)) heading.current?.focus();
+    hideCard();
+  }
 
   // Each stage a résumé sent from here reaches is said as it comes (the library's first read
   // is not news).
@@ -351,6 +368,8 @@ export function ResumesPage({
   }
 
   async function remove(document: Document) {
+    // It may have become the default since it was asked about.
+    const { isDefault } = latest(document);
     setError(null);
     setDeleting(true);
     try {
@@ -368,7 +387,7 @@ export function ResumesPage({
     setDeleting(false);
     setOpen(false);
     const name = document.title;
-    if (!document.isDefault) {
+    if (!isDefault) {
       say(fill(text.said.deleted, { name }));
       return;
     }
@@ -398,10 +417,9 @@ export function ResumesPage({
           cardHidden
             ? null
             : {
-                onUpload:
-                  (documents.data?.length ?? 0) < MAX_DOCUMENTS
-                    ? () => chooseOwn.current?.()
-                    : null,
+                onUpload: () => chooseOwn.current?.(),
+                full: (documents.data?.length ?? 0) >= MAX_DOCUMENTS,
+                checking: own.checking?.title,
                 onHide: () => {
                   heading.current?.focus();
                   hideCard();
@@ -429,7 +447,11 @@ export function ResumesPage({
               busy={busy}
               rowError={rowError}
               handlers={{
-                onMakeDefault: (document) => makeDefault(document),
+                onMakeDefault: (document) => {
+                  // Chosen by hand: no upload changes it afterwards.
+                  keepOwn([]);
+                  void makeDefault(document);
+                },
                 onDownload: download,
                 onRename: openRename,
                 onDelete: ask,
