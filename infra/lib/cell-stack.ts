@@ -1682,6 +1682,9 @@ export class CellStack extends Stack {
             voluntaryKeyArn: cellKeyArn,
             documentsBucket: documents.bucket,
             versionText: tailoring.versionText,
+            structuredText: documents.bucket.arnForObjects(
+              `${DERIVED_PREFIX}*/documents/*/structured-*`,
+            ),
             limits: crawlLimits,
             catalogSwitches,
           })

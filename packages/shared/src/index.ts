@@ -25,6 +25,7 @@ export * from './logger.js';
 export * from './match-score.js';
 export * from './own-words.js';
 export * from './ping.js';
+export * from './practice.js';
 export * from './profile.js';
 export * from './questions.js';
 export * from './reports.js';

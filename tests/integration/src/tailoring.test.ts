@@ -1,12 +1,23 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { makeDocx } from '@jobdeputy/test-fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { chatAddress, chatText, readChat, sendChat } from './chat-client.js';
+import {
+  chatAddress,
+  chatText,
+  practiceAddress,
+  readChat,
+  readPractice,
+  sendChat,
+} from './chat-client.js';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
 import { oneAtATime } from './one-at-a-time.js';
 import {
   callApi,
   callMcp,
+  region,
+  stackName,
   stackOutputs,
   uploadDocument,
   waitFor,
@@ -43,6 +54,9 @@ beforeAll(async () => {
   await waitForMalwareScanning(outputs);
   user = account('main');
 }, 360_000);
+
+const subOf = ({ accessToken }: FixedAccount): string =>
+  JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()).sub;
 
 describe('tailored résumés (deployed)', () => {
   it('makes a version for a company’s shown job: scores, the résumé, a PDF and a DOCX', async () => {
@@ -705,5 +719,58 @@ describe('tailored résumés (deployed)', () => {
     // A version of the person's own is never an assistant's draft to use.
     const notDraft = await callApi(api, 'POST', `me/drafts/${viaApp.documentId}/use`, token);
     expect(notDraft.status).toBe(404);
+
+    // #1213 interview practice, on the deployed grants: refused until the person agrees to it (the
+    // chat's agreement, given above, is not it), then for the job applied to with the tailored
+    // résumé, and for one with no résumé recorded, which reads the default one's sections
+    // (`structured-*`; a missing grant would read as none, a 409).
+    const toApplied = { stage: 'applied', from: jobNow.body.status };
+    ok(await callApi(api, 'PUT', `me/jobs/${letterJob.jobId}/stage`, token, toApplied), 200);
+    const practice = practiceAddress(await stackOutputs());
+    const practise = async (body: object) => {
+      const res = await sendChat(practice, token, body);
+      expect(res.status, res.status === 200 ? '' : await res.text()).toBe(200);
+      return readPractice(res);
+    };
+    const refused = await sendChat(practice, token, { step: 'questions', jobId: letterJob.jobId });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ code: 'practice-needs-agreement' });
+    const agreed = await callApi(api, 'PUT', 'me/ai-keys/stub', token, { practiceConsent: true });
+    ok(agreed, 200);
+    expect(agreed.body.practiceConsentAt).toEqual(expect.any(String));
+
+    const plainJob = '9'.repeat(32);
+    const at = new Date().toISOString();
+    await DynamoDBDocumentClient.from(new DynamoDBClient({ region })).send(
+      new PutCommand({
+        TableName: `${stackName()}-jobs`,
+        Item: {
+          ...{ userId: subOf(user), jobId: plainJob, type: 'job', title: 'Practice Role' },
+          ...{
+            jobUrl: 'https://example.com/practice',
+            dedupeKey: 'url:https://example.com/practice',
+          },
+          ...{ companyKey: 'site:example.com', companyName: 'Example Test Co', locations: [] },
+          ...{ contentHash: 'seeded', extraction: { method: 'schema_org', version: 1 } },
+          ...{ firstCrawlId: 'c', lastCrawlId: 'c', firstSeenAt: at, lastSeenAt: at },
+          ...{ description: 'We need someone who writes TypeScript.', status: 'interviewing' },
+          ...{ appliedAt: at, stageAt: at, starred: false, createdAt: at, updatedAt: at },
+          schemaVersion: 1,
+        },
+      }),
+    );
+    for (const jobId of [letterJob.jobId, plainJob]) {
+      const asked = await practise({ step: 'questions', jobId });
+      expect(asked.map((e) => e.type)).toEqual([...Array(6).fill('question'), 'done']);
+    }
+    const feedback = await practise({
+      step: 'feedback',
+      jobId: plainJob,
+      question: { kind: 'did', question: 'What did you fix?' },
+      answer: 'I fixed a slow query.',
+    });
+    const given = feedback.flatMap((e) => (e.type === 'part' ? [e.part] : []));
+    expect([...new Set(given)]).toEqual(['worked', 'stronger', 'job']);
+    expect(feedback.at(-1)).toMatchObject({ type: 'done' });
   }, 900_000);
 });

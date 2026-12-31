@@ -95,6 +95,13 @@ export function saveAiKeyInput(provider: AiProvider) {
  */
 export const chatConsentInput = z.strictObject({ chatConsent: z.boolean() });
 
+/**
+ * #1213 (0038): the same route and rules for interview practice, whose agreement is its own: given,
+ * that the person's practice answers, with the job's posting, their résumé and their confirmed
+ * skills, go to the key's provider; or withdrawn.
+ */
+export const practiceConsentInput = z.strictObject({ practiceConsent: z.boolean() });
+
 export const aiSource = (allowTestProvider: boolean) =>
   z
     .string()

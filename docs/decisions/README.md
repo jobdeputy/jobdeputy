@@ -41,6 +41,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0035](0035-daily-top-3-for-each-person.md) | The daily top 3: up to 3 catalog jobs a day for each person, picked in code, saved once a day, for premium accounts (amended 2026-12-22), off until switched on | Accepted |
 | [0036](0036-in-app-chat-on-the-persons-own-key.md) | A chat inside JobDeputy: on the person's own AI key, streamed, read-only (a change is a card the person clicks), and no conversation kept | Accepted (design) |
 | [0037](0037-contribute-from-a-fork.md) | Contribute from a fork: the integration tests run in the contributor's own AWS account, and a check here reads the result | Accepted |
+| [0038](0038-interview-practice-in-the-app.md) | Interview practice inside JobDeputy: on the person's own AI key only, one streamed model call a step, nothing kept | Accepted (design) |
 
 ## Template
 

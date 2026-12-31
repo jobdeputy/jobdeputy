@@ -44,12 +44,14 @@ export async function findChatKey(
   userId: string,
   keys: Pick<AiKeyRepository, 'get' | 'getSettings'>,
   allowTestProvider: boolean,
+  /** #1213: interview practice asks for an agreement of its own. */
+  agreement: 'chatConsentAt' | 'practiceConsentAt' = 'chatConsentAt',
 ): Promise<{ key: AiKey } | ChatKeyProblem> {
   const provider = aiProvider((await keys.getSettings(userId))?.defaultSource, allowTestProvider);
   const key = provider && (await keys.get(userId, provider));
   if (!key) return { why: 'none' };
   // Last: a key that can't answer needs the person in Settings whatever they agree to.
-  if (key.status === 'valid') return key.chatConsentAt ? { key } : { why: 'no-agreement' };
+  if (key.status === 'valid') return key[agreement] ? { key } : { why: 'no-agreement' };
   if (key.status === 'checking') return { why: 'checking' };
   return { why: 'invalid', ...(key.reason ? { reason: key.reason } : {}) };
 }
@@ -58,10 +60,12 @@ export async function findChatKey(
 export async function chatModel(
   key: AiKey,
   decrypt: (key: AiKey) => Promise<string>,
+  /** What the pretend provider answers: the chat's, unless another is given. */
+  stub: (modelId: string) => ModelSource = stubChatSource,
 ): Promise<ModelSource> {
   const { provider, modelId } = key;
   // Dev stacks only: `findChatKey` finds no such key elsewhere.
-  if (provider === 'stub') return stubChatSource(modelId);
+  if (provider === 'stub') return stub(modelId);
   return resolveModel({ source: 'own', provider, modelId, apiKey: await decrypt(key) });
 }
 
@@ -110,13 +114,18 @@ export function modelReply(deps: ChatReplyDeps): ReplyRunner {
   };
 }
 
-const tokens = ({ inputTokens, outputTokens }: ChatUsage): ChatUsage => ({
+export const tokens = ({ inputTokens, outputTokens }: ChatUsage): ChatUsage => ({
   inputTokens,
   outputTokens,
 });
 
 /** Never fails the answer, which the person already has: a count that can't be written is logged. */
-async function countTokens(userId: string, at: Date, result: ChatResult, deps: ChatReplyDeps) {
+export async function countTokens(
+  userId: string,
+  at: Date,
+  result: ChatResult,
+  deps: Pick<ChatReplyDeps, 'recordUsage' | 'logger'>,
+) {
   const { keySource, provider, modelId, task } = result;
   const { calls, inputTokens, outputTokens } = result.usage;
   // A request the provider refused used nothing.
