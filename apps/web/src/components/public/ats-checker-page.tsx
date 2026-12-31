@@ -587,7 +587,7 @@ function Report({
                 if (e.key === 'ArrowLeft') focusTab(index - 1);
               }}
               className={cn(
-                'min-h-10 flex-1 cursor-pointer rounded-full px-1.5 text-sm sm:px-4 font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
+                'min-h-10 flex-1 cursor-pointer rounded-full px-1.5 text-xs sm:px-4 sm:text-sm font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
                 tab === name ? 'bg-white text-ink shadow-control' : 'text-muted-foreground',
               )}
             >
