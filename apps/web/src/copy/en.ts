@@ -4522,6 +4522,7 @@ export const en = {
     onThisPage: {
       name: 'On this page',
       library: 'Library',
+      ownWords: 'Your own words',
       check: 'Readiness',
       designs: 'Templates',
     },
@@ -4543,6 +4544,74 @@ export const en = {
       /** While some are still being read. */
       moreUncounted: 'Show all companies',
       fewer: 'Show fewer companies',
+    },
+    /** #1267: what the person did in each job, which tailoring writes from first. */
+    ownWords: {
+      title: 'In your own words',
+      line: 'Tell your deputy what you really did. New résumés are written from your words first, so they sound like you.',
+      loading: 'Loading your jobs',
+      loadFailed: 'Your own words didn’t load.',
+      resumeFailed: 'The jobs on your résumé didn’t load.',
+      retry: 'Try again',
+      /** 409 not_structured: the default résumé has no sections yet. */
+      notYet:
+        'Your deputy hasn’t read this résumé into jobs yet. Tailor a résumé once, and its jobs show here.',
+      none: 'Your default résumé has no jobs on it. Add one with Edit, and it shows here.',
+      listName: 'Your jobs',
+      yours: 'Your words',
+      fromResume: 'From your résumé',
+      /** Typed, and the sheet closed without Save. */
+      unsaved: 'Not saved yet',
+      notOnResume: 'Not used now: your default résumé doesn’t have this job.',
+      write: 'Write it',
+      edit: 'Edit',
+      /** Read out with the button. */
+      about: 'about {title}, {employer}',
+      sheetLine: 'Rough notes are fine. Answer what you like.',
+      showResume: 'See what your résumé says',
+      hideResume: 'Hide what your résumé says',
+      showExample: 'See an example',
+      hideExample: 'Hide the example',
+      example:
+        '“I ran the front desk of a busy clinic, about 60 patients a day. I moved our paper bookings to a shared calendar, so we stopped double-booking.”',
+      questions: {
+        did: {
+          label: 'What did you do, day to day?',
+          hint: 'The work, the tools, who you worked with.',
+        },
+        proud: {
+          label: 'What are you proud of?',
+          hint: 'One thing you built, fixed or made easier.',
+        },
+        changed: {
+          label: 'What changed because of you?',
+          hint: 'Faster, cheaper, fewer mistakes. Add a number only if you know it.',
+        },
+      },
+      promise:
+        'Your deputy fixes the wording and is told to keep to your facts. Read each résumé before you send it, and leave out anything here you wouldn’t want an employer to know.',
+      empty: 'Answer at least one question first.',
+      tooLong: 'Keep this under {max} characters. It has {count} now.',
+      full: 'You’ve written about {max} jobs, the most your deputy keeps. Delete the words for one to write about this one.',
+      save: 'Save',
+      saving: 'Saving…',
+      close: 'Close',
+      delete: 'Delete these words',
+      deleteSure: 'Yes, delete them',
+      deleting: 'Deleting…',
+      sure: 'Delete what you wrote about this job? The résumés already made stay as they are.',
+      keep: 'Keep them',
+      saved: 'Saved. New résumés use your words about {employer}.',
+      deleted: 'Your words about {employer} are deleted.',
+      saveFailed: 'That didn’t save. Your words are still here: press Save to try again.',
+      deleteFailed: 'That wasn’t deleted. Try again.',
+      /** Saved in another tab meanwhile. */
+      changed:
+        'This job’s words were changed elsewhere. Copy what you typed here, then reload the page to see the newer ones.',
+      /** The key was saved before its agreement named these words. */
+      oldKey:
+        'Your {provider} key was added before you could write here, so your words aren’t sent to {provider}, and résumés made with that key don’t use them. To change that, add the key again and agree.',
+      toKeys: 'Go to Your own AI key',
     },
     /** #1022 (design preview): how tailored résumés look, the six designs. */
     designs: {

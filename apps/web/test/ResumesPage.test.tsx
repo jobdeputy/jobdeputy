@@ -782,11 +782,12 @@ describe('the Résumés page’s parts (#1022)', () => {
       parts.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
       ['Library', '#library'],
-      // Once a résumé is in, its readiness check.
+      // Once a résumé is in, what the person says about its jobs, and its readiness check.
+      ['Your own words', '#own-words'],
       ['Readiness', '#check'],
       ['Templates', '#designs'],
     ]);
-    for (const id of ['library', 'check', 'designs']) {
+    for (const id of ['library', 'own-words', 'check', 'designs']) {
       expect(document.getElementById(id)).toBeTruthy();
     }
   });

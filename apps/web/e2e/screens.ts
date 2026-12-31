@@ -1403,6 +1403,29 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toResumesCompanies,
   },
+  // #1267: the three questions about a job, in the person's own words; then the job they wrote about.
+  {
+    name: 'resumes-own-words',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toOwnWords,
+  },
+  {
+    name: 'resumes-own-words-night',
+    path: '/',
+    before: chooseNight,
+    open: 'Get started free',
+    still: true,
+    steps: toOwnWords,
+  },
+  {
+    name: 'resumes-own-words-saved',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toOwnWordsSaved,
+  },
   // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
   {
     name: 'resumes-edit',
@@ -2084,6 +2107,25 @@ export async function toResumes(page: Page) {
   await toJobs(page);
   await openResumes(page);
   await page.getByRole('table', { name: 'Your résumés' }).getByText('Default').waitFor();
+}
+
+/** #1267: the questions about the latest job on the default résumé. */
+export async function toOwnWords(page: Page) {
+  await toResumes(page);
+  await press(page.getByRole('button', { name: /^Write it about Senior Software Engineer/ }));
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).waitFor();
+}
+
+export async function toOwnWordsSaved(page: Page) {
+  await toOwnWords(page);
+  await page
+    .getByRole('dialog')
+    .getByLabel('What did you do, day to day?')
+    .fill(
+      'I look after the services that tell customers where their parcel is. Mostly TypeScript.',
+    );
+  await press(page.getByRole('dialog').getByRole('button', { name: 'Save' }));
+  await page.getByRole('button', { name: /^Edit about Senior Software Engineer/ }).waitFor();
 }
 
 /** #1022: the check, under the Library. */
