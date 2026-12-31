@@ -25,22 +25,49 @@ export interface ChatEndpoint {
 }
 
 /** Sends `message` and gives each event of its answer; ends after `done`, else throws `ChatFailed`. */
-export async function* sendMessage(
+export function sendMessage(
+  endpoint: ChatEndpoint,
+  { message, conversation, ...rest }: Asking & { message: string; conversation: ChatTurn[] },
+): AsyncGenerator<ChatEvent> {
+  return readAnswer(endpoint, {
+    ...rest,
+    body: { message, conversation },
+    read: chatEventOf,
+    minuteLimit: 'chat-minute-limit',
+  });
+}
+
+interface Asking {
+  accessToken: () => Promise<string | null>;
+  signal: AbortSignal;
+  now?: () => number;
+}
+
+const chatEventOf = (value: unknown) => chatEvent.safeParse(value).data;
+
+/** What every answer's events have: `error` or `done` is the last. */
+type AnswerEvent = { type: string } | { type: 'error'; problem: { code?: string | undefined } };
+
+/**
+ * Sends `body` and gives each event of its answer, as `read` checks it; ends after `done`, else
+ * throws `ChatFailed`. The chat's, and interview practice's (#1213), which answers the same way.
+ */
+export async function* readAnswer<E extends AnswerEvent>(
   { url, fetch: request }: ChatEndpoint,
   {
     accessToken,
-    message,
-    conversation,
+    body,
+    read,
+    minuteLimit,
     signal,
     now = Date.now,
-  }: {
-    accessToken: () => Promise<string | null>;
-    message: string;
-    conversation: ChatTurn[];
-    signal: AbortSignal;
-    now?: () => number;
+  }: Asking & {
+    body: unknown;
+    read: (value: unknown) => E | undefined;
+    /** What API Gateway's own throttle is called: it gives no `code`. */
+    minuteLimit: string;
   },
-): AsyncGenerator<ChatEvent> {
+): AsyncGenerator<E> {
   let response: Response;
   try {
     const token = await accessToken();
@@ -49,18 +76,18 @@ export async function* sendMessage(
     response = await request(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ message, conversation }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch (error) {
     signal.throwIfAborted();
     throw error instanceof ChatFailed ? error : new ChatFailed({ code: 'offline' });
   }
-  if (!response.ok) throw new ChatFailed(await refusal(response, now()));
+  if (!response.ok) throw new ChatFailed(await refusal(response, now(), minuteLimit));
   if (!response.body) throw new ChatFailed({ code: 'cut-off' });
   try {
-    for await (const event of readEvents(response.body)) {
-      if (event.type === 'error') {
+    for await (const event of readEvents(response.body, read)) {
+      if ('problem' in event) {
         throw new ChatFailed({ code: event.problem.code ?? 'unknown' });
       }
       yield event;
@@ -78,9 +105,10 @@ export async function* sendMessage(
  * The events of a stream, whole ones only, however its bytes were cut on the way (inside a letter,
  * a line or the gap between two). One that doesn't read, or of a kind not known here, is passed over.
  */
-export async function* readEvents(
+export async function* readEvents<E = ChatEvent>(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
-): AsyncGenerator<ChatEvent> {
+  read: (value: unknown) => E | undefined = chatEventOf as (value: unknown) => E | undefined,
+): AsyncGenerator<E> {
   // A reader, not `for await`: Safari's streams can't be iterated.
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -93,7 +121,7 @@ export async function* readEvents(
       const whole = rest.split('\n\n');
       rest = whole.pop() ?? '';
       for (const each of whole) {
-        const event = eventOf(each);
+        const event = eventOf(each, read);
         if (event) yield event;
       }
     }
@@ -103,17 +131,17 @@ export async function* readEvents(
   }
 }
 
-function eventOf(text: string): ChatEvent | undefined {
+function eventOf<E>(text: string, read: (value: unknown) => E | undefined): E | undefined {
   if (!text.startsWith('data:')) return undefined;
   try {
-    return chatEvent.safeParse(JSON.parse(text.slice('data:'.length))).data;
+    return read(JSON.parse(text.slice('data:'.length)));
   } catch {
     return undefined;
   }
 }
 
 /** Why the message was refused: the problem's own code, or what the bare status means. */
-async function refusal(response: Response, now: number): Promise<ChatProblem> {
+async function refusal(response: Response, now: number, minuteLimit: string): Promise<ChatProblem> {
   const body = (await response.json().catch(() => null)) as {
     code?: unknown;
     resetAt?: unknown;
@@ -138,7 +166,7 @@ async function refusal(response: Response, now: number): Promise<ChatProblem> {
       return { code: 'account-deleted' };
     // Its throttle, everyone together: a moment is enough.
     case 429:
-      return { code: 'chat-minute-limit', until: at(DEFAULT_RETRY_AFTER_SECONDS) };
+      return { code: minuteLimit, until: at(DEFAULT_RETRY_AFTER_SECONDS) };
     default:
       return { code: 'unknown' };
   }

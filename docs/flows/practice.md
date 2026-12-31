@@ -2,7 +2,7 @@
 
 A signed-in person practises an interview for a job they applied to: six questions, feedback on each answer as it is written, and a summary. JobDeputy keeps none of it. Decision: [0038](../decisions/0038-interview-practice-in-the-app.md).
 
-**Built:** the endpoint and its limits, and the person's agreement for their key. **Not yet:** the web app's pages (a mock-up is on the issue). It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
+**Built:** the endpoint and its limits, the person's agreement for their key, and the web app's page. **Not yet:** its words in Help and the privacy policy. It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -75,6 +75,24 @@ These count in the minute, not in the day: nothing ran. A failure once the answe
 
 On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai-keys/{provider}` with `{ practiceConsent: true }` alone gives it, `false` withdraws it, by the rules of the [chat's](chat.md#the-key-and-the-model): the web app only, not while the key is being checked, each in the person's activity. Saving a key never gives it, and saving another in its place removes it.
 
+## In the web app
+
+**Where.** A page of its own, `/practice` (**Interview prep**): in the side menu after Applications; on a phone, whose bar is full, in the account menu. Applications links to it, and so does the card of a job at Interviewing. Where the site has no chat (prod) none of these show, and `/practice` opens Dashboard. The endpoint's address is the chat's own with `practice` in place of `messages`.
+
+**Choosing a job.** A table of the applications at Applied or Interviewing (not one that ended or has an offer): the job, the company, the résumé it is practised with (the one sent, where the application says which, else the default one), when and the stage. It waits for every page of the applications before it says there are none. `?job=<jobId>` opens one.
+
+**The key.** `chatKey` with `practice` says what the key still needs, by the endpoint's own rule, in one line with one next step. The agreement is asked for on the page and taken back on the key's card in Settings. A key replaced half way through asks for it again where the person is.
+
+**The practice** is in `sessionStorage` under `jobdeputy.practice:<user ID>:<job ID>`, and nowhere else: the questions, the answers, the feedback, the summary and what is being written (`lib/practice/kept.ts`).
+
+- It is there again after another page or a reload, so a person can go and add credit to their key. It goes with the tab, at sign-out, with **Practise again**, and when someone else signs in in the same tab.
+- One for each job: a practice for another job leaves it as it was.
+- What storage gives back is untrusted: one that doesn't fit is dropped.
+
+**A step.** The questions show once all of them are here. Feedback shows as it is written, and is read out once, whole. What a person had stays until something takes its place: an answer that is changed keeps its old feedback until the new one begins. Feedback, or a summary, that broke off stays, marked as not complete, and can be asked for again. An answer typed and left without feedback still goes with the summary. A skipped question asks the provider nothing, and ending with nothing written asks for no summary. A step with no end after 75 seconds is given up; one the person leaves is stopped. Each `code` has the page's own words (`copy.practicePage.problems`), never the endpoint's text.
+
+**Safety.** Everything the model writes is drawn as plain text: no links, no Markdown, no HTML.
+
 ## Stored and logged
 
 - **Stored:** the counters `GRANT#practice#MIN#…` and `GRANT#practice#DAY#…`, and the month's tokens (`AI#<month>#own#…`, task `practice`), all in `usage`.
@@ -91,3 +109,5 @@ On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai
 | What it says when it can't go on | `apps/api/src/practice-problems.ts` |
 | The prompts; what the model is sent and how its text is read | `packages/llm/src/practice-prompt.ts`, `practice.ts`, on `runChat` |
 | The route and the function's rights | `infra/lib/constructs/chat.ts` |
+| The page | `apps/web/src/components/interview/`, `apps/web/src/lib/practice/` |
+| The test build's pretend endpoint | `apps/web/src/lib/api/fake-practice.ts` |

@@ -23,6 +23,14 @@ const STEPS: Readonly<Record<string, ChatStep>> = {
   'signed-out': 'sign-in',
 };
 
+/** #1213: the chat's problems, or interview practice's: each `code` begins with whose it is. */
+export interface ProblemsOf {
+  name: 'chat' | 'practice';
+  words: Readonly<Record<string, string>>;
+  steps: Readonly<Record<string, ChatStep>>;
+}
+const CHAT: ProblemsOf = { name: 'chat', words: copy.chat.problems, steps: STEPS };
+
 /**
  * What the chat says of a problem, in the web's own words, and the step that goes with it. A code
  * it doesn't know gets one general sentence: never the endpoint's text, nor a provider's.
@@ -30,31 +38,29 @@ const STEPS: Readonly<Record<string, ChatStep>> = {
 export function problemWords(
   { code, until }: ChatProblem,
   now = Date.now(),
+  { name, words: text, steps }: ProblemsOf = CHAT,
 ): { words: string; step: ChatStep } {
-  const text: Readonly<Record<string, string>> = copy.chat.problems;
+  const say = (known: string) => text[known] ?? copy.chat.problems.unknown;
   const at = until === undefined ? Number.NaN : Date.parse(until);
   const known = Object.hasOwn(text, code) ? code : 'unknown';
-  const step = STEPS[known] ?? 'retry';
-  if (code === 'chat-minute-limit') {
+  const step = steps[known] ?? 'retry';
+  if (code === `${name}-minute-limit`) {
     const seconds = Math.ceil((at - now) / 1000);
     return {
-      words:
-        seconds > 0
-          ? fill(copy.chat.problems[code], { wait: waitText(seconds) })
-          : copy.chat.problems['chat-minute-limit-now'],
+      words: seconds > 0 ? fill(say(code), { wait: waitText(seconds) }) : say(`${code}-now`),
       step,
     };
   }
-  if (code === 'chat-daily-limit') {
+  if (code === `${name}-daily-limit`) {
     // Midnight UTC, as the clock here says it.
     const time = new Date(
       Number.isNaN(at) ? nextUtcMidnight(new Date(now)) : at,
     ).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     // A conversation kept past it: the day has begun again.
-    if (at <= now) return { words: copy.chat.problems.unknown, step: 'retry' };
-    return { words: fill(copy.chat.problems[code], { time }), step };
+    if (at <= now) return { words: say('unknown'), step: 'retry' };
+    return { words: fill(say(code), { time }), step };
   }
-  return { words: text[known] ?? copy.chat.problems.unknown, step };
+  return { words: say(known), step };
 }
 
 /** What became of a card, in the words the app's own pages use where they refuse the same save. */

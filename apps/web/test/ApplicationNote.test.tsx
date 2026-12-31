@@ -7,6 +7,10 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { JobSummary, Matches } from '../src/lib/api/jobs.ts';
 import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
+import { ChatContext } from '../src/lib/chat/service.ts';
+
+/** #1213: the site has no chat, so no interview practice, as in prod. */
+const noChat = async () => null;
 
 const TITLE = 'Senior Backend Engineer';
 
@@ -31,9 +35,11 @@ async function open({ notes = true, note }: { notes?: boolean; note?: string } =
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <ApiContext.Provider value={api}>
-        <ApplicationNotesContext.Provider value={notes}>
-          <ApplicationsPage />
-        </ApplicationNotesContext.Provider>
+        <ChatContext.Provider value={noChat}>
+          <ApplicationNotesContext.Provider value={notes}>
+            <ApplicationsPage />
+          </ApplicationNotesContext.Provider>
+        </ChatContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );

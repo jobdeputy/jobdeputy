@@ -12,6 +12,7 @@ import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
 import {
   chatConsentInput,
   KEY_CHECKS_PER_DAY,
+  practiceConsentInput,
   saveAiKeyInput,
   updateAiSettingsInput,
 } from '@jobdeputy/shared/ai';
@@ -830,18 +831,21 @@ export function createFakeApi({
         }
         if (!keyPath[2] && method === 'PUT') {
           // #857: the agreement alone, that the in-app chat may use the saved key.
-          const agreement = chatConsentInput.safeParse(body);
-          if (agreement.success) {
-            const agreed = agreement.data.chatConsent;
+          // #1213: or interview practice.
+          const chat = chatConsentInput.safeParse(body).data;
+          const practice = practiceConsentInput.safeParse(body).data;
+          if (chat || practice) {
+            const agreed = chat?.chatConsent ?? practice?.practiceConsent ?? false;
+            const field = chat ? 'chatConsentAt' : 'practiceConsentAt';
             if (!saved) throw new ApiError('not-found', { status: 404 });
             // Already so: nothing changes, and the first agreement keeps its time.
-            if (agreed !== (saved.chatConsentAt !== undefined)) {
+            if (agreed !== (saved[field] !== undefined)) {
               if (aiKeyView(saved).status === 'checking') {
                 throw new ApiError('conflict', { status: 409, code: 'ai-key-checking' });
               }
               const at = new Date(now()).toISOString();
-              if (agreed) saved.chatConsentAt = at;
-              else delete saved.chatConsentAt;
+              if (agreed) saved[field] = at;
+              else delete saved[field];
               saved.updatedAt = at;
             }
             return aiKeyView(saved) as T;
@@ -3209,6 +3213,7 @@ interface FakeAiKey {
   modelId: string;
   consentAt: string;
   chatConsentAt?: string;
+  practiceConsentAt?: string;
   ownWordsConsentAt?: string;
   updatedAt: string;
   /** When its current check ends. */

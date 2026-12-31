@@ -13,6 +13,7 @@ export const APP_ONLY_PATHS = [
   '/search',
   '/matches',
   '/applications',
+  '/practice',
   '/resumes',
   '/profile',
   '/settings',

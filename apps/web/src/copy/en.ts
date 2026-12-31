@@ -2922,6 +2922,169 @@ export const en = {
     },
   },
   /** The Applications tab (#52 PR D): the jobs applied to, each with its stage. */
+  /** #1213: practise an interview for a job applied to, on the person's own AI key. */
+  practicePage: {
+    /** In the menu, and the browser's tab. */
+    menu: 'Interview prep',
+    title: 'Practise an interview',
+    intro: 'Choose a job you applied to. The questions come from its posting and your résumé.',
+    open: 'Practise interview',
+    openFor: 'Practise interview: {title} at {company}',
+    back: 'Choose another job',
+    loading: 'Loading your applications',
+    loadFailed: 'Your applications didn’t load.',
+    table: {
+      label: 'Jobs you can practise for',
+      job: 'Job',
+      company: 'Company',
+      resume: 'Résumé',
+      applied: 'Applied',
+      stage: 'Stage',
+      practise: 'Practise',
+      practiseFor: 'Practise for {title} at {company}',
+    },
+    resume: { tailored: 'Tailored for {company}', usual: 'Your default résumé' },
+    empty: {
+      title: 'No applications to practise for yet',
+      line: 'Once you apply to a job, you can practise its interview here.',
+      action: 'See jobs for you',
+    },
+    noKey: 'Add your AI key to practise',
+    /** What the person's key still needs, as the chat says it. */
+    key: {
+      notChosen: {
+        line: 'To practise, choose your own key as your AI model.',
+        action: 'Choose your key',
+      },
+      checking: {
+        line: 'Your {provider} key is being checked. You can practise as soon as it’s ready.',
+        action: 'See your key',
+      },
+      stalled: {
+        line: 'The check of your {provider} key didn’t finish.',
+        action: 'Check your key',
+      },
+      invalid: { line: 'Your {provider} key doesn’t work. {reason}', action: 'Fix your key' },
+      agreement: {
+        title: 'One thing before we start',
+        line: 'Send the job’s posting, my résumé, my confirmed skills and my practice answers to {provider} with this key, to ask the questions and give feedback. They leave JobDeputy’s Region.',
+        required: 'Tick this to practise: your answers go to {provider}.',
+        agree: 'Agree and go on',
+        saving: 'Saving',
+      },
+    },
+    setup: {
+      title: 'Ready to practise for {company}?',
+      line: 'I’ll ask you what an interviewer might ask, one question at a time, and tell you how to make each answer stronger.',
+      from: 'What I’ll ask about',
+      expect: 'What to expect',
+      points: [
+        '{n} questions: things you’ve done, things you would do, and what the job asks for that your résumé doesn’t show.',
+        'You type your answers. Skip any question, or stop whenever you like.',
+        'No scores, and nothing made up: only your real experience.',
+        'Your answers aren’t saved. They’re gone when you close this tab.',
+      ],
+      start: 'Start practising',
+      starting: 'Writing your questions…',
+      key: 'Runs on your own {provider} key, and {provider} bills you for it.',
+      toKey: 'See your key',
+    },
+    questions: {
+      count: 'Question {n} of {total}',
+      end: 'End practice',
+      kinds: {
+        did: 'Something you’ve done',
+        would: 'What you would do',
+        gap: 'Not on your résumé',
+      },
+      yours: 'Your answer',
+      placeholder:
+        'Answer as you would in the interview. What happened, what did you do, and how did it end?',
+      left: 'Characters left: {left}',
+      ask: 'Get feedback',
+      reading: 'Reading your answer…',
+      skip: 'Skip this question',
+      /** The same, with an answer in the box: it is kept. */
+      goOn: 'Go on without feedback',
+      /** On the first, when the model wrote fewer than were asked for. */
+      fewer: {
+        one: 'Your model wrote only {count} question this time.',
+        other: 'Your model wrote only {count} questions this time.',
+      },
+      note: 'Feedback can be wrong. Keep what helps you.',
+      next: 'Next question',
+      finish: 'See what to work on',
+      again: 'Change my answer',
+      writing: 'Writing your feedback…',
+      notices: {
+        partial: 'This feedback stopped early, so it may not be complete.',
+        cut_short:
+          'This feedback was cut short: it reached the longest answer your model may give.',
+      },
+      feedback: {
+        title: 'Your feedback',
+        worked: 'What worked',
+        stronger: 'Make it stronger',
+        job: 'For this job',
+      },
+    },
+    summary: {
+      title: 'Nice work. Here’s what to take with you.',
+      well: 'You already do this well',
+      work: 'Work on this before the interview',
+      writing: 'Going over your answers…',
+      missing: 'There’s no summary yet.',
+      notices: {
+        partial: 'This summary stopped early, so it may not be complete.',
+        cut_short: 'This summary was cut short: it reached the longest answer your model may give.',
+      },
+      /** An answer with no feedback. */
+      yours: 'Your answer: {answer}',
+      each: 'Question by question',
+      skipped: 'You skipped this one.',
+      again: 'Practise again',
+      done: 'Back to Applications',
+      note: 'This page isn’t saved. Copy what you want to keep before you close the tab.',
+    },
+    /** Why a step gave nothing, by its `code` (docs/flows/practice.md), or one of the page's own. */
+    problems: {
+      'practice-needs-own-key': 'Practice works with your own AI key. Add one, and choose it.',
+      'practice-key-checking': 'Your key is still being checked. Try again in a minute.',
+      'practice-key-invalid': 'Your key doesn’t work. Check it or replace it.',
+      'practice-needs-agreement': 'You haven’t agreed to practice using this key yet.',
+      'practice-no-job': 'This job isn’t in your applications any more. Choose another one.',
+      'practice-no-posting':
+        'JobDeputy doesn’t have this job’s posting, so there is nothing to ask about. Choose another job.',
+      'practice-no-resume': 'You have no résumé to practise with yet. Add your résumé first.',
+      'practice-resume-not-read':
+        'Your default résumé hasn’t been read yet. Tailor a résumé for any job once, then come back.',
+      'practice-minute-limit': 'That was a lot in one minute. Try again in {wait}.',
+      'practice-minute-limit-now': 'That was a lot in one minute. You can try again now.',
+      'practice-daily-limit': 'You’ve done today’s practice. You can practise more from {time}.',
+      'cost-paused':
+        'JobDeputy has paused practice for a while to keep costs down. Try again later.',
+      'practice-key-rejected': 'Your AI provider rejected your key. Check it or replace it.',
+      'practice-model-not-found':
+        'Your key can’t use the model you chose: the key has no access to it, its name is wrong, or the provider has retired it. Change the model.',
+      'practice-no-credit':
+        'Your key has no credit or quota left with your AI provider. Add some there, then try again.',
+      'practice-model-refused': 'Your AI provider refused this for your model. Try another model.',
+      'practice-model-unsupported': 'Practice can’t use this model. Choose another one.',
+      'practice-too-long':
+        'The posting and your résumé are longer than your model can read. Choose another model.',
+      'practice-busy': 'Your AI provider is busy. Try again in a minute.',
+      'practice-unavailable': 'Your AI provider stopped responding. Try again in a moment.',
+      'practice-no-answer':
+        'Your model gave nothing we could show. Try again, or choose another model.',
+      'practice-failed': 'Something went wrong on our side. Try again.',
+      'account-deleted': 'This account is closed, so practice is too.',
+      'signed-out': 'Your session has ended. Sign in again to go on.',
+      invalid: 'That couldn’t be sent. Make your answer shorter, then try again.',
+      offline: 'JobDeputy can’t be reached. Check your connection, then try again.',
+      'cut-off': 'The answer was cut off. Try again.',
+      unknown: 'That didn’t work. Try again in a moment.',
+    },
+  },
   applicationsPage: {
     /** #1219: the tabs over the list, one per stage. */
     allTab: 'All',
@@ -4245,6 +4408,13 @@ export const en = {
         stop: 'Stop using it for the chat',
         stopping: 'Saving',
         stopped: 'The chat no longer uses your {provider} key.',
+      },
+      /** #1213: the same for interview practice, which asks for it on its own page. */
+      practice: {
+        line: 'Interview prep may use this key.',
+        stop: 'Stop using it for interview prep',
+        stopping: 'Saving',
+        stopped: 'Interview prep no longer uses your {provider} key.',
       },
       confirm: {
         eyebrow: 'Remove key',

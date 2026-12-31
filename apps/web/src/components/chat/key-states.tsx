@@ -13,6 +13,7 @@ import {
   OWN_KEY_PROVIDERS,
   type OwnKeyProvider,
   setChatConsent,
+  setPracticeConsent,
 } from '@/lib/api/ai.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 
@@ -29,7 +30,25 @@ export type ChatKey =
       provider: OwnKeyProvider;
     };
 
-export function chatKey(model: AiModel, now = Date.now()): ChatKey {
+/** #1213: interview practice needs the same key, with an agreement of its own. */
+export type KeyUse = 'chat' | 'practice';
+
+const USES = {
+  chat: {
+    words: copy.chat,
+    consent: copy.aiPage.keys.form.consentWithChat,
+    agreedAt: 'chatConsentAt',
+    agree: setChatConsent,
+  },
+  practice: {
+    words: copy.practicePage.key,
+    consent: copy.practicePage.key.agreement.line,
+    agreedAt: 'practiceConsentAt',
+    agree: setPracticeConsent,
+  },
+} as const;
+
+export function chatKey(model: AiModel, now = Date.now(), use: KeyUse = 'chat'): ChatKey {
   const provider = OWN_KEY_PROVIDERS.find((each) => each === model.settings.defaultSource);
   const key = model.keys.find((each) => each.provider === provider);
   if (!provider || !key) return { state: model.keys.length > 0 ? 'not-chosen' : 'none' };
@@ -40,7 +59,7 @@ export function chatKey(model: AiModel, now = Date.now()): ChatKey {
         : 'checking'
       : key.status === 'invalid'
         ? 'invalid'
-        : key.chatConsentAt
+        : key[USES[use].agreedAt]
           ? 'ready'
           : 'needs-agreement';
   return { state, key, provider };
@@ -53,21 +72,25 @@ const BOX =
 
 /** What stands between the person and the chat, in one line, with the one next step. */
 export function KeyState({
+  use = 'chat',
   found,
   onOpen,
   onAgreed,
 }: {
+  use?: KeyUse;
   found: ChatKey;
   /** A press on the link to the key's page. */
   onOpen: Open;
   onAgreed: () => void;
 }) {
-  const text = copy.chat;
+  const text = USES[use].words;
   if (found.state === 'ready') return null;
   if (found.state === 'none') return <NoKey onOpen={onOpen} />;
   if (found.state === 'not-chosen') return <ToKeyPage {...text.notChosen} onOpen={onOpen} />;
   if (found.state === 'needs-agreement') {
-    return <Agreement key={found.provider} provider={found.provider} onAgreed={onAgreed} />;
+    return (
+      <Agreement key={found.provider} use={use} provider={found.provider} onAgreed={onAgreed} />
+    );
   }
   const { line, action } = text[found.state];
   return (
@@ -96,8 +119,17 @@ function ToKeyPage({ line, action, onOpen }: { line: string; action: string; onO
 }
 
 /** The agreement for a key saved without it, in the same words as the key's form. */
-function Agreement({ provider, onAgreed }: { provider: OwnKeyProvider; onAgreed: () => void }) {
-  const text = copy.chat.agreement;
+function Agreement({
+  use,
+  provider,
+  onAgreed,
+}: {
+  use: KeyUse;
+  provider: OwnKeyProvider;
+  onAgreed: () => void;
+}) {
+  const { consent, agree: save } = USES[use];
+  const text = USES[use].words.agreement;
   const name = copy.aiPage.keys.names[provider];
   const api = useApi();
   const queries = useQueryClient();
@@ -116,7 +148,7 @@ function Agreement({ provider, onAgreed }: { provider: OwnKeyProvider; onAgreed:
     setSaving(true);
     setError(null);
     try {
-      await setChatConsent(api, provider, true);
+      await save(api, provider, true);
       onAgreed();
     } catch (caught) {
       // Changed elsewhere (checked again, removed): what is read below says how it is now.
@@ -143,7 +175,7 @@ function Agreement({ provider, onAgreed }: { provider: OwnKeyProvider; onAgreed:
           aria-describedby={error ? errorId : undefined}
           className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
         />
-        {fill(copy.aiPage.keys.form.consentWithChat, { provider: name })}
+        {fill(consent, { provider: name })}
       </label>
       {error && (
         <p id={errorId} role="alert" className="m-0 text-sm font-[650] text-danger-ink">

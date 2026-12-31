@@ -8,6 +8,10 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { JobSummary, Matches } from '../src/lib/api/jobs.ts';
 import { ApplicationNotesContext } from '../src/lib/application-notes.ts';
+import { ChatContext } from '../src/lib/chat/service.ts';
+
+/** #1213: the site has no chat, so no interview practice, as in prod. */
+const noChat = async () => null;
 
 const TITLE = 'Senior Backend Engineer';
 const DAY = 86_400_000;
@@ -33,9 +37,11 @@ async function open(days: number, stage?: string) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={api}>
-        <ApplicationNotesContext.Provider value={false}>
-          <ApplicationsPage />
-        </ApplicationNotesContext.Provider>
+        <ChatContext.Provider value={noChat}>
+          <ApplicationNotesContext.Provider value={false}>
+            <ApplicationsPage />
+          </ApplicationNotesContext.Provider>
+        </ChatContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
@@ -273,9 +279,11 @@ describe('Follow-up and contact (#555)', () => {
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
         <ApiContext.Provider value={api}>
-          <ApplicationNotesContext.Provider value={false}>
-            <ApplicationsPage pageSize={1} />
-          </ApplicationNotesContext.Provider>
+          <ChatContext.Provider value={noChat}>
+            <ApplicationNotesContext.Provider value={false}>
+              <ApplicationsPage pageSize={1} />
+            </ApplicationNotesContext.Provider>
+          </ChatContext.Provider>
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
