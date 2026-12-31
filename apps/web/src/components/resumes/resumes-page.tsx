@@ -473,7 +473,7 @@ export function ResumesPage({
           onEdit={(from, at) => openEdit(checked, from, at)}
         />
       )}
-      <ResumeDesigns say={say} />
+      <ResumeDesigns />
       {editing && (
         <BaseResumeEditDialog
           key={`edit-${editing.document.documentId}`}

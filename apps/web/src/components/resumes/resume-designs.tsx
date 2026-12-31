@@ -4,34 +4,43 @@ import {
   type DesignId,
   designFor,
 } from '@jobdeputy/shared/document-designs';
-import { useState } from 'react';
-import { SparkIcon } from '@/components/icons.tsx';
+import { useRef, useState } from 'react';
+import { ChevronDownIcon, SparkIcon } from '@/components/icons.tsx';
+import { useNightMode } from '@/components/landing/day-night.tsx';
 import { ResumeSheet } from '@/components/public/document-sheets.tsx';
 import { PageThumb } from '@/components/public/tool-page.tsx';
 import { Section } from '@/components/section.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '@/components/ui/sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { orderSections, templateBlocks } from '@/lib/resume-template.ts';
 import { TEMPLATE_SCORES } from '@/lib/template-scores.ts';
 import { withTemplates } from '@/lib/template-words.ts';
-import { cn } from '@/lib/utils.ts';
 
 const text = copy.resumesPage.designs;
 const gallery = withTemplates(copy.resumeTemplatesPage);
-/** Each design shown with its own made-up person, as on the public templates page (#602). */
-const SAMPLE = Object.fromEntries(
-  DESIGN_IDS.map((id) => [
-    id,
-    orderSections(templateBlocks(gallery.roleSamples[id].join('\n')), designFor(id).sections),
-  ]),
-) as Record<DesignId, ReturnType<typeof templateBlocks>>;
+
+/** A design's made-up person, as on the public templates page (#602). */
+const sample = (id: DesignId) =>
+  orderSections(templateBlocks(gallery.roleSamples[id].join('\n')), designFor(id).sections);
 
 /**
- * #1022 (design preview): the six designs a tailored résumé can be laid into, as the prototype's
- * Templates. The choice is kept in this tab only until the API stores it.
+ * #1022, #1267: the designs a tailored résumé can be laid into, by name. A design's page is drawn
+ * only once its name is pressed, in a sheet beside the list.
  */
-export function ResumeDesigns({ say }: { say: (words: string) => void }) {
-  const [chosen, setChosen] = useState<DesignId>(DEFAULT_DESIGN);
+export function ResumeDesigns() {
+  // Kept while the sheet slides away.
+  const [shown, setShown] = useState<DesignId>(DEFAULT_DESIGN);
+  const [open, setOpen] = useState(false);
+  const night = useNightMode();
+  const opener = useRef<HTMLElement | null>(null);
+  const { name, line } = gallery.designs[shown];
   return (
     <Section
       id="designs"
@@ -41,53 +50,74 @@ export function ResumeDesigns({ say }: { say: (words: string) => void }) {
     >
       <ul
         aria-label={text.listName}
-        className="m-0 mt-6 grid list-none grid-cols-2 gap-[13px] p-0 @2xl:grid-cols-3"
+        className="m-0 mt-6 grid list-none gap-x-[21px] p-0 @2xl:grid-cols-2"
       >
-        {DESIGN_IDS.map((id) => {
-          const name = gallery.designs[id].name;
-          const inUse = id === chosen;
-          return (
-            <li
-              key={id}
-              className={cn(
-                'grid content-start gap-3 rounded-[13px] border border-line bg-surface p-[13px] transition-colors',
-                inUse && 'border-green bg-green-wash',
-              )}
+        {DESIGN_IDS.map((id) => (
+          <li key={id} className="border-t border-line-soft">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                setShown(id);
+                setOpen(true);
+              }}
+              className="flex min-h-[64px] w-full cursor-pointer items-center gap-3 rounded-[13px] border-0 bg-transparent px-2 py-3 text-left text-ink transition-colors hover:bg-green-wash focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid"
             >
-              <PageThumb>
-                <ResumeSheet blocks={SAMPLE[id]} design={id} label={name} className="thumb-sheet" />
-              </PageThumb>
-              <div className="grid gap-1">
-                <p className="m-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span className="text-[0.9375rem] font-[700]">{name}</span>
-                  <span className="text-xs font-[650] text-green-ink">
-                    {fill(text.score, { score: String(TEMPLATE_SCORES[id]) })}
-                  </span>
-                </p>
-                <p className="m-0 text-[0.8125rem] text-muted-foreground">
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-[0.9375rem] font-[700]">{gallery.designs[id].name}</span>
+                <span className="text-[0.8125rem] text-muted-foreground">
                   {gallery.designs[id].line}
-                </p>
-              </div>
-              {/* A toggle that stays where it is, so the focus stays on it (the review). */}
-              {/* Its name is its words, and the design's after them (axe: label in name). */}
-              <Button
-                variant={inUse ? 'default' : 'outline'}
-                aria-pressed={inUse}
-                onClick={() => {
-                  if (inUse) return;
-                  setChosen(id);
-                  say(fill(text.chosen, { name }));
-                }}
-              >
-                {inUse && <span aria-hidden="true">✓</span>}
-                {inUse ? text.inUse : text.use}
-                <span className="sr-only"> {name}</span>
-              </Button>
-            </li>
-          );
-        })}
+                </span>
+              </span>
+              <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+                <ChevronDownIcon className="size-4 -rotate-90" />
+              </span>
+            </button>
+          </li>
+        ))}
       </ul>
       <p className="m-0 mt-4 text-[0.8125rem] text-muted-foreground">{text.note}</p>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          data-slot="design-sheet"
+          // Drawn outside the page's night wrapper, so it carries the mode itself.
+          data-mode={night ? 'night' : 'day'}
+          className="grid text-ink w-[min(620px,100vw)] content-start gap-5 px-[18px] pt-6 pb-8 md:px-10"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current?.focus();
+          }}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="grid min-w-[min(12rem,100%)] flex-1 gap-1.5">
+              <SheetTitle className="m-0 font-display text-[clamp(1.5rem,9vw,2rem)] leading-none font-medium tracking-[-0.04em]">
+                {name}
+              </SheetTitle>
+              <SheetDescription className="m-0 text-sm text-muted-foreground">
+                {line}
+              </SheetDescription>
+              <p className="m-0 text-xs font-[650] text-green-ink">
+                {fill(text.score, { score: String(TEMPLATE_SCORES[shown]) })}
+              </p>
+            </div>
+            <SheetClose asChild>
+              <Button variant="outline">{text.close}</Button>
+            </SheetClose>
+          </div>
+          <div data-keep-day>
+            <PageThumb>
+              <ResumeSheet
+                blocks={sample(shown)}
+                design={shown}
+                label={name}
+                className="thumb-sheet"
+              />
+            </PageThumb>
+          </div>
+          <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.sample}</p>
+        </SheetContent>
+      </Sheet>
     </Section>
   );
 }
