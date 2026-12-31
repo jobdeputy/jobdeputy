@@ -107,20 +107,20 @@ test('On-site stays in one piece (#1092)', async ({ page }) => {
 /** #1095: the other lines of a job's facts: the screen, its lines, and facts that stay in one piece. */
 const PLACES: { name: string; lines: (page: Page) => Locator; whole: string[] }[] = [
   {
-    // Open jobs that fit, on Today.
-    name: 'today-first',
+    // Open jobs that fit, on the Dashboard.
+    name: 'dashboard-first',
     lines: (page) => page.getByRole('main').locator('li p'),
     whole: ['Seattle,WA', 'Hybrid', 'PostedDec18,2026', 'PostedDec16,2026'],
   },
   {
-    // The person's own jobs, on Today.
-    name: 'today-new',
+    // The person's own jobs, on the Dashboard.
+    name: 'dashboard-new',
     lines: (page) => page.getByRole('main').locator('li p'),
     whole: ['Remote,UnitedStates', 'PostedNov12,2026'],
   },
   {
     // What waits for the person, and what they wait for.
-    name: 'today',
+    name: 'dashboard',
     lines: (page) => page.getByRole('main').locator('li p'),
     whole: ['AppliedNov25,2026', 'Résuméreadytoreview'],
   },

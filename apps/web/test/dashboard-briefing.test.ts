@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BriefingFacts, briefing, greeting } from '../src/components/today/briefing.ts';
+import { type BriefingFacts, briefing, greeting } from '../src/components/dashboard/briefing.ts';
 
 /** #855: the briefing's fixed sentences: each true, the most urgent first, three at most. */
 

@@ -1,41 +1,41 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
+  DASHBOARD_TITLE,
   doubleText,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
-  TODAY_TITLE,
 } from './checks.ts';
 import {
   applicationsDown,
   countsOn,
-  openToday,
+  openDashboard,
   readBefore,
   type Screen,
   showScreen,
-  toToday,
-  toTodayCounts,
-  toTodayFailed,
-  toTodayFull,
-  toTodayNew,
-  toTodayNothing,
+  toDashboard,
+  toDashboardCounts,
+  toDashboardFailed,
+  toDashboardFull,
+  toDashboardNew,
+  toDashboardNothing,
 } from './screens.ts';
 import { press } from './still.ts';
 
-/** #855: Today, where the app opens. */
+/** #855: the Dashboard, where the app opens. */
 
 const BACKEND = 'Senior Backend Engineer';
 const PIXEL = 1;
 
 const show = (page: Page, steps: Screen['steps'], before?: Screen['before']) =>
   showScreen(page, {
-    name: 'today',
+    name: 'dashboard',
     path: '/',
     open: 'Get started free',
     still: true,
     ...(before ? { before } : {}),
     ...(steps ? { steps } : {}),
   });
-const title = (page: Page) => page.getByRole('heading', { level: 1, name: TODAY_TITLE });
+const title = (page: Page) => page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 /** #1219: the To-do, on its Today or Upcoming tab. */
 async function todo(page: Page, tab: 'Today' | 'Upcoming' = 'Today') {
@@ -78,10 +78,10 @@ async function expectFits(page: Page, width: number) {
 
 test('right after the set-up: open jobs that fit, and one clear next step', async ({ page }) => {
   test.setTimeout(120_000);
-  await show(page, toToday);
+  await show(page, toDashboard);
   // The app walk: greeted by the time of day.
   await expect(title(page)).toHaveText(/^Good (morning|afternoon|evening), Alex\.$/);
-  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(section(page, 'What’s new').getByText('3 new jobs fit your profile')).toBeVisible();
   await expect(section(page, 'New jobs that fit').getByRole('button')).toHaveCount(3);
   // Nothing sent yet: no numbers, no activity, no table.
@@ -96,7 +96,7 @@ test('right after the set-up: open jobs that fit, and one clear next step', asyn
   await expect(
     page.getByRole('button', { name: /^Get my application ready: / }).first(),
   ).toBeVisible({ timeout: 20_000 });
-  await expect(page).toHaveURL(/\/today$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await press(page.getByRole('link', { name: 'See all in Jobs for you' }));
   await expect(page).toHaveURL(/\/matches$/);
   await page.goBack();
@@ -105,7 +105,7 @@ test('right after the set-up: open jobs that fit, and one clear next step', asyn
 
 test('one of each: every item’s button opens its place, and Back comes back', async ({ page }) => {
   test.setTimeout(180_000);
-  await show(page, toTodayFull);
+  await show(page, toDashboardFull);
   await expect(
     section(page, 'What’s new').getByText('Your résumé for Globex is ready to review'),
   ).toBeVisible();
@@ -141,7 +141,7 @@ test('one of each: every item’s button opens its place, and Back comes back', 
   await expect(page).toHaveURL(/\/matches\/[^/]+$/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/matches$/);
-  await openToday(page);
+  await openDashboard(page);
 
   // One waiting: the day to follow up, at the follow-up.
   const waiting = await todo(page, 'Upcoming');
@@ -154,7 +154,7 @@ test('one of each: every item’s button opens its place, and Back comes back', 
 
 test('a draft saved while the app was closed shows on the first load (#889)', async ({ page }) => {
   test.setTimeout(120_000);
-  await show(page, toToday, readBefore);
+  await show(page, toDashboard, readBefore);
   const review = await todo(page);
   // #1241: what the profile still misses is on the To-do too; this is about the draft.
   await expect(jobItems(review)).toHaveCount(1);
@@ -171,9 +171,9 @@ test('a draft saved while the app was closed shows on the first load (#889)', as
   await expect(pane.getByRole('button', { name: 'Review the draft' })).toBeVisible();
 });
 
-test('Today fits every phone, and nothing hides behind the bar', async ({ page }) => {
+test('the Dashboard fits every phone, and nothing hides behind the bar', async ({ page }) => {
   test.setTimeout(180_000);
-  await show(page, toTodayFull);
+  await show(page, toDashboardFull);
   for (const width of [430, 390, 320]) {
     await test.step(`${width}px`, () => expectFits(page, width));
   }
@@ -187,7 +187,7 @@ test('the five numbers stay in one line on every screen, beside the deputy’s o
   page,
 }) => {
   test.setTimeout(120_000);
-  await show(page, toTodayFull);
+  await show(page, toDashboardFull);
   const numbers = page.getByRole('link', { name: /: see them$/ });
   await expect(numbers).toHaveCount(5);
   for (const width of [320, 390, 1280]) {
@@ -216,7 +216,7 @@ test('the app’s sizes: a 56px header, the page under it, and two panels on an 
   page,
 }) => {
   test.setTimeout(180_000);
-  await show(page, toTodayFull);
+  await show(page, toDashboardFull);
   const box = async (part: Locator) => {
     const found = await part.boundingBox();
     if (!found) throw new Error('It has no box.');
@@ -252,7 +252,7 @@ test('how many open jobs the search finds, last on the page, and on to Find jobs
   page,
 }) => {
   test.setTimeout(180_000);
-  await show(page, toTodayCounts, countsOn);
+  await show(page, toDashboardCounts, countsOn);
   const card = page.getByRole('main').getByRole('region').last();
   await expect(card).toHaveAccessibleName('What’s out there');
   await expect(card.getByText('1,240 open jobs match your search in the US.')).toBeVisible();
@@ -277,7 +277,7 @@ test('how many open jobs the search finds, last on the page, and on to Find jobs
 
 test('jobs kept come first, and open ones wait while a search runs', async ({ page }) => {
   test.setTimeout(120_000);
-  await show(page, toTodayNew);
+  await show(page, toDashboardNew);
   const buttons = section(page, 'New jobs that fit').getByRole('button');
   await expect(buttons).toHaveText([
     ...Array(3).fill('Get my application ready'),
@@ -298,8 +298,8 @@ test('no job needs the person: only what the profile misses, with one way on (#1
   page,
 }) => {
   test.setTimeout(120_000);
-  await show(page, toTodayNothing);
-  // With a complete profile it says Nothing needs you today (TodayPage.test.tsx).
+  await show(page, toDashboardNothing);
+  // With a complete profile it says Nothing needs you today (DashboardPage.test.tsx).
   await expect(page.getByText(/^Your profile needs \d+ details?/)).toBeVisible();
   const rows = (await todo(page)).getByRole('listitem');
   await expect(rows).not.toHaveCount(0);
@@ -313,7 +313,7 @@ test('no job needs the person: only what the profile misses, with one way on (#1
 
 test('the applications failing leaves the jobs, and says it may not be all', async ({ page }) => {
   test.setTimeout(120_000);
-  await show(page, toTodayFailed, applicationsDown);
+  await show(page, toDashboardFailed, applicationsDown);
   await expect(section(page, 'New jobs that fit').getByRole('listitem')).not.toHaveCount(0);
   // Said on the To-do's first tab, under whatever is there.
   const waiting = await todo(page);
@@ -327,4 +327,21 @@ test('the applications failing leaves the jobs, and says it may not be all', asy
   await waiting.getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(waiting.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText(/^Part of this page/)).toHaveCount(0);
+});
+
+test('its address before (/today) goes on to /dashboard, and Back leaves it (#1245)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await show(page, toDashboard);
+  await press(page.getByRole('link', { name: 'Jobs', exact: true }).first());
+  await expect(page).toHaveURL(/\/matches$/);
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/today');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(title(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/matches$/);
 });

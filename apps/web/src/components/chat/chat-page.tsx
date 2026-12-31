@@ -4,7 +4,7 @@ import { Composer } from '@/components/chat/composer.tsx';
 import { ExchangeItem } from '@/components/chat/exchange-item.tsx';
 import { chatKey, KeyState } from '@/components/chat/key-states.tsx';
 import { BriefcaseIcon, ClipboardIcon, DocumentIcon, TargetIcon } from '@/components/icons.tsx';
-import { MATCHES_TAB, TODAY_PAGE } from '@/components/jobs/tabs.ts';
+import { DASHBOARD_PAGE, MATCHES_TAB } from '@/components/jobs/tabs.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -274,7 +274,7 @@ function ReadyAsks({
   const text = copy.chat.asks;
   const asks = [
     { words: text.apply, path: MATCHES_TAB.path },
-    { words: text.waiting, path: TODAY_PAGE.path },
+    { words: text.waiting, path: DASHBOARD_PAGE.path },
     // A résumé is tailored to a job: the list to pick it from.
     { words: text.tailor, path: MATCHES_TAB.path },
   ];

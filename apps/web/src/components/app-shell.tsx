@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
+import { dueApplications } from '@/components/dashboard/todo-items.ts';
 import {
   BriefcaseIcon,
   ClipboardIcon,
@@ -18,16 +19,16 @@ import {
 import {
   APPLICATIONS_TAB,
   ASK_PAGE,
+  DASHBOARD_PAGE,
   HOME_PAGE,
   JOBS_TABS,
   MATCHES_TAB,
-  TODAY_PAGE,
+  movedTo,
   withoutJob,
 } from '@/components/jobs/tabs.ts';
 import { setMenuClosed, useMenuClosed } from '@/components/menu-closed.ts';
 import { useDetails } from '@/components/profile/profile-details.ts';
 import { SideFoot } from '@/components/side-foot.tsx';
-import { dueApplications } from '@/components/today/today-items.ts';
 import { copy } from '@/copy/index.ts';
 import { useAllApplications } from '@/lib/api/jobs.ts';
 import { followLink } from '@/lib/router.ts';
@@ -53,7 +54,7 @@ export const SETTINGS_PAGES = [
 
 /** Every page of the app, at its own address; `label` names it in the browser's tab. */
 export const PAGES = [
-  TODAY_PAGE,
+  DASHBOARD_PAGE,
   ASK_PAGE,
   ...JOBS_TABS,
   APPLICATIONS_TAB,
@@ -79,9 +80,14 @@ interface Place {
   notOnPhone?: true;
 }
 
-/** #853: the places in the menu, in its order: Today first (#855), where the app opens. */
+/** #853: the places in the menu, in its order: the Dashboard first (#855), where the app opens. */
 export const PLACES: readonly Place[] = [
-  { path: TODAY_PAGE.path, label: TODAY_PAGE.label, icon: <SunIcon />, pages: [TODAY_PAGE] },
+  {
+    path: DASHBOARD_PAGE.path,
+    label: DASHBOARD_PAGE.label,
+    icon: <SunIcon />,
+    pages: [DASHBOARD_PAGE],
+  },
   {
     path: MATCHES_TAB.path,
     label: copy.nav.jobs,
@@ -120,9 +126,9 @@ export const SETTINGS: Place = {
  */
 export const CONSENT_PAGE_PATH = '/connect';
 
-/** The page at `path`, if it is one (a job open in it too, #121). */
+/** The page at `path`, if it is one (a job open in it too, #121; at an address it had before, #1245). */
 function findPage(path: string): AppPage | undefined {
-  const base = withoutJob(path);
+  const base = movedTo(path) ?? withoutJob(path);
   return PAGES.find((page) => page.path === base);
 }
 
@@ -131,7 +137,7 @@ export function isAppPage(path: string): boolean {
   return path === CONSENT_PAGE_PATH || findPage(path) !== undefined;
 }
 
-/** The page at this path; where the app opens (#855: Today) at an address that is no page. */
+/** The page at this path; where the app opens (#855: the Dashboard) at an address that is no page. */
 export function pageAt(path: string): AppPage {
   return findPage(path) ?? HOME_PAGE;
 }
@@ -166,7 +172,7 @@ export function AppNav({
   deputyRef,
 }: {
   path: string;
-  /** #1204: after Today, from md up: Ask deputy (the chat). */
+  /** #1204: after the Dashboard, from md up: Ask deputy (the chat). */
   deputyRef?: Ref<HTMLLIElement>;
   /** After the last place: what a page puts there (MenuEnd; #857: the chat). */
   endRef?: Ref<HTMLLIElement>;
@@ -214,7 +220,7 @@ export function AppNav({
                   closed={closed}
                 />
               </li>
-              {place.path === TODAY_PAGE.path && (
+              {place.path === DASHBOARD_PAGE.path && (
                 <li ref={deputyRef} className="empty:hidden max-md:hidden" />
               )}
             </Fragment>

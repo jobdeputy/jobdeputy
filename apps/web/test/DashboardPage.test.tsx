@@ -7,7 +7,7 @@ import { tailoringsKey } from '../src/lib/api/tailorings.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { COMPLETE_PROFILE, completeAnswers } from './complete-profile.ts';
 import { readOut } from './facts-read.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 /**
  * #855, #1219: the dashboard: the To-do (Today and Upcoming), what's new, new jobs that fit, each
@@ -77,13 +77,13 @@ async function account(
 async function open(api: FakeApi) {
   const auth = createFakeAuth({ delay: 0, signedInAs: 'alex@example.com' });
   const view = await renderApp(auth, {}, api);
-  await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+  await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
   return view;
 }
 const settled = () =>
   waitFor(() => expect(screen.queryByText('Checking what needs you…')).toBeNull());
 const said = () =>
-  [...(document.getElementById('today-title')?.nextElementSibling?.children ?? [])].map(
+  [...(document.getElementById('dashboard-title')?.nextElementSibling?.children ?? [])].map(
     (each) => each.textContent,
   );
 /** A section's buttons, by their full names (the To-do's: its rows', not its tabs'). */
@@ -117,7 +117,7 @@ const news = () =>
 const filled = () =>
   [...document.querySelectorAll('main .bg-primary')].map((each) => each.textContent);
 
-describe('Today', () => {
+describe('Dashboard', () => {
   it('right after the set-up: open jobs that fit, one clear next step, nothing empty', async () => {
     const { api } = await account();
     const { container } = await open(api);
@@ -218,7 +218,7 @@ describe('Today', () => {
     expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
     expect(window.location.pathname).toBe(`/matches/${id(BACKEND, 'globex')}`);
     act(() => window.history.back());
-    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+    await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
   });
 
   it('a draft saved while the app was closed shows on the first load, and is counted', async () => {
@@ -494,7 +494,7 @@ async function jobsOf(api: FakeApi) {
 }
 
 /** #1241: what the profile still misses is on the To-do, and opens the form that fills it in. */
-describe('Today: the profile’s To-do items', () => {
+describe('Dashboard: the profile’s To-do items', () => {
   it('is one row, Finish your profile, naming the details needed to apply (the app walk)', async () => {
     const { api } = await account([], { complete: false, title: 'Lighthouse keeper' });
     await open(api);

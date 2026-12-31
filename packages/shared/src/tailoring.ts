@@ -77,7 +77,7 @@ export const tailoringsQuery = z.strictObject({
 });
 
 /**
- * #889: what waits for the person's review, across companies (Today's *For you to review*):
+ * #889: what waits for the person's review, across companies (the Dashboard's *For you to review*):
  * `GET /me/tailorings?waiting=review`, with no company. See `waitingForReview` in the API.
  */
 export const waitingTailoringsQuery = z.strictObject({ waiting: z.literal('review') });

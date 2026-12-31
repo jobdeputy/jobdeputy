@@ -11,7 +11,7 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { navigate } from '../src/lib/router.ts';
 import { factText } from './fact-text.ts';
 import { openProfileSections } from './open-profile.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -164,7 +164,7 @@ describe('the landing page’s address', () => {
 });
 
 describe('the signed-in app’s pages', () => {
-  it('opens the dashboard at /today once the set-up is done, whatever the path was (#855)', async () => {
+  it('opens the dashboard at /dashboard once the set-up is done, whatever the path was (#855)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
@@ -172,16 +172,16 @@ describe('the signed-in app’s pages', () => {
     // The landing page's title (index.html).
     document.title = 'JobDeputy';
     await renderApp(auth, {}, api);
-    expect(await screen.findByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
-    expect(window.location.pathname).toBe('/today');
+    expect(await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeTruthy();
+    expect(window.location.pathname).toBe('/dashboard');
     expect(document.title).toBe('Dashboard · JobDeputy');
     // The page list is a landmark of its own, beside the page's main content, not inside it.
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(screen.getByRole('main').contains(nav)).toBe(false);
-    // Later (Back to an entry from before), the address is left alone: Today still shows.
+    // Later (Back to an entry from before), the address is left alone: the Dashboard still shows.
     act(() => navigate('/nowhere'));
     expect(window.location.pathname).toBe('/nowhere');
-    expect(screen.getByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe(
       'page',
     );
@@ -212,8 +212,8 @@ describe('the signed-in app’s pages', () => {
       });
       window.history.replaceState(null, '', '/');
       await renderApp(auth, {}, api);
-      await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
-      expect(window.location.pathname).toBe('/today');
+      await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
+      expect(window.location.pathname).toBe('/dashboard');
       expect(found()).toBeUndefined();
       // Back on the landing, it is the home page again.
       act(() => navigate('/settings'));

@@ -2,7 +2,7 @@ import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONSENT_PAGE_PATH, isAppPage, pageAt } from '@/components/app-shell.tsx';
-import { HOME_PAGE } from '@/components/jobs/tabs.ts';
+import { HOME_PAGE, movedTo } from '@/components/jobs/tabs.ts';
 import { AccountDeletedNote } from '@/components/landing/account-deleted-note.tsx';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { DayNightToggle, useDayNight } from '@/components/landing/day-night.tsx';
@@ -191,7 +191,7 @@ export function App() {
         }
       }
       // The callback's address (and its one-time code) is never kept, nor offered by Back. #180:
-      // signed in, it lands on the page asked for while signed out, if any (else Today).
+      // signed in, it lands on the page asked for while signed out, if any (else the Dashboard).
       if (returning) {
         // The ATS checker counts too: its free limit sends a check through the sign-up, to run there.
         const back = email
@@ -304,7 +304,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     if (code.isError) void code.refetch();
     if (profile.isError) void profile.refetch();
   };
-  // The page shown: where the app opens (Today) also at an address that is no page.
+  // The page shown: where the app opens (the Dashboard) also at an address that is no page.
   usePageAddress(pages, path, consent ? copy.consentPage.eyebrow : pageAt(path).label);
   return (
     <SignedInLayout
@@ -353,11 +353,17 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
 
 /**
  * The address and title of the app's pages (#33), once they are shown: arriving at a path that is
- * no page (the landing's `/`, an old link such as #49's `/jobs`) goes to Today (#855), once (Back
- * past it later is left alone, and still shows Today); the tab's title names the page shown.
+ * no page (the landing's `/`, an old link such as #49's `/jobs`) goes to the Dashboard (#855), once
+ * (Back past it later is left alone, and still shows the Dashboard); the tab's title names the page
+ * shown.
  */
 function usePageAddress(pages: boolean, path: string, label: string) {
   const arrived = useRef(false);
+  // #1245: a page that moved, each time (an earlier chat answer's link too, not only on arriving).
+  useEffect(() => {
+    const now = pages && movedTo(path);
+    if (now) navigate(now + window.location.search + window.location.hash, { replace: true });
+  }, [pages, path]);
   useEffect(() => {
     if (!pages || arrived.current) return;
     arrived.current = true;

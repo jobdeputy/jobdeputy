@@ -24,7 +24,7 @@ import { ChatContext } from '../src/lib/chat/service.ts';
 import { type McpConnect, PROD_CONNECT } from '../src/lib/config.ts';
 import { withTemplates } from '../src/lib/template-words.ts';
 import { column, fakePdf } from './fake-pdf.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -452,7 +452,7 @@ describe('the footer (#304)', () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(createFakeAuth({ delay: 0, signedInAs: 'ada@example.com' }), {}, api);
-    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+    await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
     expect(screen.queryByRole('contentinfo')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Help and privacy' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Social media' })).toBeNull();

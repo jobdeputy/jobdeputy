@@ -12,11 +12,11 @@ import { SearchIcon } from '@/components/icons.tsx';
 import { useListVersion } from '@/components/jobs/latest-crawl.ts';
 import {
   APPLICATIONS_TAB,
+  DASHBOARD_PAGE,
   JOBS_TABS,
   jobPath,
   MATCHES_TAB,
   SEARCH_TAB,
-  TODAY_PAGE,
 } from '@/components/jobs/tabs.ts';
 import { HELP_PATH } from '@/components/public/public-paths.ts';
 import { ReportProblemSheet } from '@/components/report-problem.tsx';
@@ -49,7 +49,7 @@ interface Group {
 
 /** The app's pages, each with the other words people type for it. Settings' own pages among them. */
 const PAGES: { path: string; name: string; also: string }[] = [
-  { path: TODAY_PAGE.path, name: TODAY_PAGE.label, also: text.also.today },
+  { path: DASHBOARD_PAGE.path, name: DASHBOARD_PAGE.label, also: text.also.dashboard },
   { path: MATCHES_TAB.path, name: JOBS_TABS[0].label, also: text.also.matches },
   { path: SEARCH_TAB.path, name: JOBS_TABS[1].label, also: text.also.search },
   { path: APPLICATIONS_TAB.path, name: APPLICATIONS_TAB.label, also: text.also.applications },

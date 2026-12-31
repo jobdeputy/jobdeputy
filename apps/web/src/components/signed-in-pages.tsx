@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from 'react';
 import { AdminPage } from '@/components/admin/admin-page.tsx';
 import { type AppPagePath, CONSENT_PAGE_PATH, pageAt, placeAt } from '@/components/app-shell.tsx';
 import { Chat } from '@/components/chat/chat.tsx';
+import { DashboardPage, firstName } from '@/components/dashboard/dashboard-page.tsx';
 import { ApplicationsPage } from '@/components/jobs/applications-page.tsx';
 import { MatchesPage } from '@/components/jobs/matches-page.tsx';
 import { SearchPage } from '@/components/jobs/search-page.tsx';
@@ -13,7 +14,6 @@ import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
 import { SettingsPage } from '@/components/settings/settings-page.tsx';
 import { GetStarted } from '@/components/setup/get-started.tsx';
-import { firstName, TodayPage } from '@/components/today/today-page.tsx';
 import type { Profile } from '@/lib/api/profile.ts';
 
 interface Shown {
@@ -24,7 +24,7 @@ interface Shown {
 
 /** Each page, by its address: one added to `PAGES` without its page here is a type error. */
 const PAGE_AT: Record<AppPagePath, (shown: Shown) => ReactNode> = {
-  '/today': ({ profile }) => <TodayPage profile={profile} />,
+  '/dashboard': ({ profile }) => <DashboardPage profile={profile} />,
   // #1217: `Chat`, below, shows it: its conversation goes on while another page is open.
   '/ask': () => null,
   '/matches': () => <MatchesPage />,

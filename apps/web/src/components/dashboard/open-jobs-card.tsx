@@ -7,7 +7,7 @@ import { Section } from '@/components/section.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 
-const text = copy.today.openJobs;
+const text = copy.dashboard.openJobs;
 
 /** The jobs the card speaks of: all that match, or only the `addable` ones. Decided here alone. */
 const HEADLINE = 'matching' satisfies keyof SearchCounts;
@@ -18,7 +18,7 @@ const counted = (forms: { one: string; other: string }, jobs: number): string =>
   fill(plural(forms, jobs), { jobs: jobs.toLocaleString(copy.locale) });
 
 /**
- * #1025: on Today, how many open jobs the saved search finds, and the skills most of them name.
+ * #1025: on the Dashboard, how many open jobs the saved search finds, and the skills most of them name.
  * An extra: with no counts, or no job counted, nothing shows. It says "match" and "name", never
  * "fit" or "require": no fit score is read here, and a posting may only mention a skill. Nor does
  * it say how many can be kept with one click (`addable`): no page lists those.
@@ -31,7 +31,11 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
     'conjunction',
   );
   return (
-    <Section id="today-open-jobs" icon={<SearchIcon className="size-[22px]" />} title={text.title}>
+    <Section
+      id="dashboard-open-jobs"
+      icon={<SearchIcon className="size-[22px]" />}
+      title={text.title}
+    >
       <div className="mt-5 grid gap-1 [overflow-wrap:anywhere]">
         <p className="m-0 text-lg leading-snug text-ink">
           {fill(counted(counts.partial ? text.atLeast : text.total, total), { countries })}
@@ -42,14 +46,14 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
       </div>
       {topSkills.length > 0 && (
         <div className="mt-5 border-t border-line pt-4">
-          <h3 id="today-open-jobs-skills" className="m-0 text-base font-[650] text-ink">
+          <h3 id="dashboard-open-jobs-skills" className="m-0 text-base font-[650] text-ink">
             {text.skills}
           </h3>
           <p className="m-0 mt-1 text-sm text-muted-foreground">
             {counted(text.naming, namingSkills)}
           </p>
           <ol
-            aria-labelledby="today-open-jobs-skills"
+            aria-labelledby="dashboard-open-jobs-skills"
             className="m-0 mt-2 grid list-none divide-y divide-line-soft p-0 text-sm text-ink-soft"
           >
             {topSkills.slice(0, MOST_SKILLS).map(({ skill, jobs, inProfile }) => (
@@ -77,7 +81,7 @@ export function OpenJobsCard({ counts }: { counts: SearchCounts | undefined }) {
           className="inline-flex min-h-11 items-center justify-self-start font-[650] text-ink underline decoration-line-strong underline-offset-4"
           onClick={(event) => followLink(event, SEARCH_TAB.path)}
         >
-          {copy.today.toSearch}
+          {copy.dashboard.toSearch}
         </a>
       </div>
     </Section>

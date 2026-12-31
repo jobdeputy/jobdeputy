@@ -22,7 +22,7 @@ export function PersonIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
-/** A sun: Today in the menu. */
+/** A sun: the Dashboard in the menu. */
 export function SunIcon({ className = 'size-5' }: { className?: string }) {
   return (
     <svg

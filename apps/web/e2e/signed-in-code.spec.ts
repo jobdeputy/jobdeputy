@@ -194,7 +194,7 @@ test('the app’s frame stays unseen until the boot loader hands over', async ({
       await expect(tab.locator('#boot-loader')).toHaveCount(0);
       await expect(root).toHaveCSS('opacity', '1');
     },
-    '/today',
+    '/dashboard',
   );
 });
 

@@ -1,5 +1,24 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { briefing } from '@/components/dashboard/briefing.ts';
+import { Dashboard, type Notice, weekLine } from '@/components/dashboard/dashboard.tsx';
+import { OpenJobsCard } from '@/components/dashboard/open-jobs-card.tsx';
+import { TodoItem } from '@/components/dashboard/todo-item.tsx';
+import {
+  companiesAtWork,
+  dueApplications,
+  isFresh,
+  jobsToAct,
+  type KnownRuns,
+  MOST_SHOWN,
+  newJobs,
+  notKept,
+  reviewTotal,
+  type StandingJob,
+  standing,
+  waitingApplications,
+  withWaiting,
+} from '@/components/dashboard/todo-items.ts';
 import { nextThing } from '@/components/jobs/application-next.ts';
 import { nextCoolingEnd, useRedrawAt } from '@/components/jobs/cooldown.ts';
 import { type Fact, factOf, whereFacts } from '@/components/jobs/fact-line.tsx';
@@ -17,25 +36,6 @@ import {
 import { RunWatcher } from '@/components/jobs/tailor-section.tsx';
 import { useDetails } from '@/components/profile/profile-details.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
-import { briefing } from '@/components/today/briefing.ts';
-import { Dashboard, type Notice, weekLine } from '@/components/today/dashboard.tsx';
-import { OpenJobsCard } from '@/components/today/open-jobs-card.tsx';
-import { TodayItem } from '@/components/today/today-item.tsx';
-import {
-  companiesAtWork,
-  dueApplications,
-  isFresh,
-  jobsToAct,
-  type KnownRuns,
-  MOST_SHOWN,
-  newJobs,
-  notKept,
-  reviewTotal,
-  type StandingJob,
-  standing,
-  waitingApplications,
-  withWaiting,
-} from '@/components/today/today-items.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
@@ -64,20 +64,20 @@ import {
 import { usePutAside } from '@/lib/put-aside.ts';
 import { followLink, navigate } from '@/lib/router.ts';
 
-const text = copy.today;
+const text = copy.dashboard;
 /** #1241: how many optional profile details the To-do shows (all required ones show). */
 const PROFILE_OPTIONAL_SHOWN = 2;
 
 /**
  * #855, #1219: the dashboard, where the app opens (HOME_PAGE): a welcome and this week, the numbers,
  * the To-do (what needs the person now, and what waits), what's new, new jobs that fit and the
- * latest changes (components/today/dashboard.tsx), each item with one button that opens the place its
+ * latest changes (components/dashboard/dashboard.tsx), each item with one button that opens the place its
  * next step is taken. From what Jobs for you and Applications already read, by the rules in
- * today-items.ts: nothing is stored, nothing here applies for anyone or tailors a résumé.
+ * todo-items.ts: nothing is stored, nothing here applies for anyone or tailors a résumé.
  * Last, how many open jobs the saved search finds (#1025), when the API says.
  * Each part shows as its own read ends, and one that fails says so in its place.
  */
-export function TodayPage({
+export function DashboardPage({
   profile,
   checkEvery,
   pageSize,
@@ -208,7 +208,7 @@ export function TodayPage({
         rows: due.length + review.length + apply.length + profileShown.length > 0 && (
           <Items>
             {profileShown.length > 0 && (
-              <TodayItem
+              <TodoItem
                 key="profile"
                 title={text.profile.title}
                 company={text.profile.where}
@@ -234,7 +234,7 @@ export function TodayPage({
               />
             )}
             {due.slice(0, MOST_SHOWN).map((job) => (
-              <TodayItem
+              <TodoItem
                 key={job.jobId}
                 title={job.title}
                 company={companyName(job)}
@@ -245,7 +245,7 @@ export function TodayPage({
               />
             ))}
             {[...review, ...apply].map((item) => (
-              <TodayItem
+              <TodoItem
                 key={item.job.jobId}
                 title={item.job.title}
                 company={companyName(item.job)}
@@ -296,7 +296,7 @@ export function TodayPage({
               const next = nextThing(job);
               const planned = next?.kind === 'planned';
               return (
-                <TodayItem
+                <TodoItem
                   key={job.jobId}
                   title={job.title}
                   company={companyName(job)}
@@ -368,7 +368,7 @@ export function TodayPage({
                   {fresh.length + openShown.length > 0 && (
                     <Items>
                       {fresh.slice(0, MOST_SHOWN).map((job) => (
-                        <TodayItem
+                        <TodoItem
                           key={job.jobId}
                           title={job.title}
                           company={companyName(job)}
@@ -385,7 +385,7 @@ export function TodayPage({
                         />
                       ))}
                       {openShown.map((job) => (
-                        <TodayItem
+                        <TodoItem
                           key={job.jobUrl}
                           title={job.title}
                           company={job.companyName}
@@ -487,7 +487,7 @@ function yourNotices({
   applications: readonly JobSummary[];
   waiting: readonly JobSummary[];
 }): Notice[] {
-  const words = copy.today.dashboard.notices;
+  const words = copy.dashboard.overview.notices;
   const short = (at: string | undefined) => dayHere(at) ?? '';
   const stalled = waiting.filter(
     (job) =>
@@ -720,7 +720,7 @@ function useKeptFocus() {
   useEffect(() => {
     if (last.current && !last.current.isConnected && document.activeElement === document.body) {
       last.current = null;
-      document.getElementById('today-title')?.focus();
+      document.getElementById('dashboard-title')?.focus();
     }
   });
   return root;

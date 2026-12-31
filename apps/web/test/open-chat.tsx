@@ -27,7 +27,7 @@ export async function withKey(
   if (choose) await api.request('PUT', '/me/ai-settings', { defaultSource: 'openai', version: 0 });
 }
 
-/** The app of someone set up, on Today, then its chat opened. */
+/** The app of someone set up, on the Dashboard, then its chat opened. */
 export async function openChat({
   answer = null,
   setUp = (api) => withKey(api),
@@ -48,7 +48,7 @@ export async function openChat({
   const how = { answer };
   const fake = createFakeChat({ api, delay: 0, answer: () => how.answer });
   const endpoint = chat === undefined ? { ...fake, fetch: vi.fn(fake.fetch) } : chat;
-  window.history.replaceState(null, '', '/today');
+  window.history.replaceState(null, '', '/dashboard');
   const view = await renderApp(auth, {}, api, { chat: async () => endpoint });
   // The menu's own (the header has one by the same name, from the larger screens).
   if (open) fireEvent.click(await menuChat());

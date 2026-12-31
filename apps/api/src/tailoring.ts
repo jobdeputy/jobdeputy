@@ -221,7 +221,7 @@ export function newestForCompanies(
 
 /**
  * #889: the résumé versions waiting for the person's review, across companies, newest first
- * (Today's *For you to review*). Only ready versions, and of them:
+ * (the Dashboard's *For you to review*). Only ready versions, and of them:
  * - an assistant's draft the person hasn't chosen (`isUnusedDraft`), and
  * - per company, the newest of the person's own versions (an unused draft isn't theirs), when
  *   it is a tailored résumé they haven't taken further: not their own edit, not edited into a

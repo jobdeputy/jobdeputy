@@ -8,22 +8,22 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stageAsked } from '../src/components/jobs/applications-page.tsx';
-import { setMenuClosed, useMenuClosed } from '../src/components/menu-closed.ts';
 import {
   Dashboard,
   deputyThought,
   type Notice,
   weekLine,
-} from '../src/components/today/dashboard.tsx';
-import { insightLine } from '../src/components/today/dashboard-numbers.tsx';
+} from '../src/components/dashboard/dashboard.tsx';
+import { insightLine } from '../src/components/dashboard/dashboard-numbers.tsx';
 import {
   stageCounts,
   thisWeekByDay,
   weekChange,
   weeklySent,
   weekStart,
-} from '../src/components/today/dashboard-stats.ts';
+} from '../src/components/dashboard/dashboard-stats.ts';
+import { stageAsked } from '../src/components/jobs/applications-page.tsx';
+import { setMenuClosed, useMenuClosed } from '../src/components/menu-closed.ts';
 import { copy } from '../src/copy/index.ts';
 import type { JobSummary } from '../src/lib/api/jobs.ts';
 import { navigate, useSearch } from '../src/lib/router.ts';

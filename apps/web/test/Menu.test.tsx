@@ -6,7 +6,7 @@ import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import { navigate } from '../src/lib/router.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 beforeEach(() => {
   // No site config here (as on a stack without one): never a real request from a unit test.
@@ -51,7 +51,7 @@ const ADDRESSES: [
   tab: string | null,
   title: string,
 ][] = [
-  ['/today', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/dashboard', DASHBOARD_TITLE, 'Dashboard', null, 'Dashboard'],
   ['/matches', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/matches/some-job', MATCHES, 'Jobs', 'Jobs for you', 'Jobs for you'],
   ['/search', 'Find your next job.', 'Jobs', 'Find jobs', 'Find jobs'],
@@ -69,14 +69,16 @@ const ADDRESSES: [
   // The consent page has no place in the menu.
   ['/connect', 'This link isn’t complete.', null, null, 'AI assistants'],
   // The landing's, an old address (#49), and one that is no page: where the app opens (#855).
-  ['/', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
-  ['/jobs', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
-  ['/no-such-page', TODAY_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/', DASHBOARD_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/jobs', DASHBOARD_TITLE, 'Dashboard', null, 'Dashboard'],
+  // #1245: the Dashboard's address before.
+  ['/today', DASHBOARD_TITLE, 'Dashboard', null, 'Dashboard'],
+  ['/no-such-page', DASHBOARD_TITLE, 'Dashboard', null, 'Dashboard'],
 ];
 
 describe('every signed-in address (#853)', () => {
   it('Report a problem is in the side menu, and opens its form (#1204)', async () => {
-    const { nav } = await openAt('/today');
+    const { nav } = await openAt('/dashboard');
     fireEvent.click(await nav.findByRole('button', { name: 'Report a problem' }));
     expect(await screen.findByRole('dialog', { name: 'Report a problem' })).toBeTruthy();
   });
@@ -92,10 +94,19 @@ describe('every signed-in address (#853)', () => {
       expect(document.title).toBe(`${title} · JobDeputy`);
       const [path] = address.split('#');
       expect(window.location.pathname).toBe(
-        ['/', '/jobs', '/no-such-page'].includes(address) ? '/today' : path,
+        ['/', '/jobs', '/today', '/no-such-page'].includes(address) ? '/dashboard' : path,
       );
     },
   );
+
+  it('/today goes on to /dashboard from inside the app too, with what follows it (#1245)', async () => {
+    await openAt('/matches');
+    await screen.findByRole('heading', { level: 1, name: MATCHES });
+    act(() => navigate('/today?from=chat#top'));
+    expect(await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeTruthy();
+    const { pathname, search, hash } = window.location;
+    expect(pathname + search + hash).toBe('/dashboard?from=chat#top');
+  });
 
   // #849: a new sign-in for auto-apply comes back to this address.
   it('an assistant’s auto-apply opens its sheet, in Settings', async () => {
@@ -124,7 +135,7 @@ describe('the menu (#853)', () => {
     const { nav } = await openAt('/matches', { admin: true });
     const links = nav.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Dashboard', '/today'],
+      ['Dashboard', '/dashboard'],
       ['Jobs', '/matches'],
       ['Applications', '/applications'],
       ['Résumés', '/resumes'],

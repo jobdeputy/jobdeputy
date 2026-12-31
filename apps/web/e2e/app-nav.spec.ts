@@ -1,9 +1,9 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
+  DASHBOARD_TITLE,
   doubleText,
   expectNoAccessibilityViolations,
   expectNoHorizontalScroll,
-  TODAY_TITLE,
 } from './checks.ts';
 import { openProfileSection, openSettings, showScreen, toJobs } from './screens.ts';
 
@@ -169,7 +169,7 @@ test('the bar at the bottom of a phone holds every place, and hides nothing', as
       expect(end).toBeLessThanOrEqual(width + PIXEL);
 
       for (const [path, heading] of [
-        ['/today', TODAY_TITLE],
+        ['/dashboard', DASHBOARD_TITLE],
         ['/matches', 'The best jobs at each company.'],
         ['/search', 'Find your next job.'],
         ['/applications', 'Every job you’ve applied to.'],
@@ -272,7 +272,7 @@ test('the menu is beside the page from 768px, as tall as the window, and Setting
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Dashboard' })
     .click();
-  await page.getByRole('heading', { level: 1, name: TODAY_TITLE }).waitFor();
+  await page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE }).waitFor();
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   const [bar, header] = await Promise.all([boxOf(menu(page)), boxOf(page.getByRole('banner'))]);

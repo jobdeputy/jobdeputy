@@ -45,7 +45,7 @@ describe('where the chat is', () => {
     await act(async () => {});
     expect(screen.queryByRole('link', { name: 'Ask deputy' })).toBeNull();
     act(() => navigate('/ask'));
-    await waitFor(() => expect(window.location.pathname).toBe('/today'));
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
     expect(screen.queryByRole('region', { name: 'Ask deputy' })).toBeNull();
     expect(asked).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe('before a key can answer', () => {
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
       ['What should I apply to today?', '/matches'],
-      ['What is waiting on me?', '/today'],
+      ['What is waiting on me?', '/dashboard'],
       ['Tailor my résumé', '/matches'],
     ]);
     fireEvent.click(within(panel()).getByRole('link', { name: action }));

@@ -3,13 +3,13 @@ import type { Locator, Page } from '@playwright/test';
 import { column, fakePdf } from '../test/fake-pdf.ts';
 import {
   confirmProfile,
+  DASHBOARD_TITLE,
   FIRST_STEP,
   hasOwnClock,
   moveToStep,
   passResumeStep,
   serverWork,
   skipToReview,
-  TODAY_TITLE,
 } from './checks.ts';
 import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
@@ -328,84 +328,84 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toTermsMissing,
   },
-  // #855: Today, where the app opens: right after the set-up; one of each kind of item; nothing to
+  // #855: the Dashboard, where the app opens: right after the set-up; one of each kind of item; nothing to
   // do; and a part of it that didn't load.
   {
-    name: 'today-first',
+    name: 'dashboard-first',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toToday,
+    steps: toDashboard,
   },
   {
-    name: 'today',
+    name: 'dashboard',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toTodayFull,
+    steps: toDashboardFull,
   },
   // #1219: the dashboard at night; its To-do on Upcoming; the side menu closed to its icons.
   {
-    name: 'today-night',
+    name: 'dashboard-night',
     path: '/',
     before: chooseNight,
     open: 'Get started free',
     still: true,
-    steps: toTodayFull,
+    steps: toDashboardFull,
   },
   {
-    name: 'today-upcoming',
+    name: 'dashboard-upcoming',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toTodayUpcoming,
+    steps: toDashboardUpcoming,
   },
   {
-    name: 'today-menu-closed',
+    name: 'dashboard-menu-closed',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toTodayMenuClosed,
+    steps: toDashboardMenuClosed,
   },
   {
-    name: 'today-new',
+    name: 'dashboard-new',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toTodayNew,
+    steps: toDashboardNew,
   },
   // #1025: with how many open jobs the saved search finds, under what needs the person.
   {
-    name: 'today-open-jobs',
+    name: 'dashboard-open-jobs',
     path: '/',
     open: 'Get started free',
     still: true,
     before: countsOn,
-    steps: toTodayCounts,
+    steps: toDashboardCounts,
   },
   // #889: right after opening: a draft Claude saved while the app was closed.
   {
-    name: 'today-draft',
+    name: 'dashboard-draft',
     path: '/',
     open: 'Get started free',
     still: true,
     before: readBefore,
-    steps: toToday,
+    steps: toDashboard,
   },
   {
-    name: 'today-nothing',
+    name: 'dashboard-nothing',
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: toTodayNothing,
+    steps: toDashboardNothing,
   },
   {
-    name: 'today-failed',
+    name: 'dashboard-failed',
     path: '/',
     open: 'Get started free',
     still: true,
     before: applicationsDown,
-    steps: toTodayFailed,
+    steps: toDashboardFailed,
   },
   // #52: Matches (empty, pointing to Search; #548: what the deputy looks for above it), and Search
   // before any link.
@@ -2365,8 +2365,8 @@ async function toProfileEdit(page: Page) {
   await page.getByText('Enter the number, or clear the country code.').waitFor();
 }
 
-/** #855: set up and signed in: the app opens on Today, with open jobs that fit. */
-export async function toToday(page: Page) {
+/** #855: set up and signed in: the app opens on the Dashboard, with open jobs that fit. */
+export async function toDashboard(page: Page) {
   await toFinal(page);
   await confirmProfile(page);
   await keepShown(page);
@@ -2381,21 +2381,21 @@ async function keepShown(page: Page) {
   await page.getByText('Checking what needs you…').waitFor({ state: 'detached' });
 }
 
-/** #855: Today again, from the menu, all of it read. */
-export async function openToday(page: Page) {
+/** #855: the Dashboard again, from the menu, all of it read. */
+export async function openDashboard(page: Page) {
   await openPlace(page, 'Dashboard');
-  await page.getByRole('heading', { level: 1, name: TODAY_TITLE }).waitFor();
+  await page.getByRole('heading', { level: 1, name: DASHBOARD_TITLE }).waitFor();
   await settled(page);
   await page.getByText('Checking what needs you…').waitFor({ state: 'detached' });
 }
 
 /**
- * #855: Today with one of each: a follow-up due and one ahead (at Acme), a résumé to review and
+ * #855: the Dashboard with one of each: a follow-up due and one ahead (at Acme), a résumé to review and
  * new jobs (at Globex), and open jobs that fit in the room they leave.
  */
 /** #1219: the dashboard's To-do, on its Upcoming tab. */
-export async function toTodayUpcoming(page: Page) {
-  await toTodayFull(page);
+export async function toDashboardUpcoming(page: Page) {
+  await toDashboardFull(page);
   await page
     .getByRole('region', { name: 'To-do' })
     .getByRole('tab', { name: /^Upcoming/ })
@@ -2403,8 +2403,8 @@ export async function toTodayUpcoming(page: Page) {
 }
 
 /** #1219: the side menu closed to its icons (from tablets up; a phone has the bar instead). */
-export async function toTodayMenuClosed(page: Page) {
-  await toTodayFull(page);
+export async function toDashboardMenuClosed(page: Page) {
+  await toDashboardFull(page);
   const close = page.getByRole('button', { name: 'Close sidebar' });
   if (await close.isVisible()) {
     await close.click();
@@ -2422,7 +2422,7 @@ export async function toApplicationsStage(page: Page) {
   await page.waitForURL(/\?stage=awaiting$/);
 }
 
-export async function toTodayFull(page: Page) {
+export async function toDashboardFull(page: Page) {
   await toApplicationsGroups(page);
   await openTab(page, 'Find jobs');
   await findBox(page).fill('boards.greenhouse.io/globex');
@@ -2435,23 +2435,23 @@ export async function toTodayFull(page: Page) {
   await serverWork(page, page.getByRole('button', { name: 'Review your résumé' }), 30_000);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  await openToday(page);
+  await openDashboard(page);
   await page.getByRole('button', { name: /^Review your résumé: / }).waitFor();
 }
 
-/** #855: Today with jobs kept, open ones in the room they leave, and a search still running. */
-export async function toTodayNew(page: Page) {
+/** #855: the Dashboard with jobs kept, open ones in the room they leave, and a search still running. */
+export async function toDashboardNew(page: Page) {
   await toMatches(page);
   await openTab(page, 'Find jobs');
   await findBox(page).fill('still-crawling.example.com/careers');
   await page.getByRole('button', { name: 'Find jobs' }).click();
   await page.getByText('Reading still-crawling.example.com…').waitFor();
-  await openToday(page);
+  await openDashboard(page);
   await page.getByText('Reading still-crawling.example.com…').waitFor();
 }
 
-/** #855: Today with nothing for the person: no jobs found, and no open ones for their job title. */
-export async function toTodayNothing(page: Page) {
+/** #855: the Dashboard with nothing for the person: no jobs found, and no open ones for their job title. */
+export async function toDashboardNothing(page: Page) {
   await toSignedIn(page);
   await openProfileSection(page, 'preferences');
   await press(page.getByRole('button', { name: 'Edit Target roles' }));
@@ -2461,7 +2461,7 @@ export async function toTodayNothing(page: Page) {
   await press(roles.getByRole('button', { name: 'Add', exact: true }));
   await press(roles.getByRole('button', { name: 'Save', exact: true }));
   await page.getByRole('button', { name: 'Edit Target roles' }).waitFor();
-  await openToday(page);
+  await openDashboard(page);
   // #1241: no job needs them; what the profile still misses does (a new account's details).
   await page
     .getByText(/^Your profile needs \d+ details? before your deputy can do its best\.$/)
@@ -2486,9 +2486,9 @@ export async function countsOn(page: Page) {
   await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-api.counts', 'on'));
 }
 
-/** #1025: Today with the card of open jobs (`countsOn` before). */
-export async function toTodayCounts(page: Page) {
-  await toToday(page);
+/** #1025: the Dashboard with the card of open jobs (`countsOn` before). */
+export async function toDashboardCounts(page: Page) {
+  await toDashboard(page);
   await page.getByRole('region', { name: 'What’s out there' }).waitFor();
 }
 
@@ -2497,8 +2497,8 @@ export async function applicationsDown(page: Page) {
   await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-api.down', '/me/applications'));
 }
 
-/** #855: Today when the applications don't load (`applicationsDown` before). */
-export async function toTodayFailed(page: Page) {
+/** #855: the Dashboard when the applications don't load (`applicationsDown` before). */
+export async function toDashboardFailed(page: Page) {
   await toFinal(page);
   await confirmProfile(page);
   await page.getByText('Your applications didn’t load.').waitFor();

@@ -5,7 +5,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import type { ApiClient } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { chooseFromAccountMenu } from './account-menu.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -18,7 +18,7 @@ async function open(admin: boolean, api: ApiClient = createFakeApi({ delay: 0, c
   window.history.replaceState(null, '', '/');
   await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
   await renderApp(auth, {}, api);
-  await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+  await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
   await chooseFromAccountMenu('Settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   return within(screen.getByRole('main'));

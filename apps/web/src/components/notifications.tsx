@@ -1,7 +1,7 @@
+import { dueApplications } from '@/components/dashboard/todo-items.ts';
 import { BellIcon } from '@/components/icons.tsx';
 import { useRenderAtDeadline } from '@/components/jobs/latest-crawl.ts';
-import { APPLICATIONS_TAB, SEARCH_TAB, TODAY_PAGE } from '@/components/jobs/tabs.ts';
-import { dueApplications } from '@/components/today/today-items.ts';
+import { APPLICATIONS_TAB, DASHBOARD_PAGE, SEARCH_TAB } from '@/components/jobs/tabs.ts';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +17,7 @@ import { useMenuNavigation } from '@/lib/menu-focus.ts';
 const text = copy.appHeader.notifications;
 
 /**
- * #1204: the header's bell: the résumés to review and the applications to follow up on (Today's own
+ * #1204: the header's bell: the résumés to review and the applications to follow up on (the Dashboard's own
  * lists, counted on it), and a search at work (not counted: nothing to do). Nothing is stored: a row
  * goes once what it asks for is done.
  */
@@ -42,7 +42,7 @@ export function Notifications() {
     !failed &&
     (!waiting.data || !applications.data || applications.loadingRest || crawls.data === undefined);
   const rows = [
-    ...(review > 0 ? [{ words: plural(text.review, review), path: TODAY_PAGE.path }] : []),
+    ...(review > 0 ? [{ words: plural(text.review, review), path: DASHBOARD_PAGE.path }] : []),
     ...(due > 0 ? [{ words: plural(text.due, due), path: APPLICATIONS_TAB.path }] : []),
     ...(finding ? [{ words: text.finding, path: SEARCH_TAB.path }] : []),
   ];

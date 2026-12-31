@@ -132,6 +132,8 @@ describe('web app hosting (decision 0011)', () => {
       expect(asked('/help/')).toBe('/help.html');
       // The signed-in app's addresses, and what lies under them, are the app itself: a 200. A
       // job's ID may hold a dot, which must not make it a file.
+      // #1245: the Dashboard at its address now, and at the one before (the app sends it on).
+      expect(APP_ONLY_PATHS).toEqual(expect.arrayContaining(['/dashboard', '/today']));
       for (const path of APP_ONLY_PATHS) {
         const bare = path.replace(/\/$/, '');
         for (const uri of [bare, `${bare}/`, `${bare}/abc`, `${bare}/a.b`]) {

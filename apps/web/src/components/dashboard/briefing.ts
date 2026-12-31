@@ -1,9 +1,9 @@
 import { copy, fill, plural } from '@/copy/index.ts';
 
-const text = copy.today;
+const text = copy.dashboard;
 
 /**
- * #855: what Today says at its top: a greeting, and at most three short sentences from what the
+ * #855: what the Dashboard says at its top: a greeting, and at most three short sentences from what the
  * lists under it hold, by fixed rules (no AI call, nothing stored). Pure: the page gives the facts.
  */
 export interface BriefingFacts {

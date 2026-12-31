@@ -9,7 +9,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Profile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { renderApp, TODAY_TITLE } from './render-app.tsx';
+import { DASHBOARD_TITLE, renderApp } from './render-app.tsx';
 import { giveResume, passResumeScreen, stillReading } from './set-up-steps.ts';
 
 afterEach(() => {
@@ -72,7 +72,7 @@ describe('the signed-in app', () => {
     expect(screen.getByText(/Engineering manager/)).toBeTruthy();
     fill('Alex', 'Morgan');
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
-    expect(await screen.findByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeTruthy();
     // Each answer is where job matching and applications read it.
     await waitFor(async () =>
       expect(await api.request('GET', '/me/profile')).toMatchObject({
@@ -389,7 +389,7 @@ describe('the signed-in app', () => {
         });
       }
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and start searching' }));
-      await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+      await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
       const puts = calls.filter(([method]) => method === 'PUT');
       if (edit) {
         expect(puts).toHaveLength(1);
@@ -421,7 +421,7 @@ describe('the signed-in app', () => {
     await toReview(api);
     expect(screen.getByText('+1 206 555 0100')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and start searching' }));
-    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+    await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
     await waitFor(async () =>
       expect(await api.request('GET', '/me/profile')).toMatchObject({
         phone: { countryCode: '+1', number: '206 555 0100' },
@@ -702,7 +702,7 @@ describe('the signed-in app', () => {
         lastName: 'Morgan',
       });
       await renderApp(await signedIn(), {}, api);
-      await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+      await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
       expect(frame()?.getAttribute('data-mode')).toBe('night');
       fireEvent.click(screen.getByRole('button', { name: 'Switch to day mode' }));
       expect(frame()?.getAttribute('data-mode')).toBe('day');
@@ -712,11 +712,11 @@ describe('the signed-in app', () => {
     }
   });
 
-  it('takes someone with a profile straight to Today (#855)', async () => {
+  it('takes someone with a profile straight to the Dashboard (#855)', async () => {
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
     await renderApp(await signedIn(), {}, api);
-    expect(await screen.findByRole('heading', { level: 1, name: TODAY_TITLE })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE })).toBeTruthy();
   });
 
   it('says when the profile could not be read, and tries again', async () => {
@@ -800,7 +800,7 @@ describe('the signed-in app', () => {
     const save = vi.spyOn(api, 'request');
     fill(' Alex ', 'Morgan');
     fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
-    await screen.findByRole('heading', { level: 1, name: TODAY_TITLE });
+    await screen.findByRole('heading', { level: 1, name: DASHBOARD_TITLE });
     expect(save).toHaveBeenCalledWith(
       'PUT',
       '/me/profile',
