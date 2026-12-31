@@ -15,6 +15,11 @@ import { expectNothingRefused, recordRefusals } from './csp.ts';
 import { recordPresses, withPresses } from './presses.ts';
 import { openFold, press, settled } from './still.ts';
 
+/** #1290: the ATS checker's made-up sample, on the deputy's desk. */
+async function watchSampleCheck(page: Page) {
+  await page.getByRole('button', { name: 'Watch a sample check' }).click();
+}
+
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
  * visual baselines (visual.spec.ts) both go through here, so they show the same frames.
@@ -227,7 +232,7 @@ export const SCREENS: Screen[] = [
     name: 'ats-checker-result',
     path: '/ats-checker',
     still: true,
-    open: 'Watch a sample check',
+    steps: watchSampleCheck,
     ready: '#ats-plan',
     part: 'section[aria-labelledby="ats-result"]',
   },
@@ -236,7 +241,7 @@ export const SCREENS: Screen[] = [
     path: '/ats-checker',
     before: chooseNight,
     still: true,
-    open: 'Watch a sample check',
+    steps: watchSampleCheck,
     ready: '#ats-plan',
     part: 'section[aria-labelledby="ats-result"]',
   },
