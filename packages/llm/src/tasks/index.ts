@@ -92,6 +92,8 @@ export const TASKS: TaskEntry[] = [
         ],
       },
     ],
+    // Since version 2 (#1267).
+    words: [{ id: 'e1', text: 'Sample own words.' }],
     repair: {
       draft: { summary: 'Sample draft.', skills: [], experience: [], projects: [] },
       fixes: ['Sample fix.'],

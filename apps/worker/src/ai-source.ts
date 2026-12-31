@@ -1,7 +1,7 @@
 import type { KMSClient } from '@aws-sdk/client-kms';
-import { type AiKeyRepository, decryptAiKey } from '@jobdeputy/db';
+import { type AiKeyRepository, decryptAiKey, type OwnWordsRepository } from '@jobdeputy/db';
 import { CELL_REGIONS, type ModelSource, resolveModel } from '@jobdeputy/llm';
-import { type AiSource, aiProvider } from '@jobdeputy/shared';
+import { type AiSource, aiProvider, type OwnWordsJob } from '@jobdeputy/shared';
 
 /** Why an AI source has no model now (shown to the user by the caller). */
 export type ModelProblem = 'key_missing' | 'key_invalid' | 'model_unavailable';
@@ -36,5 +36,24 @@ export function modelLoader(deps: ModelLoaderDeps) {
     if (provider === 'stub') return deps.stub(key.modelId);
     const apiKey = await decryptAiKey(deps.kms, { ...key, userId, provider });
     return resolveModel({ source: 'own', provider, modelId: key.modelId, apiKey });
+  };
+}
+
+/**
+ * #1267: what the person wrote about their jobs, for a run with this source. Our own model stays
+ * in the Region; a key's provider gets them only if the person agreed to it with that key.
+ */
+export function ownWordsLoader(deps: {
+  keys: Pick<AiKeyRepository, 'get'>;
+  words: Pick<OwnWordsRepository, 'get'>;
+  allowTestProvider: boolean;
+}) {
+  return async (userId: string, source: AiSource): Promise<readonly OwnWordsJob[]> => {
+    if (source !== 'platform') {
+      const provider = aiProvider(source, deps.allowTestProvider);
+      const key = provider && (await deps.keys.get(userId, provider));
+      if (!key?.ownWordsConsentAt) return [];
+    }
+    return (await deps.words.get(userId))?.jobs ?? [];
   };
 }

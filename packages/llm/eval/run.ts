@@ -8,7 +8,7 @@ import { keywordCases } from './cases/keywords.js';
 import { relevanceCases } from './cases/relevance.js';
 import { smokeCases } from './cases/smoke.js';
 import { structureCases } from './cases/structure.js';
-import { tailoringCases } from './cases/tailoring.js';
+import { ownWordsCases, tailoringCases } from './cases/tailoring.js';
 import {
   compare,
   type EvalReport,
@@ -76,7 +76,7 @@ const suites: Record<string, () => Promise<EvalReport>> = {
   smoke: () => evalSmoke(smokeCases, source, runs),
   relevance: () => evalRelevance(relevanceCases, source, runs),
   'job-keywords': () => evalJobKeywords([...tailoringCases, ...keywordCases], source, runs),
-  'tailor-resume': () => evalTailoring(tailoringCases, source, runs),
+  'tailor-resume': () => evalTailoring([...tailoringCases, ...ownWordsCases], source, runs),
   'structure-resume': () => evalStructure(structureCases, source, runs),
   'cover-letter': () => evalCoverLetter(tailoringCases, source, runs),
   'answer-drafts': () => evalAnswerDrafts(tailoringCases, source, runs),

@@ -64,6 +64,8 @@ export const modelId = z
 /**
  * `PUT /me/ai-keys/{provider}`: the key is only accepted with the user's consent. `chatConsent`
  * (#857) also agrees that the in-app chat may use it; left out or false, the chat may not.
+ * `ownWordsConsent` (#1267) the same for what the person wrote about their jobs: left out by an
+ * older page, whose wording didn't name them, and tailoring with the key then goes without.
  */
 export function saveAiKeyInput(provider: AiProvider) {
   return z.strictObject({
@@ -81,6 +83,7 @@ export function saveAiKeyInput(provider: AiProvider) {
         'Consent is required: job data and your profile, including your whole résumé (to tailor it), are sent to the provider, outside our Region',
     }),
     chatConsent: z.boolean().optional(),
+    ownWordsConsent: z.boolean().optional(),
   });
 }
 
