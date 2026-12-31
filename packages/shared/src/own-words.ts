@@ -330,17 +330,17 @@ function shares(needs: readonly number[], room: number): number[] {
 }
 
 /**
- * The words that belong to each experience entry of a résumé, in its order. The words are kept
+ * The person's job each experience entry of a résumé is, by the entry's ID. The words are kept
  * with the person and not a file, so they are matched by employer, title and start; else by
  * employer and title where only one of each has them; else by an employer that both name once,
  * when one title is the other with more words ("Analyst", "Senior Analyst"). Never two that
  * started in different years, and never a guess: words that could be about two entries, or a job
- * the résumé doesn't have, are left out. Only what `claimedText` keeps, read before any cut.
+ * the résumé doesn't have, are left out. The page shows what this gives, as tailoring reads it.
  */
-export function wordsForResume(
+export function matchOwnWords(
   experience: StructuredResume['experience'],
   jobs: readonly OwnWordsJob[],
-): EntryWords[] {
+): Map<string, OwnWordsJob> {
   type Named = Pick<OwnWordsJob, 'employer' | 'title'> & { start?: string | undefined };
   const sameEmployer = (a: Named, b: Named) => nameKey(a.employer) === nameKey(b.employer);
   const sameJob = (a: Named, b: Named) =>
@@ -367,6 +367,18 @@ export function wordsForResume(
       taken.add(job);
     }
   }
+  return matched;
+}
+
+/**
+ * The words tailoring reads for each experience entry of a résumé, in its order (`matchOwnWords`).
+ * Only what `claimedText` keeps, read before any cut.
+ */
+export function wordsForResume(
+  experience: StructuredResume['experience'],
+  jobs: readonly OwnWordsJob[],
+): EntryWords[] {
+  const matched = matchOwnWords(experience, jobs);
   // Cut each answer, not the end of all of them: the last says what changed, and is the shortest.
   const written = experience.flatMap(({ id }) => {
     const job = matched.get(id);

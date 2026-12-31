@@ -17,6 +17,7 @@ import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { saveFile } from '@/lib/save-file.ts';
 import { BaseResumeEditDialog } from './base-resume-editor.tsx';
 import { Library, type RowAction } from './library.tsx';
+import { OwnWordsSection } from './own-words.tsx';
 import { RenameSheet } from './rename-sheet.tsx';
 import { ResumeCheck } from './resume-check.tsx';
 import { ResumeDesigns } from './resume-designs.tsx';
@@ -400,6 +401,7 @@ export function ResumesPage({
           />
         )}
       </QueryRegion>
+      {documents.data && <OwnWordsSection document={checked} say={say} />}
       {checked && (
         <ResumeCheck
           key={`check-${checked.documentId}`}
@@ -472,7 +474,12 @@ function OnThisPage({ hasCheck }: { hasCheck: boolean }) {
   const words = copy.resumesPage.onThisPage;
   const parts = [
     ['library', words.library],
-    ...(hasCheck ? [['check', words.check]] : []),
+    ...(hasCheck
+      ? [
+          ['own-words', words.ownWords],
+          ['check', words.check],
+        ]
+      : []),
     ['designs', words.designs],
   ] as const;
   return (
