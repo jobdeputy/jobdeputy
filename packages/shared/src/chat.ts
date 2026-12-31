@@ -231,5 +231,10 @@ export type ChatEvent = z.infer<typeof chatEvent>;
 
 /** The event as sent: one `data:` line (JSON has no line breaks of its own), then an empty one. */
 export function encodeChatEvent(event: ChatEvent): string {
+  return encodeStreamEvent(event);
+}
+
+/** The same for any stream of this API (#1213: interview practice's too). */
+export function encodeStreamEvent(event: object): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }

@@ -83,6 +83,23 @@ describe('the key a chat answers with (#857, 0036)', () => {
     });
   });
 
+  it('is one agreement a feature: the chat’s doesn’t cover interview practice (#1213)', async () => {
+    const practice = (saved: AiKey) =>
+      findChatKey(
+        USER,
+        {
+          get: async () => saved,
+          getSettings: async () => ({ defaultSource: 'openai', version: 1 }) as never,
+        },
+        false,
+        'practiceConsentAt',
+      );
+    expect(await practice(key())).toEqual({ why: 'no-agreement' });
+    const { chatConsentAt: _, ...rest } = key({ practiceConsentAt: NOW.toISOString() });
+    expect(await practice(rest)).toEqual({ key: rest });
+    expect(await find('openai', rest).found).toEqual({ why: 'no-agreement' });
+  });
+
   it('is decrypted for a real provider alone', async () => {
     const decrypt = vi.fn(async () => 'sk-plain');
     expect(await chatModel(key({ provider: 'stub' }), decrypt)).toMatchObject({

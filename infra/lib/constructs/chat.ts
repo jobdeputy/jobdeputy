@@ -1,6 +1,7 @@
 import { APPLIED_INDEX, MONITOR_CLIENT_ID_ENV } from '@jobdeputy/shared';
 import { CHAT_BASE_PATH, CHAT_EXPOSED_HEADERS, CHAT_MESSAGES_PATH } from '@jobdeputy/shared/chat';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
+import { PRACTICE_PATH } from '@jobdeputy/shared/practice';
 import { Duration, NestedStack, type RemovalPolicy } from 'aws-cdk-lib';
 import {
   AuthorizationType,
@@ -31,8 +32,8 @@ import { AppFunction } from './node-function.js';
  */
 export const CHAT_THROTTLE = { rate: 2, burst: 4 } as const;
 
-/** The `AI#` token item's attributes (`aiUsageUpdate`), its totals and those of the task `chat`. */
-export const CHAT_USAGE_ATTRIBUTES = [
+/** The `AI#` token item's attributes (`aiUsageUpdate`), its totals and those of one task. */
+const usageAttributes = (task: 'chat' | 'practice') => [
   'userId',
   'sk',
   'type',
@@ -44,13 +45,16 @@ export const CHAT_USAGE_ATTRIBUTES = [
   'inputTokens',
   'outputTokens',
   'runs',
-  'task_chat_calls',
-  'task_chat_inputTokens',
-  'task_chat_outputTokens',
+  `task_${task}_calls`,
+  `task_${task}_inputTokens`,
+  `task_${task}_outputTokens`,
   'createdAt',
   'updatedAt',
   'schemaVersion',
-] as const;
+];
+export const CHAT_USAGE_ATTRIBUTES: readonly string[] = usageAttributes('chat');
+/** #1213: interview practice's, a task of its own. */
+export const PRACTICE_USAGE_ATTRIBUTES: readonly string[] = usageAttributes('practice');
 
 export interface ChatProps {
   readonly namePrefix: string;
@@ -82,6 +86,8 @@ export interface ChatProps {
   readonly documentsBucket: Bucket;
   /** A tailored version's résumé JSON (`Tailoring.versionText`). */
   readonly versionText: string;
+  /** #1213: an uploaded résumé's structured copies (`structuredKey`), for interview practice. */
+  readonly structuredText: string;
   /** The admin's limits: the messages a day, and the cost mode. */
   readonly limits: IStringParameter;
   readonly catalogSwitches: IStringParameter;
@@ -134,10 +140,14 @@ export class Chat extends NestedStack {
           : {}),
       },
     });
-    // Its only writes, both in `usage`, each with its item's own attributes and no others: the
-    // message counters (`countMinuteCall`, `countDayCall`), and the month's tokens on the person's
-    // key (`recordAiUsage`).
-    for (const attributes of [['userId', 'sk', 'type', 'calls', 'ttl'], CHAT_USAGE_ATTRIBUTES]) {
+    // Its only writes, all in `usage`, each with its item's own attributes and no others: the
+    // counters (`countMinuteCall`, `countDayCall`), and the month's tokens on the person's key
+    // (`recordAiUsage`), as the chat's or (#1213) interview practice's.
+    for (const attributes of [
+      ['userId', 'sk', 'type', 'calls', 'ttl'],
+      CHAT_USAGE_ATTRIBUTES,
+      PRACTICE_USAGE_ATTRIBUTES,
+    ]) {
       fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['dynamodb:UpdateItem'],
@@ -163,7 +173,8 @@ export class Chat extends NestedStack {
     read(['dynamodb:Query'], `${tables.jobs.tableArn}/index/${APPLIED_INDEX}`);
     // The résumés, a company's tailored ones, and one of those with its text: no other file.
     read(['dynamodb:GetItem', 'dynamodb:Query'], tables.documents.tableArn);
-    read(['s3:GetObject'], props.versionText);
+    // #1213: and the default résumé's sections, to practise with where no tailored one was sent.
+    read(['s3:GetObject'], props.versionText, props.structuredText);
     // The person's searches (get_overview).
     read(['dynamodb:Query'], tables.crawls.tableArn);
     read(['ssm:GetParameter'], props.limits.parameterArn, props.catalogSwitches.parameterArn);
@@ -211,32 +222,36 @@ export class Chat extends NestedStack {
       });
     }
 
-    const messages = this.api.root.addResource(CHAT_MESSAGES_PATH.split('/').at(-1) as string);
-    // The preflight, answered by the gateway itself.
-    messages.addCorsPreflight({
-      allowOrigins: [props.origin],
-      allowMethods: ['POST'],
-      allowHeaders: ['authorization', 'content-type'],
-      maxAge: Duration.hours(1),
+    const integration = new LambdaIntegration(fn, {
+      responseTransferMode: ResponseTransferMode.STREAM,
+      timeout: Duration.seconds(60),
+      // #626: one permission for this API and function, not one for each method and test run.
+      scopePermissionToMethod: false,
+      allowTestInvoke: false,
     });
-    messages.addMethod(
-      'POST',
-      new LambdaIntegration(fn, {
-        responseTransferMode: ResponseTransferMode.STREAM,
-        timeout: Duration.seconds(60),
-        // #626: one permission for this API and function, not one for each method and test run.
-        scopePermissionToMethod: false,
-        allowTestInvoke: false,
-      }),
-      {
+    const authorizer = new CognitoUserPoolsAuthorizer(this, 'SignIn', {
+      cognitoUserPools: [props.userPool],
+    });
+    const route = (path: string) => {
+      const resource = this.api.root.addResource(path.split('/').at(-1) as string);
+      // The preflight, answered by the gateway itself.
+      resource.addCorsPreflight({
+        allowOrigins: [props.origin],
+        allowMethods: ['POST'],
+        allowHeaders: ['authorization', 'content-type'],
+        maxAge: Duration.hours(1),
+      });
+      resource.addMethod('POST', integration, {
         authorizationType: AuthorizationType.COGNITO,
-        authorizer: new CognitoUserPoolsAuthorizer(this, 'SignIn', {
-          cognitoUserPools: [props.userPool],
-        }),
+        authorizer,
         // As the HTTP API's routes: with a scope asked for, only an access token that has it passes.
         authorizationScopes: [WEB_SCOPE],
-      },
-    );
+      });
+      return resource;
+    };
+    const messages = route(CHAT_MESSAGES_PATH);
+    // #1213 (0038): interview practice, by the same function.
+    route(PRACTICE_PATH);
     this.url = this.api.urlForPath(messages.path);
   }
 }

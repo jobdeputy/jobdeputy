@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CHAT_LIMITS } from '../src/chat.js';
 import { CHAT_PROMPT_VERSION, chatFingerprint } from '../src/chat-prompt.js';
 import { fingerprint } from '../src/fingerprint.js';
+import {
+  PRACTICE_PROMPT_VERSIONS,
+  type PracticeStep,
+  practiceFingerprint,
+} from '../src/practice-prompt.js';
 import { promptVersion } from '../src/task.js';
 import { TASKS } from '../src/tasks/index.js';
 
@@ -45,5 +50,12 @@ describe(CHAT_PROMPT_VERSION, () => {
     expect(now, `raise CHAT_PROMPT_VERSION and add "${now}" to eval/versions.json`).toBe(
       versions[CHAT_PROMPT_VERSION],
     );
+  });
+});
+
+describe.each(Object.entries(PRACTICE_PROMPT_VERSIONS))('practice: %s', (step, version) => {
+  it('matches the fingerprint recorded for its version', () => {
+    const now = practiceFingerprint(step as PracticeStep, CHAT_LIMITS);
+    expect(now, `raise ${version} and add "${now}" to eval/versions.json`).toBe(versions[version]);
   });
 });

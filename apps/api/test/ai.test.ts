@@ -57,6 +57,11 @@ function deps(allowTestProvider = false) {
       status: 'valid',
       ...(agreed ? { chatConsentAt: 'c' } : {}),
     })),
+    setPracticeConsent: vi.fn<Keys['setPracticeConsent']>(async ({ agreed }) => ({
+      ...SUMMARY,
+      status: 'valid',
+      ...(agreed ? { practiceConsentAt: 'p' } : {}),
+    })),
     delete: vi.fn<Keys['delete']>(async () => ({ defaultReset: false })),
     list: vi.fn<Keys['list']>(async () => [SUMMARY]),
     get: vi.fn<Keys['get']>(async () => undefined),
@@ -291,6 +296,43 @@ describe('the chat agreement for a key (#857, 0036)', () => {
     vi.mocked(d.isBeingDeleted).mockResolvedValue(true);
     expect((await route(as(give()), d)).statusCode).toBe(410);
     expect(keys.setChatConsent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the practice agreement for a key (#1213, 0038)', () => {
+  const give = (more: object = {}) => put('openai', { practiceConsent: true, ...more });
+
+  it('is given and withdrawn by itself, each in the activity, and never the chat’s', async () => {
+    const { d, keys } = deps();
+    const given = await route(as(give()), d);
+    expect(given.statusCode).toBe(200);
+    expect(body(given)).toEqual({ ...SUMMARY, status: 'valid', practiceConsentAt: 'p' });
+    expect((await route(as(give({ practiceConsent: false })), d)).statusCode).toBe(200);
+    const entries = keys.setPracticeConsent.mock.calls.map(([change]) => change.audit.entry);
+    expect(entries.map((e) => e.name)).toEqual([
+      'ai_key.practice_consent_given',
+      'ai_key.practice_consent_withdrawn',
+    ]);
+    expect(entries[0]?.summary).toContain('practice answers');
+    expect(keys.setChatConsent).not.toHaveBeenCalled();
+    expect(keys.save).not.toHaveBeenCalled();
+  });
+
+  it('is only a yes or a no, and nothing beside it', async () => {
+    const { d, keys } = deps();
+    for (const wrong of [{ practiceConsent: 'yes' }, { chatConsent: true }, { consent: true }]) {
+      expect((await route(as(give(wrong)), d)).statusCode).toBe(400);
+    }
+    expect(keys.setPracticeConsent).not.toHaveBeenCalled();
+    expect(keys.setChatConsent).not.toHaveBeenCalled();
+  });
+
+  it('is never taken from an assistant or the extension', async () => {
+    const { d, keys } = deps();
+    for (const scope of ['openid', 'openid email jobdeputy/extension']) {
+      expect((await route(as(give(), { scope }), d)).statusCode).toBe(403);
+    }
+    expect(keys.setPracticeConsent).not.toHaveBeenCalled();
   });
 });
 
