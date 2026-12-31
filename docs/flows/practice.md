@@ -2,7 +2,7 @@
 
 A signed-in person practises an interview for a job they applied to: six questions, feedback on each answer as it is written, and a summary. JobDeputy keeps none of it. Decision: [0038](../decisions/0038-interview-practice-in-the-app.md).
 
-**Built:** the endpoint and its limits, the person's agreement for their key, and the web app's page. **Not yet:** its words in Help and the privacy policy. It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
+**Built:** the endpoint and its limits, the person's agreement for their key, the web app's page, and its words in Help (where the site has it) and the privacy policy (everywhere). It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 

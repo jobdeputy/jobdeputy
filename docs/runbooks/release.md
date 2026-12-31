@@ -79,7 +79,7 @@ Rolling back to a build that has the file publishes it again.
 
 | Switch | Dev | Prod | On in prod when |
 |---|---|---|---|
-| `chat`: the in-app chat ([flow](../flows/chat.md#the-switch), #857) | on | off | its privacy and Help wording is merged and the maintainer says yes |
+| `chat`: the in-app chat ([flow](../flows/chat.md#the-switch), #857) and interview practice with it ([flow](../flows/practice.md), #1213) | on | off | their privacy and Help wording is merged, each has been tried on dev with a real key, and the maintainer says yes |
 | `interviewPacket`: `get_interview_packet`, the practice interview's tool ([flow](../flows/mcp.md#a-practice-interview-157), #157) | on | off | the maintainer has approved the tool's description, its line in the instructions and its rules |
 | `applicationNotes`: a private note on each application ([flow](../flows/applications.md#applications), #1021) | on | off | the maintainer has approved the privacy policy's sentence, and it is on the policy page |
 | `putAside`: putting a job aside, *Not for me* ([flow](../flows/applications.md#putting-a-job-aside-1037), #1037) | on | off | the maintainer has approved the privacy policy's two lines (what is collected, how long it is kept), and they are on the policy page |

@@ -338,14 +338,26 @@ describe('the privacy policy (#304)', () => {
   it('says what the chat sends, to whom, and what is kept', () => {
     const { container } = render(<PrivacyPage />);
     for (const words of [
-      'Effective December 23, 2026',
-      'when you agreed to use it, and to use it for the chat.',
-      'and an open chat conversation in the tab’s storage until you close the tab or sign out.',
-      'a task’s text goes to that provider instead, and so do your chat messages.',
+      'when you agreed to use it, to use it for the chat, and to use it for interview practice.',
+      'and an open chat conversation or interview practice in the tab’s storage until you close the tab or sign out.',
+      'a task’s text goes to that provider instead, and so do your chat messages and interview practice.',
       'The chat works only with your own key: each message you send, the recent messages of that conversation, and what the chat looks up to answer it (your profile, jobs, résumés and applications) go to that provider.',
       'JobDeputy passes your messages on and doesn’t keep them',
       'JobDeputy doesn’t receive your conversations with an assistant you connect',
       '(The chat inside JobDeputy is different: see “Which AI models see it?”.)',
+    ]) {
+      expect(container.textContent).toContain(words);
+    }
+  });
+
+  // #1213: the same for interview practice (apps/api/src/practice.ts, packages/llm/src/practice.ts).
+  it('says what interview practice sends, to whom, and what is kept', () => {
+    const { container } = render(<PrivacyPage />);
+    for (const words of [
+      `Effective ${copy.privacyPage.date}`,
+      'Interview practice, too, works only with your own key: the job’s posting, your résumé without its name and contact details, the skills you confirmed, the questions and your answers go to that provider.',
+      'JobDeputy passes your answers on and doesn’t keep them, the questions or the feedback: they stay in your browser tab and are gone when you close the tab or sign out.',
+      'before the chat first uses it, and before interview practice first uses it',
     ]) {
       expect(container.textContent).toContain(words);
     }
@@ -394,6 +406,20 @@ describe('the help page (#304)', () => {
     renderHelp(VALUES, undefined, true);
     const heading = await screen.findByRole('heading', { name: 'Can I chat with my deputy?' });
     expect(heading.closest('li')?.textContent).toContain('You can send up to 50 messages a day.');
+  });
+
+  it('answers “Can I practise an interview?” only where the site has the chat (#1213)', async () => {
+    const question = { name: 'Can I practise an interview?' };
+    renderHelp(VALUES);
+    await screen.findByLabelText('Server address');
+    expect(screen.queryByRole('heading', question)).toBeNull();
+    cleanup();
+    renderHelp(VALUES, undefined, true);
+    const item = (await screen.findByRole('heading', question)).closest('li');
+    expect(item?.textContent).toContain('with your own OpenAI or Anthropic key');
+    expect(item?.textContent).toContain('asks you 6 questions');
+    expect(item?.textContent).toContain('about 5 practices a day');
+    expect(item?.textContent).not.toMatch(/[{}]/);
   });
 
   it('explains every permission an assistant can be given', async () => {
