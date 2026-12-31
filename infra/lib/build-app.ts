@@ -60,6 +60,12 @@ export interface BuildAppOptions {
    * Never a shared or personal one.
    */
   readonly scanStandIn?: boolean;
+  /**
+   * #1228: the Region of a contributor's own account (`-c forkRegion=…`), when it isn't the cell's.
+   * With a `pr<number>` owner and the scan stand-in, their test stack; without an owner, only the
+   * two shared stacks it needs (the key and the test users). Nothing else can be built with it.
+   */
+  readonly contributorRegion?: string;
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -88,6 +94,12 @@ export function buildApp(options: BuildAppOptions): App {
   if (options.scanStandIn && (owner === undefined || !PR_OWNER.test(owner))) {
     throw new Error('malwareScan=stand-in is only for a test stack named pr<number>.');
   }
+  if (
+    options.contributorRegion &&
+    (stage !== 'dev' || (owner !== undefined && !options.scanStandIn))
+  ) {
+    throw new Error('forkRegion is only for a contributor’s own test stacks (decision 0037).');
+  }
   if (owner !== undefined) {
     if (stage !== 'dev') throw new Error('Personal stacks are only allowed in the dev stage.');
     if (!OWNER_PATTERN.test(owner)) {
@@ -97,13 +109,15 @@ export function buildApp(options: BuildAppOptions): App {
 
   const app = options.app ?? new App(options.appProps);
   // The site's zone comes first: its cell serves managed login on an address in it (#111).
-  const site = owner ? undefined : WEB_SITES[stage];
+  // A contributor's account has no site.
+  const site = owner || options.contributorRegion ? undefined : WEB_SITES[stage];
   const dns = site ? webDnsStack(app, stage, env, site.domain, siteZoneStack(site)) : undefined;
   const cellStacks: Partial<Record<CellId, CellStack>> = {};
   for (const cell of STAGES[stage].cells) {
     const account = env[accountEnvVar(stage, cell)];
     const id = owner ? `jobdeputy-${stage}-${owner}-${cell}` : `jobdeputy-${stage}-${cell}`;
-    const stackEnv = { region: CELLS[cell].region, ...(account ? { account } : {}) };
+    const region = options.contributorRegion ?? CELLS[cell].region;
+    const stackEnv = { region, ...(account ? { account } : {}) };
     // T08b2: the cell's KMS key, in its own stack. Personal and PR stacks use the shared one.
     const keys = owner
       ? undefined
@@ -122,6 +136,8 @@ export function buildApp(options: BuildAppOptions): App {
             env: stackEnv,
             crossRegionReferences: false,
           });
+    // Their test stack is built on its own, with its owner.
+    if (options.contributorRegion && !owner) continue;
     const cellStack = new CellStack(app, id, {
       stage,
       cell,

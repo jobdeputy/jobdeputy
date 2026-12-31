@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { App } from 'aws-cdk-lib';
+import { App, Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
+import { contributorRegionFromContext } from '../config/cells.js';
 import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
 import { buildApp } from '../lib/build-app.js';
 import { CicdStack, forkCicdProps } from '../lib/cicd-stack.js';
@@ -273,6 +274,70 @@ describe('the scan stand-in (AWS’s free plan has no GuardDuty)', () => {
       const t = Template.fromStack(app.node.findChild(name) as never);
       t.resourceCountIs('AWS::GuardDuty::MalwareProtectionPlan', 1);
       expect(Object.keys(t.findOutputs('MalwareScan')), name).toEqual([]);
+    }
+  });
+});
+
+describe('a contributor’s account locked to another Region', () => {
+  const contributorRegion = 'us-east-2';
+  const theirs = (over: object = {}) =>
+    buildApp({
+      stage: 'dev',
+      owner: 'pr1',
+      scanStandIn: true,
+      contributorRegion,
+      env: {},
+      ...over,
+    });
+  const placed = (app: App) => app.synth().stacks.map((s) => [s.stackName, s.environment.region]);
+
+  it('gets its test stack there, with nothing that names another Region', () => {
+    const app = theirs();
+    expect(placed(app)).toEqual([['jobdeputy-dev-pr1-iad', contributorRegion]]);
+    expect(checkGuards(app, contributorRegion)).toEqual([]);
+  });
+
+  it('gets only the key and the test users besides, and no site', () => {
+    const app = theirs({ owner: undefined, scanStandIn: false });
+    expect(placed(app)).toEqual([
+      ['jobdeputy-dev-iad-keys', contributorRegion],
+      ['jobdeputy-dev-iad-test-users', contributorRegion],
+    ]);
+    expect(checkGuards(app, contributorRegion)).toEqual([]);
+  });
+
+  it('is refused for prod, personal stacks and our own pull request stacks', () => {
+    for (const over of [
+      { stage: 'prod', owner: undefined, scanStandIn: false },
+      { owner: 'nava', scanStandIn: false },
+      { owner: 'pr1', scanStandIn: false },
+    ] as const) {
+      expect(() => theirs(over)).toThrow(/forkRegion is only/);
+    }
+  });
+
+  it('still fails the guards for every other stack, and unless it is asked for', () => {
+    expect(checkGuards(theirs())).not.toEqual([]);
+    for (const name of ['jobdeputy-dev-iad', 'jobdeputy-prod-iad', 'jobdeputy-dev-nava-iad']) {
+      const app = new App();
+      new Stack(app, name, { env: { region: contributorRegion } });
+      expect(checkGuards(app, contributorRegion), name).toHaveLength(1);
+    }
+  });
+
+  it('is asked for by the fork’s workflow and set-up only', () => {
+    const files = readdirSync(join(ROOT, '.github', 'workflows')).filter((name) =>
+      code(name).includes('forkRegion'),
+    );
+    expect(files).toEqual(['fork-integration.yml']);
+    expect(code('fork-integration.yml')).not.toMatch(/aws-region: us-|-us-east-1/);
+  });
+
+  it('is never guessed', () => {
+    expect(contributorRegionFromContext(undefined)).toBeUndefined();
+    expect(contributorRegionFromContext('eu-central-1')).toBe('eu-central-1');
+    for (const bad of ['', 'ohio', 'us-east-1 ', '*', true]) {
+      expect(() => contributorRegionFromContext(bad), String(bad)).toThrow(/Not an AWS Region/);
     }
   });
 });

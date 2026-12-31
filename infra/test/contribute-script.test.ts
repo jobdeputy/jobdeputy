@@ -11,10 +11,16 @@ const AWS = `#!/bin/bash
 echo "$*" >> "$DIR/calls"
 name=$(sed -nE 's/.*--stack-name ([^ ]+).*/\\1/p' <<< "$*")
 if [ -e "$DIR/deny" ] && grep -qE "$(cat "$DIR/deny")" <<< "$*"; then echo "Rate exceeded" >&2; exit 254; fi
+if [ -e "$DIR/only" ] && [ "$AWS_REGION" != "$(cat "$DIR/only")" ] && [[ "$*" != *get-caller-identity* ]] && [[ "$*" != configure* ]]; then
+  echo "AccessDenied: with an explicit deny in a service control policy" >&2; exit 254
+fi
+echo "$AWS_REGION" > "$DIR/region"
+if [ -e "$DIR/made-in" ] && [ "$AWS_REGION" != "$(cat "$DIR/made-in")" ]; then elsewhere=1; fi
 missing() { echo "An error occurred ($1): $name does not exist" >&2; exit 254; }
 case "$*" in
   *get-caller-identity*) echo 111111111111 ;;
-  *describe-stacks*) [ -e "$DIR/stack-$name" ] || missing ValidationError ;;
+  "configure get region"*) cat "$DIR/home" 2>/dev/null ;;
+  *describe-stacks*) [ -z "$elsewhere" ] && [ -e "$DIR/stack-$name" ] || missing ValidationError ;;
   *describe-stack-resources*KMS::Key*) [ -e "$DIR/stack-$name" ] && cat "$DIR/key" ;;
   *describe-stack-resources*UserPool*) [ -e "$DIR/stack-$name" ] && cat "$DIR/pool" ;;
   *delete-stack*) rm "$DIR/stack-$name" ;;
@@ -62,6 +68,54 @@ describe('pnpm contribute --remove', () => {
       expect(calls()).not.toMatch(changes);
     },
   );
+
+  // AWS's newer sign-up locks an account to one Region, chosen by country (decision 0037).
+  it('works in the one Region the account may use', () => {
+    writeFileSync(join(dir, 'only'), 'us-east-2');
+    stacks('jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys', 'jobdeputy-dev-iad-test-users');
+    const result = remove();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Region us-east-2');
+    expect(readFileSync(join(dir, 'region'), 'utf8').trim()).toBe('us-east-2');
+  });
+
+  it('works in a home Region this script does not know, as the AWS CLI saved it', () => {
+    writeFileSync(join(dir, 'only'), 'xx-new-1');
+    writeFileSync(join(dir, 'home'), 'xx-new-1');
+    stacks('jobdeputy-dev-iad-keys');
+    expect(remove().stdout).toContain('Region xx-new-1');
+  });
+
+  it('finds what was made in another Region before the account was opened to all', () => {
+    writeFileSync(join(dir, 'made-in'), 'us-east-2');
+    stacks('jobdeputy-fork-ci', 'jobdeputy-dev-iad-keys', 'jobdeputy-dev-iad-test-users');
+    const result = remove();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Region us-east-2');
+    expect(calls()).toContain('schedule-key-deletion --key-id key-1');
+  });
+
+  it('looks for JobDeputy’s own stacks in its own Region, whatever the home Region', () => {
+    writeFileSync(join(dir, 'home'), 'us-west-2');
+    stacks('jobdeputy-dev-iad');
+    expect(remove().stderr).toContain('runs JobDeputy itself');
+    expect(readFileSync(join(dir, 'region'), 'utf8').trim()).toBe('us-east-1');
+  });
+
+  it('stops where no Region is allowed', () => {
+    writeFileSync(join(dir, 'only'), 'none');
+    const result = remove();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('in any AWS Region');
+    expect(calls()).not.toMatch(changes);
+  });
+
+  it('does not take an AWS error for a Region that is not allowed', () => {
+    writeFileSync(join(dir, 'deny'), 'list-stacks');
+    const result = remove();
+    expect(result.stderr).toContain('AWS could not be read');
+    expect(calls().match(/list-stacks/g)).toHaveLength(1);
+  });
 
   it('changes nothing where nothing was set up', () => {
     const result = remove();

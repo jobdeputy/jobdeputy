@@ -90,7 +90,7 @@ import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { CfnQueuePolicy, Queue } from 'aws-cdk-lib/aws-sqs';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { CELLS, type CellId } from '../config/cells.js';
+import type { CellId } from '../config/cells.js';
 import { STAGES, type StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
 import { lambdaIntegration } from './constructs/api-integration.js';
@@ -312,7 +312,7 @@ export class CellStack extends Stack {
       stringValue: JSON.stringify({
         stage: props.stage,
         cell: props.cell,
-        region: CELLS[props.cell].region,
+        region: this.region,
         owner: props.owner ?? null,
       }),
     });

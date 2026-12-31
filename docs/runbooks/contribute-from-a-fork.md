@@ -27,7 +27,11 @@ There is no AWS key to create, copy or paste. If it stops part way, run it again
 
 ### If you have no AWS account
 
-Only you can create it. On the [sign-up page](https://aws.amazon.com/resources/create-account/), choose the **advanced** sign-up, then the **free plan**. AWS asks for a card there to check who you are.
+Answer **n** when `pnpm contribute` asks whether you have one. AWS's sign-up opens in your browser, and the command goes on by itself when you finish. If AWS lets you choose a plan, take the **free plan**.
+
+AWS may give the account a single Region, chosen by your country. That is fine: `pnpm contribute` finds it and uses it.
+
+Don't choose *Activate advanced AWS features* later. It can't be undone, and it needs the paid plan.
 
 Use an account that holds nothing else. Code pushed to your fork can do anything in it.
 
