@@ -37,6 +37,11 @@ export interface AiKey {
    * haven't, and the chat refuses. Of this key alone: saving another in its place asks again.
    */
   chatConsentAt?: string;
+  /**
+   * #1267: when the person agreed that their own words about their jobs go to the provider. Absent
+   * (a key saved before the agreement named them): tailoring with this key goes without them.
+   */
+  ownWordsConsentAt?: string;
   checkedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +59,7 @@ export type AiKeySummary = Pick<
   | 'checkedAt'
   | 'consentAt'
   | 'chatConsentAt'
+  | 'ownWordsConsentAt'
   | 'updatedAt'
 >;
 
@@ -121,7 +127,7 @@ export class AiKeyRepository {
    * Saves (or replaces) the user's key for a provider as `checking`, with its audit entry and
    * one of today's checks, in one transaction. Throws KeyCheckLimitError when today's checks
    * are used up (nothing is saved then). The chat agreement is this save's: without
-   * `chatConsent`, one given for the key it replaces is gone.
+   * `chatConsent`, one given for the key it replaces is gone; `ownWordsConsent` the same.
    */
   async save(input: {
     userId: string;
@@ -131,6 +137,7 @@ export class AiKeyRepository {
     modelId: string;
     checkId: string;
     chatConsent: boolean;
+    ownWordsConsent: boolean;
     maxChecksPerDay: number;
     audit: AuditWrite;
   }): Promise<AiKeySummary> {
@@ -143,7 +150,7 @@ export class AiKeyRepository {
             Update: {
               TableName: this.tables.aiKeys,
               Key: { userId: input.userId, provider: input.provider },
-              UpdateExpression: `SET #type = :type, ciphertext = :ciphertext, last4 = :last4, modelId = :modelId, #status = :checking, checkId = :checkId, consentAt = :now, ${input.chatConsent ? 'chatConsentAt = :now, ' : ''}createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one REMOVE #reason, checkedAt${input.chatConsent ? '' : ', chatConsentAt'}`,
+              UpdateExpression: `SET #type = :type, ciphertext = :ciphertext, last4 = :last4, modelId = :modelId, #status = :checking, checkId = :checkId, consentAt = :now, ${input.chatConsent ? 'chatConsentAt = :now, ' : ''}${input.ownWordsConsent ? 'ownWordsConsentAt = :now, ' : ''}createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one REMOVE #reason, checkedAt${input.chatConsent ? '' : ', chatConsentAt'}${input.ownWordsConsent ? '' : ', ownWordsConsentAt'}`,
               ExpressionAttributeNames: {
                 '#type': 'type',
                 '#status': 'status',
@@ -176,6 +183,7 @@ export class AiKeyRepository {
       status: 'checking',
       consentAt: now,
       ...(input.chatConsent ? { chatConsentAt: now } : {}),
+      ...(input.ownWordsConsent ? { ownWordsConsentAt: now } : {}),
       updatedAt: now,
     };
   }
@@ -486,6 +494,7 @@ function summary(key: AiKey): AiKeySummary {
     ...(key.checkedAt ? { checkedAt: key.checkedAt } : {}),
     consentAt: key.consentAt,
     ...(key.chatConsentAt ? { chatConsentAt: key.chatConsentAt } : {}),
+    ...(key.ownWordsConsentAt ? { ownWordsConsentAt: key.ownWordsConsentAt } : {}),
     updatedAt: key.updatedAt,
   };
 }
