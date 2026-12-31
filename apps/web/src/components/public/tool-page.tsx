@@ -372,17 +372,20 @@ export function AgentLog({
   label,
   lines,
   still,
+  every = LOG_STEP_MS,
 }: {
   label: string;
   lines: readonly string[];
   still: boolean;
+  /** How long each line takes, in ms. */
+  every?: number;
 }) {
   const [shown, setShown] = useState(still ? lines.length : 1);
   useEffect(() => {
     if (still || shown >= lines.length) return;
-    const t = window.setTimeout(() => setShown((n) => n + 1), LOG_STEP_MS);
+    const t = window.setTimeout(() => setShown((n) => n + 1), every);
     return () => window.clearTimeout(t);
-  }, [shown, lines.length, still]);
+  }, [shown, lines.length, still, every]);
   return (
     <ol
       aria-label={label}

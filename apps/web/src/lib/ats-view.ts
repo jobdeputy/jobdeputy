@@ -11,6 +11,7 @@
 import type { JobKeyword } from '@jobdeputy/shared/match-score';
 import { ODD_DATE, YEAR } from '@jobdeputy/shared/resume-rules';
 import type { AtsReport } from '@/lib/ats-check.ts';
+import { hasPhone, opensWithName } from '@/lib/ats-contact.ts';
 import type { LayoutIssue } from '@/lib/ats-file.ts';
 
 export type Section = 'contact' | 'summary' | 'experience' | 'education' | 'skills';
@@ -43,7 +44,7 @@ export type FormatState = boolean | null;
 export type LineMark = 'heading' | 'date' | null;
 
 /** A heading is a short line: at most this many words. */
-const HEADING_WORDS = 5;
+const HEADING_WORDS = 6;
 
 /** The headings an ATS files each section under. The template reader knows them too (#912). */
 export const STANDARD: Record<Exclude<Section, 'contact'>, RegExp> = {
@@ -69,27 +70,64 @@ const clean = (line: string) =>
     .replace(/\s+/g, ' ');
 const isHeadingLine = (line: string) => {
   const t = clean(line);
-  return t.length > 0 && t.length < 40 && t.split(' ').length <= HEADING_WORDS && !/[.@]/.test(t);
+  return t.length > 0 && t.length < 50 && t.split(' ').length <= HEADING_WORDS && !/[.@]/.test(t);
 };
 
+/** The word that names a section, inside a longer heading ("Education & Certifications"). */
+const NAMED: Record<Exclude<Section, 'contact'>, RegExp> = {
+  summary: /\b(summary|profile)\b/i,
+  experience: /\b(experience|employment|work history)\b/i,
+  education: /\beducation\b/i,
+  skills: /\bskills\b/i,
+};
+const NOT_THE_SECTION =
+  /\b(?:user|customer|client|candidate|employee|developer|digital|guest|patient|brand) experience\b/i;
+/** After the word that names the section: nothing, another part, or a word like "history". */
+const ENDS_THE_NAME =
+  /\b(?:summary|profile|experience|employment|work history|education|skills)\b(?=\s*(?:$|[&/,(–-]|and\b|(?:history|highlights|summary|background|profile|overview|section|details|record)\b|(?:contact|experience|education|skills)\b))/i;
+const SMALL_WORD = /^(and|of|the|&|\/|-|–)$/i;
+/**
+ * #1290: a heading of the person's own that still names its section: "Clinical Skills", "Work
+ * Experience & Projects". In capitals or title case, not a job ("Skills Trainer"), and not two
+ * headings a table or two columns ran together ("CONTACT EXPERIENCE").
+ */
+function namesSection(heading: string, section: Exclude<Section, 'contact'>): boolean {
+  if (!NAMED[section].test(heading) || /\d/.test(heading) || isJobTitle(heading)) return false;
+  // "User Experience Research", "Customer Experience", "Employment Law": work, not a section.
+  if (NOT_THE_SECTION.test(heading) || !ENDS_THE_NAME.test(heading)) return false;
+  const words = heading.split(' ');
+  if (!words.every((word) => SMALL_WORD.test(word) || /^\p{Lu}/u.test(word))) return false;
+  const named = [/\bcontact\b/i, NAMED.experience, NAMED.education, NAMED.skills];
+  return /[&/]|\band\b/i.test(heading) || named.filter((re) => re.test(heading)).length < 2;
+}
+/** "Skills: Python, SQL": the heading and what is under it, on one line. */
+const inlineHeading = (line: string) => /^([\p{L} &]{5,30}):\s+\S/u.exec(line.trim())?.[1] ?? null;
+
 const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
-const PHONE = /\+?\d[\d\s().-]{7,}\d/;
 const LINKEDIN = /linkedin\.com\/in\//i;
 /** Words a job title has. */
 export const TITLE =
   /\b(engineer|developer|manager|designer|analyst|lead|director|consultant|specialist|architect|scientist|intern|administrator|officer|coordinator|associate|head of)\b/i;
+/** Job titles past those, which are mostly office and IT ones. */
+const MORE_TITLES =
+  /\b(nurse|teacher|tutor|operator|clerk|assistant|accountant|technician|driver|supervisor|representative|cashier|chef|cook|waiter|barista|carer|writer|editor|programmer|tester|planner|lawyer|attorney|therapist|physician|lecturer|professor|researcher|producer|president|founder|strategist|adviser|advisor|trainer|recruiter|mechanic|electrician|receptionist|bookkeeper)\b/i;
+export const isJobTitle = (text: string): boolean => TITLE.test(text) || MORE_TITLES.test(text);
 
 /** Each section: found under a standard heading, under an unusual one, or missing. */
 export function sectionsOf(text: string): Record<Section, SectionState> {
-  const headings = text.split('\n').filter(isHeadingLine).map(clean);
+  const lines = text.split('\n');
+  const headings = [
+    ...lines.filter(isHeadingLine).map(clean),
+    ...lines.flatMap((line) => inlineHeading(line) ?? []),
+  ];
   const state = (section: Exclude<Section, 'contact'>): SectionState =>
-    headings.some((h) => STANDARD[section].test(h))
+    headings.some((h) => STANDARD[section].test(h) || namesSection(h, section))
       ? 'found'
       : headings.some((h) => UNUSUAL[section].test(h))
         ? 'unusual'
         : 'missing';
   return {
-    contact: EMAIL.test(text) && PHONE.test(text) ? 'found' : 'missing',
+    contact: EMAIL.test(text) && hasPhone(text) ? 'found' : 'missing',
     summary: state('summary'),
     experience: state('experience'),
     education: state('education'),
@@ -104,10 +142,12 @@ export function fieldsOf(
   sections: Record<Section, SectionState>,
 ): Record<Field, FieldState> {
   const inHeader = layout.includes('headerContact');
-  const contact = (re: RegExp): FieldState =>
-    re.test(text) ? { ok: 'yes' } : { ok: 'no', reason: inHeader ? 'header' : 'missing' };
-  const first = text.split('\n').map(clean).find(Boolean) ?? '';
-  const named = /^[\p{L}'’.-]+( [\p{L}'’.-]+){1,3}$/u.test(first) && !TITLE.test(first);
+  const contact = (found: boolean): FieldState =>
+    found ? { ok: 'yes' } : { ok: 'no', reason: inHeader ? 'header' : 'missing' };
+  const named = opensWithName(
+    text,
+    (line) => isJobTitle(line) || Object.values(sectionsOf(line)).some((s) => s !== 'missing'),
+  );
   const section = (s: Section): FieldState =>
     sections[s] === 'found'
       ? { ok: 'yes' }
@@ -116,10 +156,10 @@ export function fieldsOf(
         : { ok: 'no', reason: 'missing' };
   return {
     name: named ? { ok: 'yes' } : { ok: 'no', reason: 'missing' },
-    email: contact(EMAIL),
-    phone: contact(PHONE),
+    email: contact(EMAIL.test(text)),
+    phone: contact(hasPhone(text)),
     linkedin: LINKEDIN.test(text) ? { ok: 'yes' } : { ok: 'no', reason: 'missing' },
-    titles: TITLE.test(text) ? { ok: 'yes' } : { ok: 'no', reason: 'missing' },
+    titles: isJobTitle(text) ? { ok: 'yes' } : { ok: 'no', reason: 'missing' },
     dates: !YEAR.test(text)
       ? { ok: 'no', reason: 'missing' }
       : ODD_DATE.test(text)
@@ -142,28 +182,89 @@ export function lineMarks(text: string): { line: string; mark: LineMark }[] {
   });
 }
 
-/** The formatting rows. A PDF's layout and every file's fonts can't be read: null. */
+/** The lines under a section's heading, up to the next one; empty when it has no heading. */
+export const linesUnder = (text: string, section: 'experience' | 'education'): string[] =>
+  numberedUnder(text, section).map(({ line }) => line);
+
+/** The same lines, each with its place in the text. */
+export function numberedUnder(
+  text: string,
+  section: 'experience' | 'education',
+): { line: string; at: number }[] {
+  const lines = text.split('\n');
+  const starts = (line: string, one: Exclude<Section, 'contact'>) => {
+    const t = clean(line);
+    return (
+      isHeadingLine(line) && (STANDARD[one].test(t) || UNUSUAL[one].test(t) || namesSection(t, one))
+    );
+  };
+  const other = (line: string) => {
+    const t = clean(line);
+    return (
+      (Object.keys(STANDARD) as Exclude<Section, 'contact'>[]).some((s) => starts(line, s)) ||
+      /^(projects|personal projects|certifications?|licen[cs]es.*|awards|publications|languages|interests|references|volunteering)$/i.test(
+        t,
+      )
+    );
+  };
+  const from = lines.findIndex((line) => starts(line, section));
+  if (from < 0) return [];
+  const rest = lines.slice(from + 1);
+  const to = rest.findIndex(other);
+  return (to < 0 ? rest : rest.slice(0, to))
+    .map((line, i) => ({ line: line.trim(), at: from + 1 + i }))
+    .filter(({ line }) => line);
+}
+
+/**
+ * #1290: whether the file reads as a résumé at all. Two signs of one (a section, contact details,
+ * a job title, a year), so a file of something else gets no score.
+ */
+export function looksLikeResume(text: string, sections: Record<Section, SectionState>): boolean {
+  const signs = [
+    sections.experience !== 'missing',
+    sections.education !== 'missing',
+    sections.skills !== 'missing',
+    EMAIL.test(text) || hasPhone(text),
+    isJobTitle(text),
+    YEAR.test(text),
+  ];
+  return signs.filter(Boolean).length >= 2;
+}
+
+/**
+ * The formatting rows. Null: can't be read. A PDF has no page header to look in, and no file says
+ * its fonts to us.
+ */
 export function formattingOf(
   layout: LayoutIssue[],
   pdf: boolean,
   sizeOk: boolean,
   sections: Record<Section, SectionState>,
 ): Record<FormatRow, FormatState> {
-  const known = (issue: LayoutIssue) => (pdf ? null : !layout.includes(issue));
+  const known = (issue: LayoutIssue) => !layout.includes(issue);
   return {
     columns: known('columns'),
     tables: known('tables'),
-    images: pdf ? null : !layout.includes('images') && !layout.includes('textBoxes'),
-    headerContact: known('headerContact'),
+    images: !layout.includes('images') && !layout.includes('textBoxes'),
+    headerContact: pdf ? null : known('headerContact'),
     fonts: null,
     fileType: true,
     fileSize: sizeOk,
-    headings: !Object.values(sections).includes('unusual'),
+    headings:
+      // The summary is optional: its heading costs nothing.
+      !(['experience', 'education', 'skills'] as const).some((s) => sections[s] === 'unusual') &&
+      (['experience', 'education', 'skills'] as const).some((s) => sections[s] === 'found'),
   };
 }
 
-const share = (states: FormatState[]) => {
-  const known = states.filter((s): s is boolean => s !== null);
+/** Rows every file passes (another type or size isn't read at all): shown, never scored. */
+const NOT_SCORED: ReadonlySet<FormatRow> = new Set(['fileType', 'fileSize', 'fonts']);
+const scoredRows = (formatting: Record<FormatRow, FormatState>) =>
+  (Object.entries(formatting) as [FormatRow, FormatState][])
+    .filter(([row, state]) => !NOT_SCORED.has(row) && state !== null)
+    .map(([, state]) => state === true);
+const share = (known: boolean[]) => {
   return known.length ? known.filter(Boolean).length / known.length : 1;
 };
 /** The four sections that count (the summary is optional); an unusual heading counts half. */
@@ -177,8 +278,32 @@ const sectionShare = (sections: Record<Section, SectionState>) =>
 /** A keyword's weight: required ones count twice. */
 const weight = (k: JobKeyword) => (k.required ? 2 : 1);
 
-/** Whether the keywords count: a job post was pasted and skills were found in it. */
+/** Whether the keywords count: a job post was pasted and it named enough to match. */
 export const hasKeywords = (report: AtsReport) => !report.resumeOnly && report.score !== null;
+
+/** How much of what the job asks for the résumé shows, 0 to 1; a required keyword counts twice. */
+export function keywordShare(report: AtsReport): number {
+  const total = [...report.matched, ...report.missing].reduce((sum, k) => sum + weight(k), 0);
+  return total ? report.matched.reduce((sum, k) => sum + weight(k), 0) / total : 1;
+}
+/** Under a third of the keywords, good formatting can't lift the score past "low" (#1290). */
+export const LOW_MATCH = 1 / 3;
+const LOW_MATCH_CAP = 49;
+
+/** Each part's points and the most it can have. */
+export function scoreParts(
+  report: AtsReport,
+  formatting: Record<FormatRow, FormatState>,
+  sections: Record<Section, SectionState>,
+): { part: 'keywords' | 'formatting' | 'sections'; points: number; of: number }[] {
+  const withJob = hasKeywords(report);
+  const [f, s] = withJob ? [30, 20] : [60, 40];
+  return [
+    ...(withJob ? [{ part: 'keywords' as const, points: 50 * keywordShare(report), of: 50 }] : []),
+    { part: 'formatting', points: f * share(scoredRows(formatting)), of: f },
+    { part: 'sections', points: s * sectionShare(sections), of: s },
+  ];
+}
 
 /** The page's score, 0–100. */
 export function pageScore(
@@ -186,13 +311,9 @@ export function pageScore(
   formatting: Record<FormatRow, FormatState>,
   sections: Record<Section, SectionState>,
 ): number {
-  const f = share(Object.values(formatting));
-  const s = sectionShare(sections);
-  if (!hasKeywords(report)) return Math.round(100 * (0.6 * f + 0.4 * s));
-  const all = [...report.matched, ...report.missing];
-  const total = all.reduce((sum, k) => sum + weight(k), 0);
-  const k = total ? report.matched.reduce((sum, m) => sum + weight(m), 0) / total : 1;
-  return Math.round(100 * (0.5 * k + 0.3 * f + 0.2 * s));
+  const sum = scoreParts(report, formatting, sections).reduce((all, p) => all + p.points, 0);
+  const low = hasKeywords(report) && keywordShare(report) < LOW_MATCH;
+  return Math.round(low ? Math.min(sum, LOW_MATCH_CAP) : sum);
 }
 
 export type Fix =
@@ -227,7 +348,7 @@ export function fixesOf(
     }
   }
   const rows = Object.entries(formatting) as [FormatRow, FormatState][];
-  const known = rows.filter(([, s]) => s !== null).length || 1;
+  const known = scoredRows(formatting).length || 1;
   for (const [row, ok] of rows) {
     if (ok === false && row !== 'headings') {
       fixes.push({ kind: 'layout', row, points: Math.round(fWeight / known) });

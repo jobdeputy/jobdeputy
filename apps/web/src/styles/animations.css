@@ -27,6 +27,7 @@
      it, and the deputy bobs gently while he waits. */
   --animate-ats-scan: ats-scan 1.4s ease-in-out infinite;
   --animate-ats-bob: ats-bob 2.6s ease-in-out infinite;
+  --animate-ats-beam: ats-beam 2.6s ease-in-out infinite;
   /* The Dashboard's deputy (#1219): every few seconds he waves what he holds, and his other paw
      sways a little, out of step, so he never stands quite still. On `rotate`, added to the pose. */
   --animate-deputy-wave: deputy-wave 4.8s ease-in-out infinite;
@@ -84,6 +85,15 @@
     }
     100% {
       transform: translateX(400%);
+    }
+  }
+  /* The light that runs down the résumé on the deputy’s desk (#1290). */
+  @keyframes ats-beam {
+    0% {
+      transform: translateY(-100%);
+    }
+    100% {
+      transform: translateY(0);
     }
   }
   @keyframes ats-bob {

@@ -2,15 +2,20 @@ import type { JobKeyword } from '@jobdeputy/shared/match-score';
 import { fill } from '@jobdeputy/shared/text';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { AuthControl, AuthMode } from '@/components/landing/auth-button.tsx';
-import { AtsDeputy, type AtsMoment, ScoreRing } from '@/components/public/ats-deputy.tsx';
+import { AtsDeputy, type AtsMoment } from '@/components/public/ats-deputy.tsx';
 import {
-  AgentLog,
+  ATS_STEP_MS,
+  AtsDesk,
+  AtsPlan,
+  findingWords,
+  type PlanStep,
+} from '@/components/public/ats-desk.tsx';
+import {
   DeputyMore,
   FeatureCards,
   FileGlyph,
   HowSteps,
   LimitCard,
-  LOG_STEP_MS,
   PrivacyNote,
   RelatedTools,
   ResumeDrop,
@@ -28,10 +33,10 @@ import {
   MAX_ATS_TEXT,
   usedAtsChecks,
 } from '@/lib/ats-check.ts';
+import { type Finding, findingsOf, planScore } from '@/lib/ats-desk.ts';
 import {
   ATS_FILE_MAX_BYTES,
   type AtsFileProblem,
-  drawFirstPage,
   type ReadResume,
   readResumeFile,
 } from '@/lib/ats-file.ts';
@@ -45,10 +50,11 @@ import {
   fixesOf,
   formattingOf,
   hasKeywords,
-  lineMarks,
+  looksLikeResume,
   pageScore,
   type Section,
   type SectionState,
+  scoreParts,
   sectionsOf,
 } from '@/lib/ats-view.ts';
 import { rememberReturnTo } from '@/lib/auth/return-to.ts';
@@ -100,7 +106,18 @@ function Mark({
   );
 }
 
-function Row({ name, state, fix }: { name: string; state: FormatState; fix: string }) {
+function Row({
+  name,
+  state,
+  fix,
+  lines = [],
+}: {
+  name: string;
+  state: FormatState;
+  fix: string;
+  /** The person's own lines the fix is about. */
+  lines?: string[];
+}) {
   return (
     <li className="grid gap-1 border-b border-line-soft py-3 text-sm last:border-b-0 sm:grid-cols-[1fr_auto] sm:gap-4">
       <span className="font-[620]">
@@ -108,6 +125,12 @@ function Row({ name, state, fix }: { name: string; state: FormatState; fix: stri
         {state !== true && (
           <span className="mt-0.5 block font-normal text-muted-foreground">{fix}</span>
         )}
+        {state === false &&
+          lines.map((line) => (
+            <span key={line} className="mt-1 block font-normal break-words">
+              “{line}”
+            </span>
+          ))}
       </span>
       <span className="sm:justify-self-end">
         <Mark state={state === null ? 'unknown' : state ? 'yes' : 'no'}>
@@ -137,93 +160,6 @@ function fixWords(fix: Fix): Three {
   }
   const name = text.sections[fix.section].replace(/ \(.*\)$/, '');
   return text.fix[fix.kind].map((t) => fill(t, { name })) as Three;
-}
-
-/** The résumé as an ATS reads it: lost parts first, then the text with risky lines marked. */
-function Sees({ resume }: { resume: Resume }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [preview, setPreview] = useState<'drawing' | 'drawn' | 'failed'>('drawing');
-  useEffect(() => {
-    if (!resume.pdf || !resume.bytes || !canvas.current) return;
-    let live = true;
-    void drawFirstPage(resume.bytes, canvas.current, 900).then((ok) => {
-      if (live) setPreview(ok ? 'drawn' : 'failed');
-    });
-    return () => {
-      live = false;
-    };
-  }, [resume]);
-  const lost = (['headerContact', 'images', 'textBoxes', 'columns', 'tables'] as const).filter(
-    (i) => resume.layout.includes(i),
-  );
-  const lines = lineMarks(resume.text);
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <figure className="m-0 grid content-start gap-2">
-        <figcaption className="text-sm font-[680]">{text.original}</figcaption>
-        {resume.pdf && resume.bytes ? (
-          <div className="overflow-hidden rounded-[16px] border border-line-soft bg-white">
-            <canvas
-              ref={canvas}
-              aria-label={text.original}
-              className={cn('block h-auto w-full', preview !== 'drawn' && 'hidden')}
-            />
-            {preview === 'failed' && (
-              <p className="m-0 p-4 text-sm text-muted-foreground">{text.previewFailed}</p>
-            )}
-            {preview === 'drawing' && <div className="aspect-[1/1.3] animate-pulse bg-ink/4" />}
-          </div>
-        ) : (
-          <p className="m-0 rounded-[16px] bg-ink/4 p-4 text-sm text-muted-foreground">
-            {text.previewDocx}
-          </p>
-        )}
-      </figure>
-      <div className="grid content-start gap-2">
-        <span className="text-sm font-[680]">{text.parsed}</span>
-        {lost.length > 0 && (
-          <ul className="m-0 grid list-none gap-1.5 p-0">
-            {lost.map((issue) => (
-              <li
-                key={issue}
-                className="rounded-[12px] border-l-4 border-danger-ink bg-orange-soft/40 px-3 py-2 text-sm"
-              >
-                <span className="font-[680]">
-                  <span aria-hidden="true">✗ </span>
-                  {text.legendLost}:{' '}
-                </span>
-                {text.lost[issue]}
-              </li>
-            ))}
-          </ul>
-        )}
-        {/* Focusable, so the keyboard can scroll a long résumé too. */}
-        <pre
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must take focus.
-          tabIndex={0}
-          className="m-0 max-h-[34rem] overflow-auto rounded-[16px] bg-ink/4 p-4 font-sans text-sm whitespace-pre-wrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {lines.map(({ line, mark }, i) =>
-            mark ? (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the text's lines, in order, never move.
-              <mark key={i} className="block rounded bg-sun-soft text-ink">
-                {line}
-                <span className="ms-2 text-xs font-[680]">
-                  <span aria-hidden="true">⚠ </span>
-                  {mark === 'heading' ? text.riskyHeading : text.riskyDate}
-                </span>
-              </mark>
-            ) : (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the text's lines, in order, never move.
-              <span key={i} className="block">
-                {line || ' '}
-              </span>
-            ),
-          )}
-        </pre>
-      </div>
-    </div>
-  );
 }
 
 function Toggle({
@@ -271,47 +207,104 @@ function Found({ keywords }: { keywords: JobKeyword[] }) {
   );
 }
 
-function SignUpCard({
-  signedIn,
-  onSignUp,
-  onAgain,
-}: {
-  signedIn: boolean;
-  onSignUp: (mode: AuthMode) => void;
-  onAgain: () => void;
-}) {
+/** The file has text but reads as no résumé: said plainly, with no score. */
+function NotResume({ resume, onAgain }: { resume: Resume; onAgain: () => void }) {
+  const words = String(resume.text.split(/\s+/).filter(Boolean).length);
   return (
-    <div className="grid gap-4 rounded-[24px] bg-ink p-6 text-paper sm:p-8">
-      <h3 className="m-0 font-display text-3xl font-normal">{text.signupTitle}</h3>
-      <p className="m-0 max-w-[60ch] text-paper/80">{text.signupLine}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        {!signedIn && (
-          <Button
-            type="button"
-            size="lg"
-            className="bg-paper text-ink"
-            onClick={() => onSignUp('sign-up')}
-          >
-            {text.getStarted}
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="lg"
-          variant="outline"
-          className="border-paper/60 bg-transparent text-paper"
-          onClick={onAgain}
-        >
-          {text.again}
-        </Button>
-      </div>
-      {!signedIn && <p className="m-0 text-sm text-paper/70">{text.signupSmall}</p>}
-    </div>
+    <section
+      aria-labelledby="ats-not-resume"
+      className="grid justify-items-start gap-3 rounded-[28px] border border-line-soft bg-white/95 p-5 shadow-panel sm:p-8"
+    >
+      <h2
+        id="ats-not-resume"
+        tabIndex={-1}
+        className="m-0 scroll-mt-36 text-2xl font-[680] outline-none"
+      >
+        {text.notResume.title}
+      </h2>
+      <p className="m-0 max-w-[60ch]">{fill(text.notResume.line, { words })}</p>
+      <p className="m-0 max-w-[60ch] text-muted-foreground">{text.notResume.hint}</p>
+      <Button type="button" size="lg" onClick={onAgain}>
+        {text.notResume.again}
+      </Button>
+    </section>
   );
 }
 
+/** Each part of the score as a bar with its points: where the points were lost. */
+function ScoreParts({ parts }: { parts: ReturnType<typeof scoreParts> }) {
+  return (
+    <ul className="m-0 grid max-w-[34rem] list-none gap-2 p-0 text-sm">
+      {parts.map(({ part, points, of }) => (
+        <li key={part} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
+          <span className="font-[620]">{text.parts[part]}</span>
+          <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-ink/10">
+            <span
+              className={cn(
+                'block h-full rounded-full',
+                points / of >= 0.75 ? 'bg-green' : points / of >= 0.5 ? 'bg-sun' : 'bg-danger-ink',
+              )}
+              style={{ width: `${(100 * points) / of}%` }}
+            />
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {fill(text.partPoints, { points: String(Math.round(points)), of: String(of) })}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The Writing tab: each check, with the lines to change. */
+function Writing({ report, words }: { report: AtsReport; words: number }) {
+  const length = report.checks.find((c) => c.id === 'length');
+  const rows: { id: keyof typeof text.writing; state: FormatState; lines: string[] }[] = [
+    {
+      id: 'dates',
+      state: report.roles.total === 0 ? null : report.roles.undated.length === 0,
+      lines: report.roles.undated,
+    },
+    ...report.writing.map((c) => ({
+      id: c.id,
+      // Failed with nothing to show: no points were found to check.
+      state: c.ok ? true : c.examples.length > 0 ? false : null,
+      lines: c.examples,
+    })),
+    { id: 'length', state: length?.ok ?? null, lines: [] },
+    { id: 'stuffed', state: report.stuffed.length === 0, lines: report.stuffed },
+  ];
+  return (
+    <>
+      <p className="m-0 text-sm text-muted-foreground">{text.writingNote}</p>
+      <ul className="m-0 list-none p-0">
+        {rows.map(({ id, state, lines }) => (
+          <Row
+            key={id}
+            name={text.writing[id][0]}
+            state={state}
+            fix={
+              state === null
+                ? id === 'dates'
+                  ? text.writingUnknown.dates
+                  : text.writingUnknown.points
+                : fill(text.writing[id][1], { words: words.toLocaleString('en-US') })
+            }
+            lines={lines}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** Nothing answered yet. */
+const NONE: ReadonlySet<string> = new Set();
+
 type Tab = keyof typeof text.tabs;
 const TABS = Object.keys(text.tabs) as Tab[];
+
+/** More than this at once is a wall; the notes below have the rest. */
 
 function Report({
   report,
@@ -319,17 +312,23 @@ function Report({
   signedIn,
   onAgain,
   onSignUp,
+  steps,
+  preview = false,
 }: {
   report: AtsReport;
   resume: Resume;
   signedIn: boolean;
   onAgain: () => void;
   onSignUp: (mode: AuthMode) => void;
+  steps: readonly string[];
+  /** Only the desk, drawn as a picture of it (the sample). */
+  preview?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>('keywords');
   const [have, setHave] = useState<ReadonlySet<string>>(new Set());
   const [declined, setDeclined] = useState<ReadonlySet<string>>(new Set());
   const tabsId = useId();
+  const still = useReducedMotion();
   const sections = sectionsOf(resume.text);
   const formatting = formattingOf(
     resume.layout,
@@ -339,10 +338,12 @@ function Report({
   );
   const fields = fieldsOf(resume.text, resume.layout, sections);
   const score = pageScore(report, formatting, sections);
-  const fixes = fixesOf(report, formatting, sections, resume.text, declined);
-  const allFixes = fixesOf(report, formatting, sections, resume.text, declined, 99).length;
+  const fixes = fixesOf(report, formatting, sections, resume.text, declined, 99);
+  const findings = findingsOf(report, fixes, resume.text);
+  const wordsOf = (finding: Finding) => findingWords(finding, fixWords);
   const withJob = hasKeywords(report);
   const band = score >= 75 ? 'good' : score >= 50 ? 'mid' : 'low';
+  const words = resume.text.split(/\s+/).filter(Boolean).length;
   // A keyword is one of: open, "I have this" or "I don't"; pressing a pressed toggle reopens it.
   const toggle = (term: string, to: 'have' | 'dont') => {
     const on = to === 'have' ? !have.has(term) : !declined.has(term);
@@ -363,316 +364,350 @@ function Report({
   const open = report.missing.filter((k) => !have.has(k.term) && !declined.has(k.term));
   const toAdd = report.missing.filter((k) => have.has(k.term));
   const gaps = report.missing.filter((k) => declined.has(k.term));
-  return (
-    <section
-      aria-labelledby="ats-result"
-      className="motion-safe:animate-fade-in grid gap-8 rounded-[28px] border border-line-soft bg-white/95 p-5 shadow-panel sm:p-8"
-    >
-      <h2
-        id="ats-result"
-        tabIndex={-1}
-        className="m-0 scroll-mt-36 text-2xl font-[680] outline-none"
-      >
-        {text.resultTitle}
-      </h2>
-      <div className="grid items-center gap-6 md:grid-cols-[auto_1fr]">
-        <ScoreRing score={score} label={text.score} />
-        <div className="grid gap-2">
-          <p className="m-0 text-lg font-[620]">
-            {text.meaning[band]}{' '}
-            {allFixes > 0 && fill(text.fixesCount, { count: String(Math.min(allFixes, 3)) })}
-          </p>
-          <details className="text-sm">
+  const added = report.missing.filter((k) => have.has(k.term));
+  const pointsOf = (term: string) =>
+    fixes.find((f) => f.kind === 'keyword' && f.keyword.term === term)?.points;
+  const plan: PlanStep[] = [
+    ...findings.map((finding) => {
+      const [what, how] = wordsOf(finding);
+      const points = finding.kind === 'fix' ? finding.fix.points : undefined;
+      return { id: finding.id, what, how, ...(points ? { points } : {}) };
+    }),
+    ...added.map((k) => {
+      const [what, how] = k.kind === 'hard_skill' ? text.desk.addKeyword : text.desk.addOther;
+      const points = pointsOf(k.term);
+      return { id: k.term, what: fill(what, { term: k.term }), how, ...(points ? { points } : {}) };
+    }),
+  ].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+  const asked = withJob ? report.missing.filter((k) => k.kind !== 'title') : [];
+  const empty = asked.some((k) => open.includes(k))
+    ? text.desk.planAsk
+    : gaps.length > 0
+      ? text.desk.planGaps
+      : text.desk.planEmpty;
+  const answer = (term: string, to: 'have' | 'dont' | 'undo') =>
+    toggle(term, to === 'undo' ? (have.has(term) ? 'have' : 'dont') : to);
+  const desk = (
+    <AtsDesk
+      resume={resume}
+      report={report}
+      steps={steps}
+      still={still}
+      moment={band}
+      score={score}
+      withJob={withJob}
+      details={
+        <>
+          <ScoreParts parts={scoreParts(report, formatting, sections)} />
+          <details className="mt-2 text-sm">
             <summary className="min-h-10 cursor-pointer content-center font-[650]">
               {text.howScore}
             </summary>
             <p className="m-0 mt-1">{withJob ? text.weightsJob : text.weightsNoJob}</p>
+            {withJob && <p className="m-0 mt-1">{text.weightsLow}</p>}
             <p className="m-0 mt-1 text-muted-foreground">{text.weightsNote}</p>
           </details>
-        </div>
-      </div>
+        </>
+      }
+      findings={findings}
+      words={wordsOf}
+      asked={asked}
+      have={have}
+      declined={declined}
+      onAnswer={answer}
+      preview={preview}
+    />
+  );
+  if (preview) return desk;
+  return (
+    <section aria-labelledby="ats-result" className="grid gap-6">
+      {desk}
+      <AtsPlan
+        score={score}
+        after={planScore(report, formatting, sections, have)}
+        steps={plan}
+        empty={empty}
+        actions={
+          <>
+            {!signedIn && (
+              <Button type="button" size="lg" onClick={() => onSignUp('sign-up')}>
+                {text.desk.tailor}
+              </Button>
+            )}
+            <Button type="button" size="lg" variant="outline" onClick={onAgain}>
+              {text.again}
+            </Button>
+          </>
+        }
+      />
 
-      <section
-        aria-labelledby="ats-fixes"
-        className="grid gap-3 rounded-[22px] bg-orange-soft/30 p-5 sm:p-6"
-      >
-        <h3 id="ats-fixes" className="m-0 text-lg font-[680]">
-          {text.fixFirst}
-        </h3>
-        {fixes.length ? (
-          <ol className="m-0 grid list-none gap-4 p-0">
-            {fixes.map((fix, index) => {
-              const [issue, why, how] = fixWords(fix);
-              return (
-                <li key={issue} className="grid grid-cols-[auto_1fr_auto] items-start gap-3">
-                  <span className="grid size-7 place-items-center rounded-full bg-ink text-xs font-bold text-paper">
-                    {index + 1}
-                  </span>
-                  <div className="grid gap-0.5 text-sm">
-                    <span className="text-read font-[680]">{issue}</span>
-                    <span>
-                      <span className="text-muted-foreground">{text.why}: </span>
-                      {why}
-                    </span>
-                    <span>
-                      <span className="text-muted-foreground">{text.how}: </span>
-                      {how}
-                    </span>
-                  </div>
-                  <span className="rounded-full border border-green-line bg-white px-2.5 py-1 text-sm font-[700] text-green-ink">
-                    {fill(text.points, { points: String(fix.points) })}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p className="m-0">{text.fixNone}</p>
-        )}
-      </section>
-
-      <section aria-labelledby="ats-sees" className="grid gap-4">
-        <h3 id="ats-sees" className="m-0 font-display text-2xl font-normal">
-          {text.sees}
-        </h3>
-        <div className="grid gap-2">
-          <span className="text-sm font-[680]">{text.fieldsTitle}</span>
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {(Object.entries(fields) as [Field, FieldState][]).map(([field, state]) => (
-              <li key={field}>
-                <Mark state={state.ok}>
-                  {text.fields[field]}
-                  {state.reason && (
-                    <span className="font-normal">({text.fieldReason[state.reason]})</span>
-                  )}
-                </Mark>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <Sees resume={resume} />
-      </section>
-
-      <div className="grid gap-4">
-        <div
-          role="tablist"
-          aria-label={text.tabsLabel}
-          className="flex gap-1 overflow-x-auto rounded-full bg-ink/6 p-1 [scrollbar-width:none]"
-        >
-          {TABS.map((name, index) => (
-            <button
-              key={name}
-              type="button"
-              role="tab"
-              id={`${tabsId}-${name}`}
-              aria-selected={tab === name}
-              aria-controls={`${tabsId}-panel`}
-              tabIndex={tab === name ? 0 : -1}
-              onClick={() => setTab(name)}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight') focusTab(index + 1);
-                if (e.key === 'ArrowLeft') focusTab(index - 1);
-              }}
-              className={cn(
-                'min-h-10 flex-1 cursor-pointer rounded-full px-4 text-sm font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
-                tab === name ? 'bg-white text-ink shadow-control' : 'text-muted-foreground',
-              )}
-            >
-              {text.tabs[name]}
-            </button>
-          ))}
-        </div>
-        <div
-          role="tabpanel"
-          id={`${tabsId}-panel`}
-          aria-labelledby={`${tabsId}-${tab}`}
-          className="grid gap-5"
-        >
-          {tab === 'keywords' &&
-            (report.resumeOnly ? (
-              <p className="m-0 text-sm text-muted-foreground">{text.keywordsNoJob}</p>
-            ) : report.score === null ? (
-              <p className="m-0 text-sm text-muted-foreground">{text.noKeywords}</p>
-            ) : (
-              <>
-                <p className="m-0 text-sm font-[650]">{text.honest}</p>
-                <Found keywords={report.matched} />
-                <section className="grid gap-2">
-                  <h4 className="m-0 text-sm font-[680]">
-                    {text.missing} ({open.length})
-                  </h4>
-                  <ul className="m-0 grid list-none gap-2 p-0">
-                    {open.map((k) => (
-                      <li
-                        key={k.term}
-                        className="flex flex-wrap items-center gap-2 rounded-[14px] border border-danger-ink/40 px-3 py-2 text-sm"
-                      >
-                        <span className="me-auto font-[650] text-danger-ink">
-                          <span aria-hidden="true">✗ </span>
-                          {k.term}{' '}
-                          <span className="text-xs font-normal text-muted-foreground">
-                            {k.required ? text.required : text.preferred}
-                          </span>
-                        </span>
-                        <Toggle pressed={false} onClick={() => toggle(k.term, 'have')}>
-                          {text.have}
-                        </Toggle>
-                        <Toggle pressed={false} onClick={() => toggle(k.term, 'dont')}>
-                          {text.dont}
-                        </Toggle>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                {toAdd.length > 0 && (
-                  <section className="grid gap-2">
-                    <h4 className="m-0 text-sm font-[680]">{text.addList}</h4>
-                    <ul className="m-0 grid list-none gap-2 p-0">
-                      {toAdd.map((k) => (
-                        <li
-                          key={k.term}
-                          className="flex flex-wrap items-center gap-2 rounded-[14px] bg-green-wash px-3 py-2 text-sm"
-                        >
-                          <span className="me-auto">
-                            <span className="font-[650] text-green-ink">{k.term}</span>
-                            {' · '}
-                            {k.kind === 'hard_skill' || k.kind === 'soft_skill'
-                              ? text.addWhere.skill
-                              : text.addWhere.other}
-                          </span>
-                          <Toggle pressed onClick={() => toggle(k.term, 'have')}>
-                            {text.have}
-                          </Toggle>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {gaps.length > 0 && (
-                  <section className="grid gap-2">
-                    <h4 className="m-0 text-sm font-[680]">{text.gaps}</h4>
-                    <p className="m-0 text-xs text-muted-foreground">{text.gapsLine}</p>
-                    <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-                      {gaps.map((k) => (
-                        <li
-                          key={k.term}
-                          className="flex items-center gap-2 rounded-full bg-ink/6 py-1 ps-3 pe-1 text-sm text-muted-foreground"
-                        >
-                          {k.term}
-                          <Toggle pressed onClick={() => toggle(k.term, 'dont')}>
-                            {text.dont}
-                          </Toggle>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </>
-            ))}
-          {tab === 'formatting' && (
-            <>
-              {resume.pdf && <p className="m-0 text-sm text-muted-foreground">{text.pdfLayout}</p>}
-              <ul className="m-0 list-none p-0">
-                {(Object.entries(formatting) as [FormatRow, FormatState][]).map(([row, state]) => (
-                  <Row
-                    key={row}
-                    name={text.formatting[row][0]}
-                    state={state}
-                    fix={text.formatting[row][1]}
-                  />
-                ))}
-              </ul>
-            </>
-          )}
-          {tab === 'sections' && (
-            <ul className="m-0 list-none p-0">
-              {(Object.entries(sections) as [Section, SectionState][]).map(([section, state]) => (
-                <li
-                  key={section}
-                  className="flex items-center justify-between gap-4 border-b border-line-soft py-3 text-sm font-[620] last:border-b-0"
-                >
-                  {text.sections[section]}
-                  <Mark
-                    state={
-                      state === 'found'
-                        ? 'yes'
-                        : state === 'unusual'
-                          ? 'warn'
-                          : section === 'summary'
-                            ? 'unknown'
-                            : 'no'
-                    }
-                  >
-                    {text.sectionState[state]}
+      <details className="group rounded-[28px] border border-line-soft bg-white/95 shadow-panel">
+        <summary className="min-h-16 cursor-pointer content-center rounded-[28px] px-5 text-base font-[680] outline-none focus-visible:outline-2 focus-visible:outline-ring sm:px-8">
+          {text.desk.notes}
+        </summary>
+        <div className="grid gap-6 p-5 pt-2 sm:p-8 sm:pt-2">
+          <div className="grid gap-2">
+            <span className="text-sm font-[680]">{text.fieldsTitle}</span>
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+              {(Object.entries(fields) as [Field, FieldState][]).map(([field, state]) => (
+                <li key={field}>
+                  <Mark state={state.ok}>
+                    {text.fields[field]}
+                    {state.reason && (
+                      <span className="font-normal">({text.fieldReason[state.reason]})</span>
+                    )}
                   </Mark>
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      </div>
+          </div>
+          <div className="grid gap-4">
+            <div
+              role="tablist"
+              aria-label={text.tabsLabel}
+              className="flex gap-1 overflow-x-auto rounded-full bg-ink/6 p-1 [scrollbar-width:none]"
+            >
+              {TABS.map((name, index) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="tab"
+                  id={`${tabsId}-${name}`}
+                  aria-selected={tab === name}
+                  aria-controls={`${tabsId}-panel`}
+                  tabIndex={tab === name ? 0 : -1}
+                  onClick={() => setTab(name)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') focusTab(index + 1);
+                    if (e.key === 'ArrowLeft') focusTab(index - 1);
+                  }}
+                  className={cn(
+                    'min-h-10 flex-1 cursor-pointer rounded-full px-1.5 text-xs sm:px-4 sm:text-sm font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
+                    tab === name ? 'bg-white text-ink shadow-control' : 'text-muted-foreground',
+                  )}
+                >
+                  {text.tabs[name]}
+                </button>
+              ))}
+            </div>
+            <div
+              role="tabpanel"
+              id={`${tabsId}-panel`}
+              aria-labelledby={`${tabsId}-${tab}`}
+              className="grid gap-5"
+            >
+              {tab === 'keywords' &&
+                (report.resumeOnly ? (
+                  <p className="m-0 text-sm text-muted-foreground">{text.keywordsNoJob}</p>
+                ) : report.score === null ? (
+                  <p className="m-0 text-sm text-muted-foreground">{text.noKeywords}</p>
+                ) : (
+                  <>
+                    <p className="m-0 text-sm">
+                      <span className="font-[650]">{text.honest}</span> {text.keywordsNote}
+                    </p>
+                    <Found keywords={report.matched} />
+                    {open.length > 0 && (
+                      <section className="grid gap-2">
+                        <h4 className="m-0 text-sm font-[680]">
+                          {text.missing} ({open.length})
+                        </h4>
+                        <ul className="m-0 grid list-none gap-2 p-0">
+                          {open.map((k) => (
+                            <li
+                              key={k.term}
+                              className="flex flex-wrap items-center gap-2 rounded-[14px] border border-danger-ink/40 px-3 py-2 text-sm"
+                            >
+                              <span className="me-auto font-[650] text-danger-ink max-sm:basis-full">
+                                <span aria-hidden="true">✗ </span>
+                                {k.term}{' '}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  {k.required ? text.required : text.preferred}
+                                </span>
+                              </span>
+                              <Toggle pressed={false} onClick={() => toggle(k.term, 'have')}>
+                                {text.have}
+                              </Toggle>
+                              <Toggle pressed={false} onClick={() => toggle(k.term, 'dont')}>
+                                {text.dont}
+                              </Toggle>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    {toAdd.length > 0 && (
+                      <section className="grid gap-2">
+                        <h4 className="m-0 text-sm font-[680]">{text.addList}</h4>
+                        <ul className="m-0 grid list-none gap-2 p-0">
+                          {toAdd.map((k) => (
+                            <li
+                              key={k.term}
+                              className="flex flex-wrap items-center gap-2 rounded-[14px] bg-green-wash px-3 py-2 text-sm"
+                            >
+                              <span className="me-auto">
+                                <span className="font-[650] text-green-ink">{k.term}</span>
+                                {' · '}
+                                {k.kind === 'hard_skill' || k.kind === 'soft_skill'
+                                  ? text.addWhere.skill
+                                  : text.addWhere.other}
+                              </span>
+                              <Toggle pressed onClick={() => toggle(k.term, 'have')}>
+                                {text.have}
+                              </Toggle>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    {gaps.length > 0 && (
+                      <section className="grid gap-2">
+                        <h4 className="m-0 text-sm font-[680]">{text.gaps}</h4>
+                        <p className="m-0 text-xs text-muted-foreground">{text.gapsLine}</p>
+                        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+                          {gaps.map((k) => (
+                            <li
+                              key={k.term}
+                              className="flex items-center gap-2 rounded-full bg-ink/6 py-1 ps-3 pe-1 text-sm text-muted-foreground"
+                            >
+                              {k.term}
+                              <Toggle pressed onClick={() => toggle(k.term, 'dont')}>
+                                {text.dont}
+                              </Toggle>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                  </>
+                ))}
+              {tab === 'formatting' && (
+                <ul className="m-0 list-none p-0">
+                  {(Object.entries(formatting) as [FormatRow, FormatState][])
+                    .filter(([, state]) => state !== null)
+                    .map(([row, state]) => (
+                      <Row
+                        key={row}
+                        name={text.formatting[row][0]}
+                        state={state}
+                        fix={text.formatting[row][1]}
+                      />
+                    ))}
+                </ul>
+              )}
+              {tab === 'writing' && <Writing report={report} words={words} />}
+              {tab === 'sections' && (
+                <ul className="m-0 list-none p-0">
+                  {(Object.entries(sections) as [Section, SectionState][]).map(
+                    ([section, state]) => (
+                      <li
+                        key={section}
+                        className="flex items-center justify-between gap-4 border-b border-line-soft py-3 text-sm font-[620] last:border-b-0"
+                      >
+                        {text.sections[section]}
+                        <Mark
+                          state={
+                            state === 'found'
+                              ? 'yes'
+                              : state === 'unusual'
+                                ? 'warn'
+                                : section === 'summary'
+                                  ? 'unknown'
+                                  : 'no'
+                          }
+                        >
+                          {text.sectionState[state]}
+                        </Mark>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              )}
+            </div>
+          </div>
 
-      <SignUpCard signedIn={signedIn} onSignUp={onSignUp} onAgain={onAgain} />
+          <section
+            aria-labelledby="ats-unchecked"
+            className="grid gap-2 rounded-[22px] bg-ink/4 p-5"
+          >
+            <h3 id="ats-unchecked" className="m-0 text-sm font-[680]">
+              {text.uncheckedTitle}
+            </h3>
+            <ul className="m-0 grid list-disc gap-1 ps-5 text-sm">
+              <li>{text.unchecked.employer}</li>
+              <li>{text.unchecked.fonts}</li>
+              {resume.pdf && <li>{text.unchecked.headerPdf}</li>}
+            </ul>
+          </section>
+        </div>
+      </details>
     </section>
   );
 }
 
-/** A made-up report, blurred, under the card before the first check: what a check gives. */
-function Sample() {
+/** The made-up check anyone can watch: read by the same rules as a real one. */
+const SAMPLE: Resume = {
+  name: 'sample.docx',
+  size: 0,
+  pdf: false,
+  layout: ['columns'],
+  text: [
+    'Alex Example',
+    'Marketing Executive',
+    'alex@example.com | +1 555 010 0142',
+    'EXPERIENCE',
+    'Marketing Executive, Example Coffee',
+    'Mar 2021 - Present',
+    '• Grew email sales by 38% in a year with HubSpot',
+    '• Responsible for the social media calendar',
+    '• Ran 14 Google Ads campaigns across three countries',
+    'Marketing Assistant, Sample Books',
+    '• Wrote weekly newsletters for 20,000 readers',
+    'EDUCATION',
+    'BA in Communications, State University, 2018',
+    'SKILLS',
+    'HubSpot, Google Ads, copywriting, Canva, social media',
+  ].join('\n'),
+};
+const SAMPLE_JOB = `Marketing Manager
+Requirements
+- SEO, Google Ads and Google Analytics
+- Email marketing in HubSpot, copywriting
+- Budgeting and campaign management
+- Bachelor's degree
+Nice to have
+- Canva`;
+const SAMPLE_REPORT = atsReport(SAMPLE.text, SAMPLE_JOB, SAMPLE.layout);
+
+/** Under the card before the first check: the deputy's desk at work, and a sample to watch. */
+function Sample({ onWatch }: { onWatch: () => void }) {
   return (
-    <section aria-labelledby="ats-sample" className="grid gap-3">
-      <h2
-        id="ats-sample"
-        className="m-0 text-center text-sm font-[680] tracking-[0.08em] uppercase"
-      >
-        {text.sampleLabel}
-      </h2>
-      <div className="relative overflow-hidden rounded-[28px]">
-        <div
-          aria-hidden="true"
-          inert
-          className="grid gap-5 border border-line-soft bg-white/90 p-6 blur-[2px] select-none sm:p-8"
-        >
-          <div className="flex items-center gap-6">
-            <div className="grid size-24 shrink-0 place-content-center rounded-full border-[9px] border-sun font-display text-3xl text-danger-ink">
-              68
-            </div>
-            <div className="grid gap-2">
-              <div className="h-4 w-56 max-w-full rounded-full bg-ink/10" />
-              <div className="h-3 w-40 max-w-full rounded-full bg-ink/10" />
-            </div>
-          </div>
-          <div className="grid gap-2 rounded-[18px] bg-orange-soft/40 p-4">
-            {[
-              'Add “Kubernetes”, if you have it',
-              'Move your contact details into the body',
-              'Add a “Skills” section',
-            ].map((t, i) => (
-              <div key={t} className="flex items-center gap-3 text-sm">
-                <span className="grid size-6 place-items-center rounded-full bg-ink text-xs text-paper">
-                  {i + 1}
-                </span>
-                {t}
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {['TypeScript', 'React', 'AWS', 'Kubernetes', 'Terraform'].map((term, i) => (
-              <span
-                key={term}
-                className={cn(
-                  'rounded-full border px-3 py-1 text-sm',
-                  i < 3
-                    ? 'border-green-line bg-green-wash text-green-ink'
-                    : 'border-danger-ink/50 text-danger-ink',
-                )}
-              >
-                {term}
-              </span>
-            ))}
-          </div>
+    <section aria-labelledby="ats-sample" className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="grid gap-0.5">
+          <h2 id="ats-sample" className="m-0 font-display text-3xl font-normal">
+            {text.sampleLabel}
+          </h2>
+          <p className="m-0 text-sm text-muted-foreground">{text.desk.sampleNote}</p>
         </div>
-        <div aria-hidden="true" className="absolute inset-0 bg-paper/25" />
+        <Button type="button" size="lg" onClick={onWatch}>
+          {text.desk.sampleButton}
+        </Button>
+      </div>
+      <div
+        aria-hidden="true"
+        inert
+        className="relative max-h-[34rem] overflow-hidden rounded-[28px] mask-b-from-60% select-none"
+      >
+        <Report
+          report={SAMPLE_REPORT}
+          resume={SAMPLE}
+          signedIn
+          onAgain={() => {}}
+          onSignUp={() => {}}
+          steps={logOf(SAMPLE, SAMPLE_REPORT)}
+          preview
+        />
       </div>
     </section>
   );
@@ -767,25 +802,37 @@ function Below({ onSignUp, signedIn }: { onSignUp: (mode: AuthMode) => void; sig
   );
 }
 
+/** How many keywords of each kind his log names. */
+const LOOKED_FOR = 3;
+
 /** The deputy's log for this check: what he reads, with this résumé's own numbers. */
 function logOf(resume: Resume, report: AtsReport): string[] {
   const words = resume.text.split(/\s+/).filter(Boolean).length;
   const sections = sectionsOf(resume.text);
-  const found = Object.values(sections).filter((s) => s !== 'missing').length;
+  const found = (Object.entries(sections) as [Section, SectionState][])
+    .filter(([s, state]) => state !== 'missing' && s !== 'contact')
+    .map(([s]) => text.sections[s].replace(/ \(.*\)$/, ''));
   const lines = [
     fill(text.log.read, { words: String(words) }),
-    fill(text.log.sections, { found: String(found), total: String(Object.keys(sections).length) }),
-    resume.pdf
-      ? text.log.layoutPdf
-      : fill(text.log.layout, { issues: String(resume.layout.length) }),
+    found.length > 0 ? fill(text.log.sections, { found: found.join(', ') }) : text.log.noSections,
+    sections.contact === 'found' ? text.log.contact : text.log.noContact,
+    resume.layout.length > 0 ? text.log.riskyLayout : text.log.layout,
   ];
+  if (report.roles.total > 0) {
+    lines.push(fill(text.log.dates, { count: String(report.roles.total) }));
+  }
   if (hasKeywords(report)) {
     const all = report.matched.length + report.missing.length;
-    lines.push(
-      fill(text.log.keywords, { matched: String(report.matched.length), total: String(all) }),
-    );
+    lines.push(fill(text.log.job, { total: String(all) }));
+    // A few of each, taken in turn, so he is seen looking for this job's own words.
+    for (let i = 0; i < LOOKED_FOR; i++) {
+      const has = report.matched[i];
+      const hasNot = report.missing[i];
+      if (has) lines.push(fill(text.log.has, { term: has.term }));
+      if (hasNot) lines.push(fill(text.log.hasNot, { term: hasNot.term }));
+    }
   }
-  lines.push(text.log.score);
+  if (report.isResume) lines.push(text.log.score);
   return lines;
 }
 
@@ -822,7 +869,7 @@ export function AtsCheckerPage({
   const run = (r: Resume, post: string) => {
     setLimit(false);
     setReport(null);
-    const next = atsReport(r.text, post, r.layout);
+    const next = atsReport(r.text, post, r.layout, r.inOrder);
     const lines = logOf(r, next);
     setLog(lines);
     setChecking(true);
@@ -832,7 +879,7 @@ export function AtsCheckerPage({
         setChecking(false);
         setReport(next);
       },
-      still ? 0 : LOG_STEP_MS * (lines.length + 0.6),
+      still ? 0 : ATS_STEP_MS * (lines.length + 1),
     );
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -849,6 +896,7 @@ export function AtsCheckerPage({
   }, [signedIn]);
 
   const choose = async (file: File | undefined) => {
+    if (resume === SAMPLE) setJob(own.current.job);
     setResume(null);
     setReport(null);
     setLimit(false);
@@ -871,17 +919,30 @@ export function AtsCheckerPage({
     });
   };
   const remove = () => {
-    setResume(null);
+    // The sample goes, and what the person had put in comes back.
+    const back = resume === SAMPLE ? own.current : null;
+    if (back) setJob(back.job);
+    setResume(back?.resume ?? null);
     setReport(null);
     setLimit(false);
     setError(null);
-    if (fileInput.current) fileInput.current.value = '';
+    if (fileInput.current && !back?.resume) fileInput.current.value = '';
+  };
+  // The made-up check: never counted, and it only borrows the form.
+  const own = useRef<{ resume: Resume | null; job: string }>({ resume: null, job: '' });
+  const watchSample = () => {
+    setError(null);
+    if (resume !== SAMPLE) own.current = { resume, job };
+    setResume(SAMPLE);
+    setJob(SAMPLE_JOB);
+    run(SAMPLE, SAMPLE_JOB);
   };
   const check = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!resume) return;
     setError(null);
-    if (!signedIn) {
+    // A file that is no résumé gets no score, so it uses no free check.
+    if (!signedIn && resume !== SAMPLE && looksLikeResume(resume.text, sectionsOf(resume.text))) {
       if (used >= FREE_ATS_CHECKS) {
         // The 4th: not run. The résumé and the post stay in the card.
         setReport(null);
@@ -914,11 +975,11 @@ export function AtsCheckerPage({
   };
   // Once shown, the report (or the limit) comes into view and takes the focus.
   useEffect(() => {
-    if (!report && !limit) return;
+    if (!report && !limit && !checking) return;
     const heading = result.current?.querySelector<HTMLElement>('h2');
     heading?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' });
     heading?.focus({ preventScroll: true });
-  }, [report, limit, still]);
+  }, [report, limit, checking, still]);
 
   const score =
     report && resume
@@ -937,17 +998,19 @@ export function AtsCheckerPage({
       ? 'checking'
       : limit
         ? 'limit'
-        : report
-          ? score >= 75
-            ? 'good'
-            : score >= 50
-              ? 'mid'
-              : 'low'
-          : error && !resume
-            ? 'problem'
-            : resume
-              ? 'ready'
-              : 'idle';
+        : report && !report.isResume
+          ? 'problem'
+          : report
+            ? score >= 75
+              ? 'good'
+              : score >= 50
+                ? 'mid'
+                : 'low'
+            : error && !resume
+              ? 'problem'
+              : resume
+                ? 'ready'
+                : 'idle';
   const left = Math.max(0, FREE_ATS_CHECKS - used);
 
   return (
@@ -1020,7 +1083,6 @@ export function AtsCheckerPage({
                 className="min-h-24 w-full rounded-[14px] border border-line bg-surface px-[15px] py-3 text-read outline-none placeholder:text-muted-foreground focus:border-green focus:bg-white focus:shadow-[0_0_0_4px_var(--color-green-wash)]"
               />
             </div>
-            {checking && <AgentLog label={text.log.label} lines={log} still={still} />}
             <div className="grid gap-2">
               <Button
                 type="submit"
@@ -1049,6 +1111,7 @@ export function AtsCheckerPage({
         onClear={() => {
           window.clearTimeout(timer.current);
           setChecking(false);
+          own.current = { resume: null, job: '' };
           remove();
           setJob('');
         }}
@@ -1056,6 +1119,8 @@ export function AtsCheckerPage({
       <div ref={result} aria-live="polite">
         {limit ? (
           <LimitCard id="ats-limit" text={text} onSignUp={signUp} />
+        ) : report && resume && !report.isResume ? (
+          <NotResume resume={resume} onAgain={again} />
         ) : report && resume ? (
           <>
             <Report
@@ -1064,11 +1129,29 @@ export function AtsCheckerPage({
               signedIn={signedIn}
               onAgain={again}
               onSignUp={signUp}
+              steps={log}
             />
             <RelatedTools here="ats" />
           </>
+        ) : checking && resume ? (
+          <AtsDesk
+            resume={resume}
+            report={null}
+            steps={log}
+            still={still}
+            moment="checking"
+            score={0}
+            withJob={false}
+            details={null}
+            findings={[]}
+            words={() => ['', '']}
+            asked={[]}
+            have={NONE}
+            declined={NONE}
+            onAnswer={() => {}}
+          />
         ) : (
-          !checking && <Sample />
+          <Sample onWatch={watchSample} />
         )}
       </div>
       <Below onSignUp={signUp} signedIn={signedIn} />
