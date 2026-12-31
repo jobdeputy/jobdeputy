@@ -189,6 +189,8 @@ export function findingWords(
       ? [text.layout[finding.fix.row as keyof typeof text.layout], how]
       : [what, how];
   }
+  if (finding.kind === 'oddDate')
+    return [fill(text.oddDate[0], { line: finding.example }), text.oddDate[1]];
   if (finding.kind === 'dates')
     return [fill(text.dates[0], { role: finding.example }), text.dates[1]];
   const [what, how] = text.writing[finding.check];

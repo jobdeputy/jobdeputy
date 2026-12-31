@@ -6058,19 +6058,7 @@ export const en = {
       score: 'Working out your score and plan',
     },
     sampleLabel: 'What you’ll get',
-    resultTitle: 'Your result',
     score: 'ATS score',
-    meaning: {
-      good: 'Your résumé reads well.',
-      mid: 'Most of your résumé reads well.',
-      low: 'An ATS may miss parts of this résumé.',
-    },
-    /** With a job post: what the match says. */
-    meaningJob: {
-      good: 'It reads well and shows most of what this job asks for.',
-      mid: 'It shows some of what this job asks for.',
-      low: 'It shows little of what this job asks for.',
-    },
     /** Beside each part of the score: its points of the most it can have. */
     partPoints: '{points} of {of}',
     /** #1290: the deputy's desk: the check as his own work, in his words. */
@@ -6106,6 +6094,10 @@ export const en = {
         images: 'There are images or text boxes. Any words in them can be skipped.',
         headerContact: 'Your contact details sit in the page header. Many systems skip it.',
       },
+      oddDate: [
+        '“{line}” has a date that’s easy to misread.',
+        'Write it like “Mar 2021” or “03/2021”.',
+      ],
       dates: ['“{role}” has no dates.', 'Add when you started and finished.'],
       writing: {
         verbs: [
@@ -6145,7 +6137,6 @@ export const en = {
       hint: 'Is it the right file? If it is, add headings such as “Experience”, “Education” and “Skills”.',
       again: 'Choose another file',
     },
-    fixesCount: '{count} fixes will make it stronger.',
     howScore: 'How this score works',
     weightsJob: 'Keywords 50% · Formatting 30% · Sections 20%',
     weightsNoJob: 'Formatting 60% · Sections 40% (paste a job post to add keywords)',
@@ -6154,22 +6145,9 @@ export const en = {
     weightsNote:
       'This is our own score, not an employer’s. Different checkers weigh things differently. Use this to compare versions of your own résumé.',
     parts: { keywords: 'Keywords', formatting: 'Formatting', sections: 'Sections' },
-    sees: 'What an ATS sees',
     original: 'Your file',
     parsed: 'As an ATS reads it',
-    previewDocx: 'A preview is shown for PDFs. Word files are read as text only.',
     previewFailed: 'We couldn’t draw a preview of this PDF.',
-    legendLost: 'Lost or scrambled',
-    legendRisky: 'Risky',
-    lost: {
-      headerContact: 'Contact details in your page header or footer: many ATS skip them.',
-      images: 'Images or icons: an ATS can’t read their text.',
-      textBoxes: 'Text boxes: their text is often skipped.',
-      columns: 'Two columns: some ATS read straight across them, so your lines can mix.',
-      tables: 'Tables: text inside them may come out jumbled.',
-    },
-    riskyHeading: 'Unusual heading',
-    riskyDate: 'Unusual date format',
     fieldsTitle: 'What it found',
     fields: {
       name: 'Name',
@@ -6261,10 +6239,6 @@ export const en = {
       skills: 'Skills',
     },
     sectionState: { found: 'Found', missing: 'Missing', unusual: 'Unusual heading' },
-    fixFirst: 'Fix these first',
-    fixNone: 'Nothing urgent: your résumé reads well.',
-    why: 'Why it matters',
-    how: 'How to fix',
     points: '+{points}',
     fix: {
       keyword: [
@@ -6291,12 +6265,8 @@ export const en = {
     },
     email: 'email address',
     phone: 'phone number',
-    signupTitle: 'Want your deputy to fix it?',
-    signupLine:
-      'Sign up free to tailor this résumé for any job, paste job links, and let your deputy find roles that fit. You approve everything.',
     getStarted: 'Get started free',
     again: 'Check another version',
-    signupSmall: 'Free to start · No card needed',
     limitTitle: 'You’ve used your 3 free checks.',
     limitLine:
       'Sign up free to keep checking, and to let your deputy tailor your résumé for each job.',

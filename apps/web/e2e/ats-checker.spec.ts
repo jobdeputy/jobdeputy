@@ -49,13 +49,25 @@ test('reads a résumé in the browser, sends and keeps nothing, and stops after 
 
   for (let i = 0; i < 3; i++) {
     await check.click();
-    await expect(page.getByRole('heading', { name: 'Your result' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Here’s what I found' })).toBeVisible();
   }
   await expect(page.getByText('0 free checks left')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What you’ll get' })).toHaveCount(0);
   await expect(deputy).toHaveAttribute('data-moment', /^(good|mid|low)$/);
-  await expect(page.getByRole('heading', { name: 'Fix these first' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'What an ATS sees' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What I’d fix' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'As an ATS reads it' })).toContainText(
+    'Sam Example',
+  );
+
+  // He asks about what he couldn't find; a yes goes into the plan, and can be taken back.
+  await expect(page.getByText('The job asks for Kubernetes.')).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, I have it', exact: true }).click();
+  const plan = page.getByRole('region', { name: 'Your plan' });
+  await expect(plan.getByText('Add “Kubernetes”.')).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+  await page.getByRole('button', { name: /^Kubernetes: Yes.*Change my answer$/ }).click();
+  await expect(plan.getByText('Add “Kubernetes”.')).toHaveCount(0);
+  await page.getByText('All my notes, check by check').click();
 
   // Keywords: a missing one can be marked, and moves to its list.
   const kubernetes = page
@@ -87,10 +99,39 @@ test('reads a résumé in the browser, sends and keeps nothing, and stops after 
   await expect(
     page.getByRole('heading', { name: 'You’ve used your 3 free checks.' }),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your result' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Here’s what I found' })).toHaveCount(0);
   await expect(deputy).toHaveAttribute('data-moment', 'limit');
   await expect(page.getByText(FILE.name)).toBeVisible();
   await expect(post).toHaveValue(JOB);
+});
+
+test('a sample check can be watched, and uses no free check', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await page.getByRole('button', { name: 'Watch a sample check' }).click();
+  await expect(page.getByRole('heading', { name: 'Here’s what I found' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'As an ATS reads it' })).toContainText(
+    'Alex Example',
+  );
+  await expect(page.getByText('3 free checks. Then sign up free')).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await expectNoAccessibilityViolations(page);
+});
+
+test('a file that is no résumé gets no score, and uses no free check', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await page.locator('input[type=file]').setInputFiles({
+    ...FILE,
+    buffer: Buffer.from(fakeDocx(['Shopping list for the week', 'milk, eggs and bread'])),
+  });
+  await page.getByRole('button', { name: 'Check my résumé' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'This doesn’t look like a résumé' }),
+  ).toBeVisible();
+  await expect(page.getByText('ATS score')).toHaveCount(0);
+  await expect(page.getByText('3 free checks. Then sign up free')).toBeVisible();
+  await expectNoAccessibilityViolations(page);
 });
 
 test('a résumé with no text says it looks scanned', async ({ page }) => {

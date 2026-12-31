@@ -4,9 +4,11 @@ import {
   type Fix,
   type FormatRow,
   type FormatState,
+  lineMarks,
   pageScore,
   type Section,
   type SectionState,
+  sectionsOf,
 } from '@/lib/ats-view.ts';
 
 /**
@@ -15,7 +17,8 @@ import {
  */
 type WritingId = AtsReport['writing'][number]['id'];
 export type Finding =
-  | { kind: 'fix'; id: string; fix: Exclude<Fix, { kind: 'keyword' }>; line: null }
+  | { kind: 'fix'; id: string; fix: Exclude<Fix, { kind: 'keyword' }>; line: number | null }
+  | { kind: 'oddDate'; id: string; example: string; line: number }
   | { kind: 'dates'; id: string; example: string; line: number | null }
   | { kind: 'writing'; id: string; check: WritingId; example: string; line: number | null };
 
@@ -29,12 +32,37 @@ function lineOf(lines: readonly string[], example: string): number | null {
 /** What to fix, the scored ones first, then jobs without dates and the first line of each slip. */
 export function findingsOf(report: AtsReport, fixes: readonly Fix[], text: string): Finding[] {
   const lines = text.split('\n');
+  const marks = lineMarks(text);
+  const markedAs = (fix: Fix) =>
+    fix.kind === 'unusual'
+      ? marks.findIndex(
+          (m) => m.mark === 'heading' && sectionsOf(m.line)[fix.section] === 'unusual',
+        )
+      : -1;
+  const odd = marks.findIndex((m) => m.mark === 'date');
   const onLines: Finding[] = [
     ...fixes.flatMap((fix): Finding[] =>
       fix.kind === 'keyword'
         ? []
-        : [{ kind: 'fix', id: `fix-${JSON.stringify(fix)}`, fix, line: null }],
+        : [
+            {
+              kind: 'fix',
+              id: `fix-${JSON.stringify(fix)}`,
+              fix,
+              line: markedAs(fix) < 0 ? null : markedAs(fix),
+            },
+          ],
     ),
+    ...(odd < 0
+      ? []
+      : [
+          {
+            kind: 'oddDate' as const,
+            id: 'odd-date',
+            example: marks[odd]?.line.trim() ?? '',
+            line: odd,
+          },
+        ]),
     ...report.roles.undated.map(
       (example): Finding => ({
         kind: 'dates',

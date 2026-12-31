@@ -222,6 +222,24 @@ export const SCREENS: Screen[] = [
   // #773: the free cover letter page, before anything is chosen.
   // Still, as the templates' page below: a drifting wash was caught in one of two places (#912).
   { name: 'cover-letter', path: '/cover-letter', still: true, ready: '#cover-letter-title' },
+  // #1290: the deputy's desk with a check on it, by day and night: the made-up sample.
+  {
+    name: 'ats-checker-result',
+    path: '/ats-checker',
+    still: true,
+    open: 'Watch a sample check',
+    ready: '#ats-plan',
+    part: 'section[aria-labelledby="ats-result"]',
+  },
+  {
+    name: 'ats-checker-result-night',
+    path: '/ats-checker',
+    before: chooseNight,
+    still: true,
+    open: 'Watch a sample check',
+    ready: '#ats-plan',
+    part: 'section[aria-labelledby="ats-result"]',
+  },
   // #943: a letter written from a made-up post, a line typed, its check beside it: that part only.
   {
     name: 'cover-letter-check',
