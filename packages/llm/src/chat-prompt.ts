@@ -10,6 +10,10 @@ export const CHAT_PROMPT_VERSION = 'chat@v2';
 export interface ChatPrompt {
   readonly version: string;
   readonly text: string;
+  /** What its tokens and metrics are counted as; left out, `chat`. */
+  readonly task?: 'practice';
+  /** The rules about data blocks; left out, the chat's, which speak of its tools. */
+  readonly dataRules?: string;
 }
 
 /** `runChat` adds the rules about data blocks (`CHAT_DATA_RULES`) itself. */

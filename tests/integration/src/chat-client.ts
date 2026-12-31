@@ -1,4 +1,5 @@
 import { type ChatEvent, chatEvent } from '@jobdeputy/shared/chat';
+import { type PracticeEvent, practiceEvent } from '@jobdeputy/shared/practice';
 import { expect } from 'vitest';
 import { callApi, THROTTLE_TRIES, waitFor } from './stack.js';
 
@@ -37,8 +38,22 @@ export async function sendChat(
 }
 
 /** Reads the answer as it comes: each event, and when it arrived. */
-export async function readChat(res: Response): Promise<{ event: ChatEvent; at: number }[]> {
-  const events: { event: ChatEvent; at: number }[] = [];
+export const readChat = (res: Response): Promise<{ event: ChatEvent; at: number }[]> =>
+  readStream(res, chatEvent.parse);
+
+/** #1213: interview practice, a second route of the chat's API. */
+export const practiceAddress = (outputs: Record<string, string>) => {
+  const { url, origin } = chatAddress(outputs);
+  return { url: url.replace(/messages$/, 'practice'), origin };
+};
+export const readPractice = async (res: Response): Promise<PracticeEvent[]> =>
+  (await readStream(res, practiceEvent.parse)).map(({ event }) => event);
+
+async function readStream<Event>(
+  res: Response,
+  parse: (value: unknown) => Event,
+): Promise<{ event: Event; at: number }[]> {
+  const events: { event: Event; at: number }[] = [];
   const decoder = new TextDecoder();
   let text = '';
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -46,7 +61,7 @@ export async function readChat(res: Response): Promise<{ event: ChatEvent; at: n
     const whole = text.split('\n\n');
     text = whole.pop() ?? '';
     for (const line of whole) {
-      const event = chatEvent.parse(JSON.parse(line.replace(/^data: /, '')));
+      const event = parse(JSON.parse(line.replace(/^data: /, '')));
       events.push({ event, at: Date.now() });
     }
   }

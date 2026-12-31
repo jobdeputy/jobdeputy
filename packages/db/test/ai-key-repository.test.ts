@@ -109,10 +109,10 @@ describe('save', () => {
     expect(replaced).not.toHaveProperty('chatConsentAt');
     const [first, second] = transactions.map((t) => t[0]?.Update?.UpdateExpression ?? '');
     expect(first).toMatch(
-      /^SET .*chatConsentAt = :now.* REMOVE #reason, checkedAt, ownWordsConsentAt$/,
+      /^SET .*chatConsentAt = :now.* REMOVE #reason, checkedAt, practiceConsentAt, ownWordsConsentAt$/,
     );
     expect(second).toMatch(
-      /^SET (?!.*chatConsentAt = ).* REMOVE #reason, checkedAt, chatConsentAt, ownWordsConsentAt$/,
+      /^SET (?!.*chatConsentAt = ).* REMOVE #reason, checkedAt, practiceConsentAt, chatConsentAt, ownWordsConsentAt$/,
     );
   });
 
@@ -199,6 +199,44 @@ describe('setChatConsent (#857)', () => {
       },
     });
     await expect(repo(c).setChatConsent({ ...input, agreed: true })).rejects.toThrow('network');
+  });
+});
+
+describe('setPracticeConsent (#1213)', () => {
+  const input = { userId: USER, provider: 'openai' as const, audit: AUDIT };
+
+  it('is an agreement of its own: given and withdrawn without touching the chat’s', async () => {
+    const { c, transactions } = client({
+      items: { 'AiKeys/openai': { status: 'valid', practiceConsentAt: 'now' } },
+    });
+    const key = await repo(c).setPracticeConsent({ ...input, agreed: true });
+    expect(key.practiceConsentAt).toBe('now');
+    expect(key).not.toHaveProperty('chatConsentAt');
+    await repo(c).setPracticeConsent({ ...input, agreed: false });
+    expect(transactions.map((t) => t[0]?.Update)).toMatchObject([
+      {
+        UpdateExpression: 'SET practiceConsentAt = :now, updatedAt = :now',
+        ConditionExpression:
+          'attribute_exists(userId) AND #status <> :checking AND attribute_not_exists(practiceConsentAt)',
+      },
+      {
+        UpdateExpression: 'SET updatedAt = :now REMOVE practiceConsentAt',
+        ConditionExpression:
+          'attribute_exists(userId) AND #status <> :checking AND attribute_exists(practiceConsentAt)',
+      },
+    ]);
+  });
+
+  it('isn’t given by the chat’s: refused while checking, with only the chat’s there', async () => {
+    const { c } = client({
+      items: { 'AiKeys/openai': { status: 'checking', chatConsentAt: 'first' } },
+      onTransact: () => {
+        throw cancelled('ConditionalCheckFailed', 'None');
+      },
+    });
+    await expect(repo(c).setPracticeConsent({ ...input, agreed: true })).rejects.toBeInstanceOf(
+      AiKeyCheckingError,
+    );
   });
 });
 

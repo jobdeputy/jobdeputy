@@ -10,7 +10,8 @@ import type { ReplyRequest, ReplyRunner } from '../src/chat-reply.js';
 vi.hoisted(() => {
   (globalThis as Record<string, unknown>).awslambda = { streamifyResponse: (fn: unknown) => fn };
 });
-const { answer, CHAT_HAND_OVER_MS, CHAT_TIME_LIMIT_MS } = await import('../src/chat.js');
+const { answer } = await import('../src/chat.js');
+const { CHAT_HAND_OVER_MS, CHAT_TIME_LIMIT_MS } = await import('../src/answer-stream.js');
 type ChatDeps = Parameters<typeof answer>[2];
 
 const NOW = new Date('2026-12-23T10:00:20Z');

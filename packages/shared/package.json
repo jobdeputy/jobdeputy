@@ -14,6 +14,7 @@
     "./board-name": "./src/board-name.ts",
     "./bridges": "./src/bridges.ts",
     "./chat": "./src/chat.ts",
+    "./practice": "./src/practice.ts",
     "./catalog-job": "./src/catalog-job.ts",
     "./workday-employers": "./src/workday-employers.ts",
     "./employer-sites": "./src/employer-sites.ts",

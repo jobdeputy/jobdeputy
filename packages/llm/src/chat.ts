@@ -62,6 +62,8 @@ export interface ChatRunRequest {
   system: ChatPrompt;
   conversation: readonly ChatRunTurn[];
   message: string;
+  /** #1213: untrusted text the message is about, each in a data block of its own before it. */
+  data?: readonly { name: string; text: string }[];
   // biome-ignore lint/suspicious/noExplicitAny: each tool has its own input; it is checked before `run`
   tools: readonly ChatTool<any>[];
   signal: AbortSignal;
@@ -136,7 +138,7 @@ export async function* runChat(
   if (source.keySource !== 'own') throw new Error('the chat needs the person’s own key');
   const tools = toolTable(request.tools);
   const toolSpecs = [...tools.values()].map(({ spec }) => spec);
-  const system = `${request.system.text}\n\n${CHAT_DATA_RULES}`;
+  const system = `${request.system.text}\n\n${request.system.dataRules ?? CHAT_DATA_RULES}`;
   const messages = conversation(request);
 
   const started = Date.now();
@@ -153,7 +155,7 @@ export async function* runChat(
   };
   let refusedCalls = 0;
   const base = () => ({
-    task: 'chat',
+    task: request.system.task ?? 'chat',
     promptVersion: request.system.version,
     keySource: source.keySource,
     provider: source.provider,
@@ -304,12 +306,24 @@ function count(usage: ChatRunUsage, reply: Reply, estimatedInput: number): numbe
  * The conversation as plain text turns, never as tool calls or results. It comes from the browser,
  * so a turn can't forge a data block either. Blank turns are left out: Anthropic refuses them.
  */
-function conversation({ conversation: turns, message }: ChatRunRequest): Message[] {
-  return [...turns, { role: 'user' as const, text: message }]
-    .filter(({ text }) => text.trim() !== '')
-    .map(
-      ({ role, text }) => new Message({ role, content: [new TextBlock(neutralise(text.trim()))] }),
-    );
+function conversation({ conversation: turns, message, data = [] }: ChatRunRequest): Message[] {
+  const said = (text: string) => new TextBlock(neutralise(text.trim()));
+  return [
+    ...turns
+      .filter(({ text }) => text.trim() !== '')
+      .map(({ role, text }) => new Message({ role, content: [said(text)] })),
+    ...(message.trim() === ''
+      ? []
+      : [
+          new Message({
+            role: 'user',
+            content: [
+              ...data.map(({ name, text }) => new TextBlock(dataBlock(name, text))),
+              said(message),
+            ],
+          }),
+        ]),
+  ];
 }
 
 function withLastCallNote(message: Message | undefined): Message {

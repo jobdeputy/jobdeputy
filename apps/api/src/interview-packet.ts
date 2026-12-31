@@ -51,7 +51,7 @@ export const INTERVIEW_GUIDELINES = {
 } as const;
 
 /** Applied to: at the Applied stage or a later one (`JOB_STAGES` is in order, `new` first). */
-const isAppliedTo = (job: Pick<Job, 'status'>) =>
+export const isAppliedTo = (job: Pick<Job, 'status'>) =>
   JOB_STAGES.indexOf(job.status) >= JOB_STAGES.indexOf('applied');
 
 /**

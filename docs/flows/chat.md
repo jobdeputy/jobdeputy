@@ -238,6 +238,10 @@ Any other address is plain text shown in full, whatever words it was given.
 - **Logged:** the outcome, the reason of a failure, the time taken and the token counts; and for each lookup or suggestion, the tool, how it went and how long it took. Never who asked, the message, the conversation, the reply, the key or what a lookup found, also not inside an error: a unit test checks every path.
 - **Metrics:** one line per message, as every AI task has (`recordTaskMetrics`), with no user ID. A message stopped by the time limit counts there as cancelled, not as a timeout.
 
+## Interview practice
+
+`POST /chat/practice` (#1213) is a second route of this API, in the same function, with an agreement and counts of its own: [practice.md](practice.md).
+
 ## Where the code is
 
 | What | Where |

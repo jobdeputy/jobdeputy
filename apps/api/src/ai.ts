@@ -29,6 +29,7 @@ import {
   nextPlatformRunAt,
   nextUtcMidnight,
   parseJsonBody,
+  practiceConsentInput,
   problem,
   saveAiKeyInput,
   setRequestKeys,
@@ -54,6 +55,7 @@ export interface AiDeps {
     | 'save'
     | 'requestCheck'
     | 'setChatConsent'
+    | 'setPracticeConsent'
     | 'delete'
     | 'list'
     | 'get'
@@ -180,7 +182,7 @@ const noKey = (requestId: string) =>
  */
 const webOnly = (requestId: string) =>
   problem(403, 'Forbidden', {
-    detail: 'Only you can agree to the chat using your key, in JobDeputy itself.',
+    detail: 'Only you can agree to JobDeputy using your key for this, in JobDeputy itself.',
     code: 'web-only',
     requestId,
   });
@@ -189,8 +191,19 @@ const webOnly = (requestId: string) =>
 const CHAT_DATA =
   'chat messages, and what the chat looks up (profile, jobs, résumés and applications)';
 
-/** Records the person's chat agreement for a saved key, or withdraws it. */
-async function setChatConsent(
+/** What each agreement is called in the activity, and what it lets go to the provider. */
+const AGREEMENTS = {
+  chat: { audit: 'chat', name: 'the chat', data: CHAT_DATA },
+  practice: {
+    audit: 'practice',
+    name: 'interview practice',
+    data: 'practice answers, with the job’s posting, the résumé and the confirmed skills',
+  },
+} as const;
+
+/** Records the person's agreement for a saved key (the chat's, or #1213 practice's), or withdraws it. */
+async function setConsent(
+  to: keyof typeof AGREEMENTS,
   userId: string,
   provider: AiProvider,
   agreed: boolean,
@@ -198,20 +211,24 @@ async function setChatConsent(
   requestId: string,
 ): Promise<HttpResponse> {
   try {
-    const key = await deps.keys.setChatConsent({
+    const { audit: event, name, data } = AGREEMENTS[to];
+    const change = {
       userId,
       provider,
       agreed,
       audit: deps.audit(
-        agreed ? 'ai_key.chat_consent_given' : 'ai_key.chat_consent_withdrawn',
+        `ai_key.${event}_consent_${agreed ? 'given' : 'withdrawn'}` as const,
         { type: 'ai_key', id: provider },
         agreed
-          ? `Own ${provider} key: consent given to send ${CHAT_DATA}, to ${provider}`
-          : `Own ${provider} key: consent for the chat withdrawn`,
+          ? `Own ${provider} key: consent given to send ${data}, to ${provider}`
+          : `Own ${provider} key: consent for ${name} withdrawn`,
         { provider },
       ),
-    });
-    logger.info('AI key chat consent set', { provider, agreed });
+    };
+    const key = await (to === 'chat'
+      ? deps.keys.setChatConsent(change)
+      : deps.keys.setPracticeConsent(change));
+    logger.info('AI key consent set', { to, provider, agreed });
     return json(200, key);
   } catch (error) {
     if (error instanceof AiKeyNotFoundError) return noKey(requestId);
@@ -240,7 +257,14 @@ async function keyRoute(
       const agreement = chatConsentInput.safeParse(body);
       if (agreement.success) {
         if (!webScope) return webOnly(requestId);
-        return setChatConsent(userId, provider, agreement.data.chatConsent, deps, requestId);
+        const { chatConsent } = agreement.data;
+        return setConsent('chat', userId, provider, chatConsent, deps, requestId);
+      }
+      const practice = practiceConsentInput.safeParse(body);
+      if (practice.success) {
+        if (!webScope) return webOnly(requestId);
+        const { practiceConsent } = practice.data;
+        return setConsent('practice', userId, provider, practiceConsent, deps, requestId);
       }
       const input = saveAiKeyInput(provider).safeParse(body);
       if (!input.success) return validationProblem(input.error, requestId);

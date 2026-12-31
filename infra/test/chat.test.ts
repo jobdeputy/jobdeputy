@@ -6,7 +6,11 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { aiUsageUpdate } from '../../packages/db/src/ai-usage-repository.js';
 import { buildApp } from '../lib/build-app.js';
-import { CHAT_THROTTLE, CHAT_USAGE_ATTRIBUTES } from '../lib/constructs/chat.js';
+import {
+  CHAT_THROTTLE,
+  CHAT_USAGE_ATTRIBUTES,
+  PRACTICE_USAGE_ATTRIBUTES,
+} from '../lib/constructs/chat.js';
 
 /** A cell's template, and its chat's (a nested stack), where it has one. */
 function cell(stage: 'dev' | 'prod', id: string, owner?: string) {
@@ -80,21 +84,25 @@ describe.each([
 ] as const)('the chat’s API on %s (#857)', (_, { chat }) => {
   const t = chat as Template;
 
-  it('has one route, streamed, for an access token of this pool with the web scope', () => {
+  it('has the chat’s route and practice’s, streamed, for an access token of this pool with the web scope', () => {
     const methods = Object.values(t.findResources('AWS::ApiGateway::Method')).map(
       (m) => m.Properties,
     );
-    expect(methods.map((m) => m.HttpMethod).sort()).toEqual(['OPTIONS', 'POST']);
-    const post = methods.find((m) => m.HttpMethod === 'POST');
-    expect(post).toMatchObject({
-      AuthorizationType: 'COGNITO_USER_POOLS',
-      AuthorizationScopes: [WEB_SCOPE],
-      Integration: { Type: 'AWS_PROXY', ResponseTransferMode: 'STREAM', TimeoutInMillis: 60_000 },
-    });
-    expect(JSON.stringify(post?.Integration.Uri)).toContain('/response-streaming-invocations');
+    const paths = Object.values(t.findResources('AWS::ApiGateway::Resource'));
+    expect(paths.map((r) => r.Properties.PathPart).sort()).toEqual(['messages', 'practice']);
+    expect(methods.map((m) => m.HttpMethod).sort()).toEqual(['OPTIONS', 'OPTIONS', 'POST', 'POST']);
+    for (const post of methods.filter((m) => m.HttpMethod === 'POST')) {
+      expect(post).toMatchObject({
+        AuthorizationType: 'COGNITO_USER_POOLS',
+        AuthorizationScopes: [WEB_SCOPE],
+        Integration: { Type: 'AWS_PROXY', ResponseTransferMode: 'STREAM', TimeoutInMillis: 60_000 },
+      });
+      expect(JSON.stringify(post.Integration.Uri)).toContain('/response-streaming-invocations');
+    }
     // The preflight never reaches the function.
-    const options = methods.find((m) => m.HttpMethod === 'OPTIONS');
-    expect(options).toMatchObject({ AuthorizationType: 'NONE', Integration: { Type: 'MOCK' } });
+    for (const options of methods.filter((m) => m.HttpMethod === 'OPTIONS')) {
+      expect(options).toMatchObject({ AuthorizationType: 'NONE', Integration: { Type: 'MOCK' } });
+    }
     expect(only(t, 'AWS::ApiGateway::Authorizer')).toMatchObject({
       Type: 'COGNITO_USER_POOLS',
       ProviderARNs: [expect.anything()],
@@ -169,7 +177,11 @@ describe.each([
       ['Allow', 'dynamodb:BatchGetItem', 'JobsTable'],
       ['Allow', 'dynamodb:Query', 'JobsTable/index/applied'],
       ['Allow', 'dynamodb:GetItem,dynamodb:Query', 'DocumentsTable'],
-      ['Allow', 's3:GetObject', 'DocumentsBucket/derived/users/*/documents/*/resume.json'],
+      [
+        'Allow',
+        's3:GetObject',
+        'DocumentsBucket/derived/users/*/documents/*/resume.json,DocumentsBucket/derived/users/*/documents/*/structured-*',
+      ],
       ['Allow', 'dynamodb:Query', 'CrawlsTable'],
       ['Allow', 'ssm:GetParameter', 'CrawlLimits,CatalogSwitches'],
       ['Allow', 's3:GetObject', 'DocumentsBucket/catalog/snapshots/v1/*'],
@@ -196,17 +208,21 @@ describe.each([
     expect(rights().filter((r) => r.actions.includes('dynamodb:UpdateItem'))).toEqual([
       attributes(['userId', 'sk', 'type', 'calls', 'ttl']),
       attributes(CHAT_USAGE_ATTRIBUTES),
+      attributes(PRACTICE_USAGE_ATTRIBUTES),
     ]);
   });
 
-  it('gives those tokens every attribute the write names, and no more', () => {
+  it.each([
+    ['chat', CHAT_USAGE_ATTRIBUTES],
+    ['practice', PRACTICE_USAGE_ATTRIBUTES],
+  ])('gives the tokens of %s every attribute the write names, and no more', (task, allowed) => {
     const { Update } = aiUsageUpdate('Usage', 'u', new Date(), {
-      ...{ keySource: 'own', provider: 'openai', modelId: 'm', task: 'chat' },
+      ...{ keySource: 'own', provider: 'openai', modelId: 'm', task },
       ...{ calls: 1, inputTokens: 1, outputTokens: 1 },
     });
     const plain = ['createdAt', 'updatedAt', 'schemaVersion'];
     for (const name of plain) expect(Update.UpdateExpression).toContain(name);
-    expect([...CHAT_USAGE_ATTRIBUTES].sort()).toEqual(
+    expect([...allowed].sort()).toEqual(
       ['userId', 'sk', ...plain, ...Object.values(Update.ExpressionAttributeNames)].sort(),
     );
   });
