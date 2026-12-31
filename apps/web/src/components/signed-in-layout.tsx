@@ -169,13 +169,13 @@ export function SignedInLayout({
                 <DayNightToggle mode={mode} onToggle={toggleMode} />
               </span>
             )}
-            {/* #1204: the account menu (Profile, Settings, help and support with Report a problem
-              (#164), day or night, Sign out) after the bell. */}
+            {/* #1204, #1216: the account menu (who is signed in, their AI, Settings, Sign out) after
+              the bell. */}
             {/* In the app the account button says the plan; the set-up keeps the badge. */}
             {!menu && <PremiumBadge email={email} compact={report} />}
             {menu ? (
               <>
-                <Notifications />
+                <Notifications mode={mode} />
                 <AccountMenu
                   email={email}
                   mode={mode}

@@ -5,6 +5,7 @@ import { Field } from '@/components/auth/fields.tsx';
 import { ChevronDownIcon, KeyIcon, SparkIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { CARD_CLASS, SECTION_TITLE_CLASS, Section } from '@/components/section.tsx';
+import { BackToSettings } from '@/components/settings/back-to-settings.tsx';
 import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
@@ -47,7 +48,10 @@ export function AiPage({ checkEvery = KEY_CHECK_EVERY_MS }: { checkEvery?: numbe
   const { spoken, say } = useSaying();
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
-      <PageIntro id="ai-title" title={text.title} intro={text.intro} compact />
+      <div className="grid gap-1">
+        <BackToSettings />
+        <PageIntro id="ai-title" title={text.title} intro={text.intro} compact />
+      </div>
       <QueryRegion
         // Reading again while a key is checked is quiet: no "Updating…" every 2 seconds.
         query={{ ...model, isFetching: model.isFetching && !model.data }}
