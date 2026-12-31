@@ -587,7 +587,7 @@ function Report({
                 if (e.key === 'ArrowLeft') focusTab(index - 1);
               }}
               className={cn(
-                'min-h-10 flex-1 cursor-pointer rounded-full px-4 text-sm font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
+                'min-h-10 flex-1 cursor-pointer rounded-full px-1.5 text-sm sm:px-4 font-[650] whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring',
                 tab === name ? 'bg-white text-ink shadow-control' : 'text-muted-foreground',
               )}
             >
@@ -612,33 +612,35 @@ function Report({
                   <span className="font-[650]">{text.honest}</span> {text.keywordsNote}
                 </p>
                 <Found keywords={report.matched} />
-                <section className="grid gap-2">
-                  <h4 className="m-0 text-sm font-[680]">
-                    {text.missing} ({open.length})
-                  </h4>
-                  <ul className="m-0 grid list-none gap-2 p-0">
-                    {open.map((k) => (
-                      <li
-                        key={k.term}
-                        className="flex flex-wrap items-center gap-2 rounded-[14px] border border-danger-ink/40 px-3 py-2 text-sm"
-                      >
-                        <span className="me-auto font-[650] text-danger-ink">
-                          <span aria-hidden="true">✗ </span>
-                          {k.term}{' '}
-                          <span className="text-xs font-normal text-muted-foreground">
-                            {k.required ? text.required : text.preferred}
+                {open.length > 0 && (
+                  <section className="grid gap-2">
+                    <h4 className="m-0 text-sm font-[680]">
+                      {text.missing} ({open.length})
+                    </h4>
+                    <ul className="m-0 grid list-none gap-2 p-0">
+                      {open.map((k) => (
+                        <li
+                          key={k.term}
+                          className="flex flex-wrap items-center gap-2 rounded-[14px] border border-danger-ink/40 px-3 py-2 text-sm"
+                        >
+                          <span className="me-auto font-[650] text-danger-ink max-sm:basis-full">
+                            <span aria-hidden="true">✗ </span>
+                            {k.term}{' '}
+                            <span className="text-xs font-normal text-muted-foreground">
+                              {k.required ? text.required : text.preferred}
+                            </span>
                           </span>
-                        </span>
-                        <Toggle pressed={false} onClick={() => toggle(k.term, 'have')}>
-                          {text.have}
-                        </Toggle>
-                        <Toggle pressed={false} onClick={() => toggle(k.term, 'dont')}>
-                          {text.dont}
-                        </Toggle>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                          <Toggle pressed={false} onClick={() => toggle(k.term, 'have')}>
+                            {text.have}
+                          </Toggle>
+                          <Toggle pressed={false} onClick={() => toggle(k.term, 'dont')}>
+                            {text.dont}
+                          </Toggle>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {toAdd.length > 0 && (
                   <section className="grid gap-2">
                     <h4 className="m-0 text-sm font-[680]">{text.addList}</h4>
@@ -731,7 +733,7 @@ function Report({
         <h3 id="ats-unchecked" className="m-0 text-sm font-[680]">
           {text.uncheckedTitle}
         </h3>
-        <ul className="m-0 grid gap-1 ps-5 text-sm">
+        <ul className="m-0 grid list-disc gap-1 ps-5 text-sm">
           <li>{text.unchecked.employer}</li>
           <li>{text.unchecked.fonts}</li>
           {resume.pdf && <li>{text.unchecked.headerPdf}</li>}

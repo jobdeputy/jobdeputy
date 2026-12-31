@@ -155,7 +155,9 @@ export function readJobPost(post: string): JobKeyword[] {
   const add = (term: string, kind: JobKeyword['kind'], names: (line: string) => boolean) => {
     const where = lines.filter((l) => names(l.text)).map((l) => l.part);
     const required = where.length === 0 || where.some((p) => p !== 'preferred');
-    found.set(term.toLowerCase(), { term, kind, required });
+    // The shared score leaves out a certificate that is only preferred; here it is still listed.
+    const as = kind === 'certification' && !required ? 'hard_skill' : kind;
+    found.set(term.toLowerCase(), { term, kind: as, required });
   };
 
   const title = jobTitle(post);

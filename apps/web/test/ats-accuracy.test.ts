@@ -123,6 +123,11 @@ Requirements
       expect(terms(post)).not.toContain(word);
   });
 
+  it('still lists a certificate that is only nice to have', () => {
+    const report = atsReport(NURSE, `${NURSE_JOB}\nPreferred\nPALS`);
+    expect(report.missing).toEqual([{ term: 'PALS', kind: 'hard_skill', required: false }]);
+  });
+
   it('does not read plain words as tools', () => {
     const post =
       'Shop Assistant\nRequirements\n- Go above and beyond\n- Excel at service\n- An epic team';
