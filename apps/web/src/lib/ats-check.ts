@@ -14,14 +14,17 @@ import {
   RESUME_WORDS,
   wordCount,
 } from '@jobdeputy/shared/resume-rules';
+import { hasPhone } from './ats-contact.ts';
 import type { LayoutIssue } from './ats-file.ts';
+import { enoughKeywords, ResumeTerms, readJobPost } from './ats-keywords.ts';
+import { isJobTitle, linesUnder, looksLikeResume, sectionsOf } from './ats-view.ts';
 
 const LAYOUT_ISSUES: LayoutIssue[] = ['tables', 'textBoxes', 'images', 'headerContact', 'columns'];
 
 /**
- * #561: the free ATS check on `/ats-checker`. Plain code in the browser, no AI and no request: a
- * job's keywords come from the catalog's skills list (`readItFacts`), a few certifications and
- * degrees, and the title line; the score is Tailor's own (`matchScore`, decision 0015).
+ * #561, #1290: the free ATS check on `/ats-checker`. Plain code in the browser, no AI and no
+ * request: a job's keywords are read by `readJobPost` (ats-keywords.ts), for every field; the match
+ * is Tailor's own (`matchScore`, decision 0015).
  */
 
 /** Checks a signed-out visitor gets, counted in their browser (a soft limit: #561). */
@@ -108,7 +111,7 @@ function requiredIn(lines: { line: string; part: Part }[], found: (text: string)
   return where.includes('required') || (where.includes('other') && !where.includes('preferred'));
 }
 
-/** The keywords an ATS would look for in this post, without AI. */
+/** A tech post's keywords from the catalog's list, for the cover letter's draft (#773). */
 export function jobKeywords(jobText: string): JobKeyword[] {
   const job = jobText.slice(0, MAX_ATS_TEXT);
   const lines = parts(job);
@@ -147,16 +150,14 @@ export function formatChecks(resumeText: string): FormatCheck[] {
   const text = resumeText.slice(0, MAX_ATS_TEXT);
   const has = (re: RegExp) => re.test(text);
   const words = wordCount(text);
+  const sections = sectionsOf(text);
   return [
     {
       id: 'headings',
-      ok:
-        has(/^\s*(experience|work experience|employment|work history)\b/im) &&
-        has(/^\s*education\b/im) &&
-        has(/^\s*(skills|technical skills)\b/im),
+      ok: (['experience', 'education', 'skills'] as const).every((s) => sections[s] === 'found'),
     },
     { id: 'email', ok: has(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i) },
-    { id: 'phone', ok: has(/\+?\d[\d\s().-]{7,}\d/) },
+    { id: 'phone', ok: hasPhone(text) },
     { id: 'length', ok: words >= RESUME_WORDS.min && words <= RESUME_WORDS.max },
     { id: 'dates', ok: has(/\b(19|20)\d{2}\b/) },
   ];
@@ -165,6 +166,15 @@ export function formatChecks(resumeText: string): FormatCheck[] {
 export interface AtsReport extends MatchScore {
   /** No job post given: only the résumé's own checks (score, matched and missing are empty). */
   resumeOnly: boolean;
+  /** The file reads as a résumé: if not, the page gives no score (#1290). */
+  isResume: boolean;
+  /** The jobs under Experience, and those with no dates beside them. */
+  roles: {
+    total: number;
+    undated: string[];
+    /** For each undated one: how many lines before it, under Experience, read the same. */
+    undatedNth: number[];
+  };
   writing: WritingCheck[];
   layout: LayoutIssue[];
   /** 0–100 from the format, layout and writing checks. */
@@ -181,17 +191,21 @@ export function atsReport(
   resumeText: string,
   jobText: string,
   layout: LayoutIssue[] = [],
+  /** The text as a person reads it, when the file stores it in another order (a PDF). */
+  inOrder: string = resumeText,
 ): AtsReport {
   const checks = formatChecks(resumeText);
-  const writing = writingChecks(resumeText);
+  const writing = writingChecks(inOrder);
   const health = healthScore([
     ...checks.map((c) => c.ok),
     ...writing.map((c) => c.ok),
     ...LAYOUT_ISSUES.map((issue) => !layout.includes(issue)),
   ]);
   const resumeOnly = !jobText.trim();
-  const keywords = resumeOnly ? [] : jobKeywords(jobText);
-  const resume = new TermIndex(resumeText.slice(0, MAX_ATS_TEXT));
+  const asked = resumeOnly ? [] : readJobPost(jobText.slice(0, MAX_ATS_TEXT));
+  const keywords = enoughKeywords(asked) ? asked : [];
+  const text = resumeText.slice(0, MAX_ATS_TEXT);
+  const resume = new ResumeTerms(text, linesUnder(text, 'education'));
   const result = matchScore(keywords, resume);
   return {
     ...result,
@@ -201,6 +215,8 @@ export function atsReport(
       .map((k) => k.term),
     checks,
     resumeOnly,
+    isResume: looksLikeResume(text, sectionsOf(text)),
+    roles: rolesOf(inOrder.slice(0, MAX_ATS_TEXT)),
     writing,
     layout,
     health,
@@ -235,11 +251,103 @@ export function bullets(resumeText: string): string[] {
     .map((l) => l.replace(/^[-•*▪◦–]\s+/, ''));
 }
 
+const MARK = /^[-•*▪◦–●‣]\s*/;
+/**
+ * #1290: what the person did, one entry each, from under their Experience heading: marked lines
+ * with their wrapped lines joined, or without marks (Word loses them) the full lines. Without that
+ * heading, `bullets` as before.
+ */
+export function workLines(resumeText: string): string[] {
+  // A bullet with its dates in a rail beside it: the bullet is what comes after the tab.
+  const lines = linesUnder(resumeText, 'experience').map((l) => l.replace(/^.*\t(?=[•▪◦●‣])/, ''));
+  if (lines.length === 0) return bullets(resumeText);
+  const marked = lines.some((l) => MARK.test(l));
+  const out: string[] = [];
+  let open = false;
+  for (const line of lines) {
+    // With marks, an unmarked line goes on from the one before, unless it is the next job's dates.
+    // Without them only a small letter after a full line says so ("iOS app" starts a line).
+    const goesOn =
+      open &&
+      !MARK.test(line) &&
+      (marked
+        ? /^[\p{Ll}\d$£€₹(]/u.test(line) && !STARTS_WITH_DATES.test(line)
+        : /^\p{Ll}+\b/u.test(line) && wordCount(out.at(-1) ?? '') >= 10);
+    if (goesOn) out[out.length - 1] += ` ${line}`;
+    else if (MARK.test(line) || (!marked && line.split(/\s+/).length >= 6 && !DATED.test(line))) {
+      out.push(line.replace(MARK, ''));
+      open = true;
+    } else open = false;
+  }
+  return out;
+}
+
+const STARTS_WITH_DATES =
+  /^(?:\d{1,2}[/.])?(?:19|20)\d{2}\s*(?:$|[-–—|,]|to\b)|^\d{1,2}\/\d{2}\s*(?:$|[-–—]|to\b)/i;
+const DATED = /\b(19|20)\d{2}\b|\bpresent\b|['’]\d{2}\b|\b\d{1,2}\/\d{2,4}\b/i;
+/** The jobs under Experience: each needs its dates on its own line or one beside it. */
+export function rolesOf(resumeText: string): AtsReport['roles'] {
+  const lines = linesUnder(resumeText, 'experience');
+  const isRole = (l: string) =>
+    !MARK.test(l) &&
+    l.split(/\s+/).length <= 14 &&
+    !/[.!?]$/.test(l) &&
+    isJobTitle(l) &&
+    !saysWhatWasDone(l);
+  const roles = lines.flatMap((line, i) => (isRole(line) ? [{ line, i }] : []));
+  const undated = roles.filter(({ i }) => {
+    const near = [lines[i]];
+    // The line above only when it isn't part of the job before.
+    if (i > 0 && !MARK.test(lines[i - 1] ?? '') && (lines[i - 1] ?? '').split(/\s+/).length <= 6)
+      near.push(lines[i - 1]);
+    for (const at of [i + 1, i + 2]) {
+      const line = lines[at];
+      if (!line || MARK.test(line) || isRole(line)) break;
+      near.push(line);
+    }
+    return !near.some((l) => l && DATED.test(l));
+  });
+  // Two jobs may have one title: which of the lines that read the same it is.
+  const nth = (at: number) => lines.slice(0, at).filter((l) => l === lines[at]).length;
+  const some = undated.slice(0, 3);
+  return {
+    total: roles.length,
+    undated: some.map((r) => r.line),
+    undatedNth: some.map((r) => nth(r.i)),
+  };
+}
+
+/** "Reported to the director": a duty that names a job. "Registered Nurse" is one. */
+function saysWhatWasDone(line: string): boolean {
+  const first = /^[\p{L}-]+/u.exec(line)?.[0].toLowerCase() ?? '';
+  if (
+    /^(registered|certified|licen[sc]ed|chartered|advanced|skilled|qualified|accredited|embedded|distributed|applied|unlimited|limited|related|retired|based)$/.test(
+      first,
+    )
+  )
+    return false;
+  return ACTION_VERBS.has(first) || /[a-z]{2}ed$/.test(first) || PAST_VERBS.test(first);
+}
+const PAST_VERBS =
+  /^(ran|won|made|set|taught|gave|kept|found|oversaw|drew|brought|spoke|held|wrote|rebuilt|began|chose|took|met|beat)$/;
+
+/** Starts with what the person did: a verb we know, or a past tense. */
+const startsWithVerb = (line: string) => {
+  const word =
+    line
+      .split(/\s+/)[0]
+      ?.toLowerCase()
+      .replace(/[^\p{L}-]/gu, '') ?? '';
+  return ACTION_VERBS.has(word) || /[a-z]{2}ed$/.test(word) || MORE_VERBS.test(word);
+};
+const MORE_VERBS =
+  /^(ran|won|made|set|taught|gave|kept|found|founded|oversaw|drew|brought|spoke|held|wrote|rebuilt|began|chose|put|took|met|beat|lead|manage|build|design|develop|create|run|teach|provide|support|own|write|deliver|coordinate|maintain|prepare|assist)$/;
+
 /** Plain writing checks, no job needed. */
 export function writingChecks(resumeText: string): WritingCheck[] {
   const text = resumeText.slice(0, MAX_ATS_TEXT);
-  const lines = bullets(text);
-  const weak = lines.filter((l) => !ACTION_VERBS.has(l.split(/\s+/)[0]?.toLowerCase() ?? ''));
+  const lines = workLines(text);
+  const weak = lines.filter((l) => !startsWithVerb(l));
   const noNumbers = lines.filter((l) => !/\d/.test(l));
   const firstPerson = lines.filter((l) => FIRST_PERSON.test(l));
   const lower = text.toLowerCase();

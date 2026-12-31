@@ -65,6 +65,36 @@ function gutterOf(pieces: readonly PdfPiece[]): { x: number; below: number } | n
   return null;
 }
 
+const DATE_CELL = /\b(19|20)\d{2}\b|\bpresent\b/i;
+/**
+ * #1290: what an ATS may read wrong on a PDF's page, from where its text sits. `columns`: two
+ * columns, each with a section's heading. `tables`: four rows or more, one after another, whose
+ * cells start at the same places (a role with its dates on the right is not one).
+ */
+export function pageLayout(all: readonly PdfPiece[]): ('columns' | 'tables')[] {
+  const pieces = all.filter((p) => p.str.trim());
+  if (gutterOf(pieces)) return ['columns'];
+  let run = 0;
+  let last = '';
+  for (const row of rowsOf(pieces)) {
+    const cells: { x: number; text: string }[] = [];
+    let end = Number.NEGATIVE_INFINITY;
+    for (const piece of row) {
+      const cell = cells.at(-1);
+      if (cell && piece.x - end < (piece.height || 10) * 1.5) cell.text += piece.str;
+      else cells.push({ x: Math.round(piece.x / 4), text: piece.str });
+      end = piece.x + piece.width;
+    }
+    const isBullet = /^[•●▪◦*–-]$/.test(cells[0]?.text.trim() ?? '');
+    const cellsApart = cells.length >= 2 && !isBullet && !cells.some((c) => DATE_CELL.test(c.text));
+    const at = cellsApart ? cells.map((c) => c.x).join() : '';
+    run = at && at === last ? run + 1 : at ? 1 : 0;
+    last = at;
+    if (run >= 4) return ['tables'];
+  }
+  return [];
+}
+
 /** The page's text, one line per row. */
 export function pageText(all: readonly PdfPiece[]): string {
   const pieces = all.filter((p) => p.str.trim());

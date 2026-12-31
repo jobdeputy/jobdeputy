@@ -1,4 +1,6 @@
-import { STANDARD, TITLE, UNUSUAL } from '@/lib/ats-view.ts';
+import { STANDARD, UNUSUAL } from '@/lib/ats-view.ts';
+
+export { isJobTitle } from '@/lib/ats-view.ts';
 
 /**
  * #912: which lines of a résumé are section headings, and what kind of section each starts, for
@@ -19,11 +21,6 @@ const NAMES_SECTION =
   /^(experiences?|employment|history|background|summary|profile|objective|skills|competenc(y|ies)|proficienc(y|ies)|expertise|technologies|education|qualifications|certifications?|certificates|licen[cs]es|projects|publications|awards|honou?rs|achievements|accomplishments|languages|volunteering|interests|hobbies|activities|coursework|references|referees|internships|memberships|affiliations)$/i;
 const GOES_WITH =
   /^(and|of|in|the|&|work|professional|relevant|selected|key|core|technical|career|academic|personal|additional|other|related|recent|industry|executive|leadership|volunteer|community|research|teaching|training|extracurricular|tools|courses|computer|software|soft|hard|language|professional|statement|highlights|notable|major|areas|development|continuing|open-source)$/i;
-
-/** Job titles past the checker's own words (`TITLE`), which are mostly office and IT ones. */
-const MORE_TITLES =
-  /\b(nurse|teacher|tutor|operator|clerk|assistant|accountant|technician|driver|supervisor|representative|cashier|chef|cook|waiter|barista|carer|writer|editor|programmer|tester|planner|lawyer|attorney|therapist|physician|lecturer|professor|researcher|producer|president|founder|strategist|adviser|advisor|trainer|recruiter|mechanic|electrician|receptionist|bookkeeper)\b/i;
-export const isJobTitle = (text: string): boolean => TITLE.test(text) || MORE_TITLES.test(text);
 
 /** A line without its decoration: "═══ SKILLS: ═══" → "SKILLS"; letters set apart are joined. */
 export function bareHeading(line: string): string {
