@@ -2,7 +2,7 @@
 
 A signed-in person practises an interview for a job they applied to: six questions, feedback on each answer as it is written, and a summary. JobDeputy keeps none of it. Decision: [0038](../decisions/0038-interview-practice-in-the-app.md).
 
-**Built:** the endpoint and its limits, the person's agreement for their key, and the web app's page. **Not yet:** its words in Help and the privacy policy. It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
+**Built:** the endpoint and its limits, the person's agreement for their key, the web app's page, and its words in Help (where the site has it) and the privacy policy (everywhere). It is on where the in-app chat is ([the switch](chat.md#the-switch)): dev and personal and PR stacks, not prod. It has never run against a real provider: every test uses a pretend one.
 
 - **Keep it true:** a PR that changes this flow updates this file, like [data-model.md](../data-model.md).
 
@@ -85,7 +85,7 @@ On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai
 
 **The practice** is in `sessionStorage` under `jobdeputy.practice:<user ID>:<job ID>`, and nowhere else: the questions, the answers, the feedback, the summary and what is being written (`lib/practice/kept.ts`).
 
-- It is there again after another page or a reload, so a person can go and add credit to their key. It goes with the tab, at sign-out, with **Practise again**, and when someone else signs in in the same tab.
+- It is there again after another page or a reload, so a person can go and add credit to their key. It goes with the tab, at sign-out in that tab (another open tab keeps its own until it is closed or reloaded), with **Practise again**, and when someone else signs in in the same tab.
 - One for each job: a practice for another job leaves it as it was.
 - What storage gives back is untrusted: one that doesn't fit is dropped.
 
@@ -97,7 +97,7 @@ On the key, apart from the chat's: `practiceConsentAt` in `ai-keys`. `PUT /me/ai
 
 - **Stored:** the counters `GRANT#practice#MIN#…` and `GRANT#practice#DAY#…`, and the month's tokens (`AI#<month>#own#…`, task `practice`), all in `usage`.
 - **Logged:** the outcome, the reason of a failure, the time taken and the token counts. Never the job, a question, an answer, the feedback or the key.
-- **Never sent to the model:** the person's name and contacts, and an application's contact and note.
+- **Never sent to the model:** the résumé's contact block (name, email, phone, links), and an application's contact and note. What the person wrote in the résumé's own text, a name or a link too, does go.
 
 ## Where the code is
 

@@ -1,5 +1,10 @@
 import { DEFAULT_CHAT_MESSAGES_PER_DAY } from '@jobdeputy/shared/chat';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
+import {
+  PRACTICE_QUESTIONS,
+  PRACTICE_STEPS,
+  PRACTICE_STEPS_PER_DAY,
+} from '@jobdeputy/shared/practice';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { PRIVACY_PATH } from '@/components/public/public-paths.ts';
 import { QuestionList, TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
@@ -82,6 +87,18 @@ export function HelpPage({
                   summary: (
                     <p className="m-0">
                       {fill(text.chat.summary, { count: String(DEFAULT_CHAT_MESSAGES_PER_DAY) })}
+                    </p>
+                  ),
+                },
+                {
+                  id: 'help-practice',
+                  title: text.practice.title,
+                  summary: (
+                    <p className="m-0">
+                      {fill(text.practice.summary, {
+                        questions: String(PRACTICE_QUESTIONS),
+                        practices: String(Math.floor(PRACTICE_STEPS_PER_DAY / PRACTICE_STEPS)),
+                      })}
                     </p>
                   ),
                 },
